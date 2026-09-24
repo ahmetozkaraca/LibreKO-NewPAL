@@ -182,7 +182,7 @@ public class QuestNpcInteractionService(
                 session.Name, npc.NpcId);
     }
 
-    private static async Task<bool> TryHandleNpcUiAsync(IClient client, NpcInstance npc, NpcData npcData)
+    private async Task<bool> TryHandleNpcUiAsync(IClient client, NpcInstance npc, NpcData npcData)
     {
         Packet? response = npc.NpcId == NpcData.MakeupArtist ? PreGamePacketWriter.ChangeHairShop() : npcData.NpcType switch
         {
@@ -223,11 +223,15 @@ public class QuestNpcInteractionService(
         return dx * dx + dz * dz <= GameConstants.MaxNpcInteractionRangeSq;
     }
 
-    private static Packet BuildTradeNpcPacket(NpcData npcData) =>
-        NpcServicePacketWriter.TradeNpc(npcData.SellingGroup);
+    private Packet BuildTradeNpcPacket(NpcData npcData) =>
+        NpcServicePacketWriter.TradeNpc(npcData.SellingGroup, ShopEntries(npcData.SellingGroup));
 
-    private static Packet BuildRepairNpcPacket(NpcData npcData) =>
-        NpcServicePacketWriter.RepairNpc(npcData.SellingGroup);
+    private Packet BuildRepairNpcPacket(NpcData npcData) =>
+        NpcServicePacketWriter.RepairNpc(npcData.SellingGroup, ShopEntries(npcData.SellingGroup));
+
+    private List<NpcServicePacketWriter.ShopEntry> ShopEntries(int sellingGroup) =>
+        [.. gameDataService.GetSellingGroupItems(sellingGroup)
+            .Select(item => new NpcServicePacketWriter.ShopEntry(item.Line, item.Index, item.ItemId))];
 
     private static Packet BuildAnvilPacket(NpcInstance npc)
     {

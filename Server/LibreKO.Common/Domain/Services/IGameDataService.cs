@@ -83,6 +83,7 @@ public interface IGameDataService
     string? GetServerResource(int resourceId);
     SellingGroupItemData? GetSellingGroupItem(int sellingGroup, byte line, byte index);
     bool HasSellingGroup(int sellingGroup);
+    IReadOnlyList<SellingGroupItemData> GetSellingGroupItems(int sellingGroup);
 
     int GetPremiumProperty(byte premiumType, PremiumPropertyType property);
 }

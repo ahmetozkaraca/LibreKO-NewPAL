@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using Godot;
 using LibreKO.Domain;
+using LibreKO.Network;
 
 namespace LibreKO;
 
@@ -75,11 +76,11 @@ public partial class World
         root.AddChild(footer);
     }
 
-    private void OnRepairOpen(int sellingGroup)
+    private void OnRepairOpen(ShopList shop)
     {
         ShowNpcServiceChoice(
             "A great blacksmith like me is hard to find. Tell me if you need anything…",
-            ("Buy / Sell", () => OnVendorOpen(sellingGroup)),
+            ("Buy / Sell", () => OnVendorOpen(shop)),
             ("Repair", OpenRepairList));
     }
 

@@ -527,12 +527,18 @@ public partial class World
         return DetachPreviewControl(_itemTipPanel);
     }
 
+    private static readonly ShopList PreviewShop = new(255000,
+    [
+        new ShopEntry(0, 0, 391010000), new ShopEntry(0, 1, 389023000), new ShopEntry(0, 2, 379001000),
+        new ShopEntry(0, 3, 379002000), new ShopEntry(0, 4, 379003000), new ShopEntry(0, 5, 379004000),
+    ]);
+
     internal Control BuildNpcServiceChoiceUiPreview()
     {
         QuestText.EnsureLoaded();
         BuildNpcDialog();
         _vendorNpcName = "[Sundries] Zarta";
-        OnRepairOpen(255000);
+        OnRepairOpen(PreviewShop);
         return DetachPreviewControl(_npcPanel);
     }
 
@@ -1060,7 +1066,7 @@ public partial class World
         BuildInventoryPanel();
         BuildVendorPanel();
         _vendorNpcName = "[Potion Merchant] Euronia";
-        OnVendorOpen(255000);
+        OnVendorOpen(PreviewShop);
         return DetachPreviewControl(_vendorPanel);
     }
 
@@ -1080,8 +1086,8 @@ public partial class World
         Inv.EnsureLength(GridStart + GridCount);
         Inv[GridStart] = PreviewItem(811182000, 35, 1);
         BuildBuyAmountPrompt();
-        var entry = new ItemData.SellEntry { Id = 389013000, Line = 0, List = 0 };
-        OpenBuyAmount(entry, ItemData.Get(entry.Id)!);
+        var entry = new ShopEntry(0, 0, 389013000);
+        OpenBuyAmount(entry, ItemData.Get(entry.ItemId)!);
         SetBuyAmount(25);
         var box = DetachPreviewControl(_buyAmountBox);
         Callable.From(() => box.Size = box.GetCombinedMinimumSize()).CallDeferred();

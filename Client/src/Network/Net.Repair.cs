@@ -4,15 +4,11 @@ namespace LibreKO.Network;
 
 public partial class Net
 {
-    public event Action<int>? RepairNpcEvent;
+    public event Action<ShopList>? RepairNpcEvent;
 
     public event Action<bool, int>? ItemRepairResultEvent;
 
-    private void HandleRepairNpc(Packet p)
-    {
-        int group = p.RemainingBytes >= 4 ? p.ReadInt() : 0;
-        RepairNpcEvent?.Invoke(group);
-    }
+    private void HandleRepairNpc(Packet p) => RepairNpcEvent?.Invoke(ShopList.Read(p));
 
     private void HandleItemRepair(Packet p)
     {

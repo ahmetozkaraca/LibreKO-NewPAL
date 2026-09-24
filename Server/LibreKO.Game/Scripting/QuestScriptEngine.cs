@@ -29,6 +29,7 @@ public sealed partial class QuestScriptEngine : IQuestDefinitionSource
     private readonly GameServerSettings _settings;
     private readonly TimeProvider _clock;
     private readonly SummonQuota? _summons;
+    private readonly IItemRemap _itemRemap;
     private DateTimeOffset _nextFileCheck;
 
     private sealed record CachedProgram(QuestProgram Program, DateTime WrittenAt, string Path);
@@ -50,9 +51,11 @@ public sealed partial class QuestScriptEngine : IQuestDefinitionSource
         IOptions<GameServerSettings> settings,
         ILogger<QuestScriptEngine> logger,
         TimeProvider? clock = null,
-        SummonQuota? summons = null)
+        SummonQuota? summons = null,
+        IItemRemap? itemRemap = null)
     {
         _summons = summons;
+        _itemRemap = itemRemap ?? IdentityItemRemap.Instance;
         _gameData = gameData;
         _sessionManager = sessionManager;
         _effects = effects;
@@ -254,7 +257,7 @@ public sealed partial class QuestScriptEngine : IQuestDefinitionSource
                 var context = new QuestScriptContext(session, null, _gameData, _sessionManager, _logger,
                     Math.Max(1, _settings.Global.ExpMultiplier), _summons);
                 var host = new QuestScriptHost(session, context, _translations, _logger, program.FileName, this, _clock,
-                    MonsterName);
+                    MonsterName, itemRemap: _itemRemap);
                 session.WithLock(_ =>
                 {
                     var interpreter = new QuestInterpreter(program, host);
@@ -311,7 +314,7 @@ public sealed partial class QuestScriptEngine : IQuestDefinitionSource
         if (!seen.Add(questId) || !program.TryGetEntry(role, questId, out var entry))
             return;
         var host = new QuestScriptHost(session, context, _translations, _logger, program.FileName,
-            this, _clock, MonsterName, program);
+            this, _clock, MonsterName, program, _itemRemap);
         new QuestInterpreter(program, host).Run(entry);
     }
 
@@ -325,7 +328,7 @@ public sealed partial class QuestScriptEngine : IQuestDefinitionSource
         var context = new QuestScriptContext(session, null, _gameData, _sessionManager, _logger,
             Math.Max(1, _settings.Global.ExpMultiplier), _summons);
         new QuestScriptHost(session, context, _translations, _logger, program.FileName, this, _clock,
-            MonsterName).ShowLocation(location, questId);
+            MonsterName, itemRemap: _itemRemap).ShowLocation(location, questId);
         await _effects.ApplyAsync(session, context, program.FileName);
     }
 
@@ -336,7 +339,7 @@ public sealed partial class QuestScriptEngine : IQuestDefinitionSource
         var context = new QuestScriptContext(session, null, _gameData, _sessionManager, _logger,
             Math.Max(1, _settings.Global.ExpMultiplier), _summons);
         var host = new QuestScriptHost(session, context, _translations, _logger, program.FileName, this, _clock,
-            MonsterName, program);
+            MonsterName, program, _itemRemap);
         session.WithLock(_ =>
         {
             if (!session.Quest.NotificationReplies.Remove(questId, out var reply)
@@ -522,7 +525,7 @@ public sealed partial class QuestScriptEngine : IQuestDefinitionSource
             Math.Max(1, _settings.Global.ExpMultiplier), _summons);
 
         var host = new QuestScriptHost(session, context, _translations, _logger, cached.Program.FileName, this, _clock,
-            MonsterName);
+            MonsterName, itemRemap: _itemRemap);
         var result = cached.Program.Flows.Count > 0
             ? session.WithLock(_ => new QuestInterpreter(cached.Program, host, selectedReward).Run(eventId))
             : new QuestInterpreter(cached.Program, host, selectedReward).Run(eventId);
@@ -611,7 +614,7 @@ public sealed partial class QuestScriptEngine : IQuestDefinitionSource
         }
     }
 
-    private IQuestCatalog BuildCatalog() => new GameDataQuestCatalog(_gameData);
+    private IQuestCatalog BuildCatalog() => new GameDataQuestCatalog(_gameData, _itemRemap);
 
     private static DateTime LastWriteTime(string path)
     {

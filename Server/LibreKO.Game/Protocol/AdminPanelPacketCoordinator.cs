@@ -2,6 +2,7 @@
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Catalog;
 using LibreKO.Game.Configuration;
 using LibreKO.Game.World;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,7 @@ public class AdminPanelPacketCoordinator(
     IPlayerProgressionService playerProgressionService,
     IServiceScopeFactory scopeFactory,
     IOptions<GameServerSettings> settings,
+    IItemRemap itemRemap,
     ILogger<AdminPanelPacketCoordinator> logger) : IAdminPanelPacketCoordinator
 {
     private const byte ReqState = 1;
@@ -199,6 +201,12 @@ public class AdminPanelPacketCoordinator(
 
         var itemId = packet.ReadInt();
         var count = Math.Clamp((int)packet.ReadShort(), 1, GiveCountCeiling);
+
+        if (RemovedItemNotice.For(itemRemap, itemId) is { } removed)
+        {
+            await SendResultAsync(session, false, removed);
+            return;
+        }
 
         var itemData = gameDataService.GetItem(itemId);
         if (itemData == null)
