@@ -23,7 +23,7 @@ public class StarterSeedQuestTests
         client.Id.Returns(Guid.NewGuid());
 
         var session = new UserSession(client, characterId: 1, accountId: 1);
-        var mapper = new UserSessionCharacterMapper();
+        var mapper = new UserSessionCharacterMapper(TestItemRemap.None);
         var gameData = Substitute.For<IGameDataService>();
 
         mapper.HydrateSession(

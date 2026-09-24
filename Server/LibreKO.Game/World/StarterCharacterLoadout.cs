@@ -1,23 +1,28 @@
-using LibreKO.Common.Domain.Entities.GameData;
+﻿using LibreKO.Common.Domain.Entities.GameData;
+using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 
 namespace LibreKO.Game.World;
 
 internal static class StarterCharacterLoadout
 {
-    public static byte[] CreateInitialItems(short classId)
+    public static byte[] CreateInitialItems(short classId, IItemRemap itemRemap)
     {
         var inventory = new ItemSlot[InventoryConstants.InventoryTotal];
         for (var index = 0; index < inventory.Length; index++)
             inventory[index] = new ItemSlot();
 
-        EnsureStarterWeapon(inventory, classId, level: 1, experience: 0);
+        EnsureStarterWeapon(inventory, classId, level: 1, experience: 0, itemRemap);
         return UserSessionBinaryState.SerializeItems(inventory);
     }
 
-    public static void EnsureStarterWeapon(ItemSlot[] inventory, short classId, byte level, long experience)
+    public static void EnsureStarterWeapon(ItemSlot[] inventory, short classId, byte level, long experience, IItemRemap itemRemap)
     {
-        if (level != 1 || experience != 0 || !TryGetStarterWeapon(classId, out var itemId, out var durability))
+        if (level != 1 || experience != 0 || !TryGetStarterWeapon(classId, out var retailItemId, out var durability))
+            return;
+
+        var itemId = itemRemap.Resolve(retailItemId);
+        if (itemId == 0)
             return;
 
         for (var index = 0; index < inventory.Length; index++)

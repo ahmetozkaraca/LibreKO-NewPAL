@@ -91,7 +91,7 @@ public class GenieSystemTests
         session.GenieOptions[1].Should().Be(9);
 
         var character = new Character();
-        new UserSessionCharacterMapper().ApplyToCharacter(session, character);
+        new UserSessionCharacterMapper(TestItemRemap.None).ApplyToCharacter(session, character);
         character.GenieOptions.Should().Equal(session.GenieOptions);
     }
 

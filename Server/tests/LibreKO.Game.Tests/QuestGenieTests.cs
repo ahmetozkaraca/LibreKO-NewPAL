@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Domain.Entities;
 using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
@@ -86,7 +86,7 @@ public class QuestGenieTests
         context.Items.GenieExchange(0, SpiritPotion, 12).Should().BeTrue();
 
         var character = new Character();
-        new UserSessionCharacterMapper().ApplyToCharacter(session, character);
+        new UserSessionCharacterMapper(TestItemRemap.None).ApplyToCharacter(session, character);
 
         character.GenieExpiry.Should().Be(session.GenieExpiry);
         character.GenieHours.Should().Be(12);

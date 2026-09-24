@@ -45,6 +45,7 @@ public class PreGameService(
     TimeWeatherBroadcastService timeWeather,
     IOptions<GameServerSettings> settings,
     IPlayStyleService playStyles,
+    IItemRemap itemRemap,
     ILogger<PreGameService> logger) : IPreGameService
 {
     private const byte NewCharacterStartZone = (byte)ZoneId.Moradon;
@@ -250,7 +251,7 @@ public class PreGameService(
             X = spawnX,
             Y = 0,
             Z = spawnZ,
-            Items = StarterCharacterLoadout.CreateInitialItems(@class)
+            Items = StarterCharacterLoadout.CreateInitialItems(@class, itemRemap)
         };
 
         try

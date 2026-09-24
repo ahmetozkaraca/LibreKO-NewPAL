@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Domain.Entities;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Infrastructure.Network;
@@ -71,7 +71,7 @@ public class QuestDrakiTests
         context.Character.SetDrakiRift(0, 3, 4).Should().BeTrue();
 
         var character = new Character();
-        new UserSessionCharacterMapper().ApplyToCharacter(session, character);
+        new UserSessionCharacterMapper(TestItemRemap.None).ApplyToCharacter(session, character);
 
         character.DrakiStage.Should().Be(3);
         character.DrakiSubStage.Should().Be(4);

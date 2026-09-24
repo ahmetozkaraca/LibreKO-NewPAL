@@ -83,7 +83,7 @@ public class ClientSettingsTests : GameTestBase
         session.Language = GameLanguage.Spanish;
         var account = new Account { Login = "tester", Password = "x" };
 
-        new UserSessionCharacterMapper().ApplyToAccount(session, account);
+        new UserSessionCharacterMapper(TestItemRemap.None).ApplyToAccount(session, account);
 
         account.Language.Should().Be(GameLanguage.Spanish);
     }
