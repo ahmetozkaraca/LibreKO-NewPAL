@@ -1,4 +1,4 @@
-using LibreKO.Common.Infrastructure.Network;
+﻿using LibreKO.Common.Infrastructure.Network;
 
 namespace LibreKO.Game.Protocol.Writers;
 
@@ -6,6 +6,16 @@ public enum ArrangeResult : byte
 {
     Failed = 0,
     Succeeded = 1,
+}
+
+public enum WeaponSetResult : byte
+{
+    Refused = 0,
+    Swapped = 1,
+    State = 2,
+    CoolingDown = 3,
+    Busy = 4,
+    Disabled = 5,
 }
 
 public sealed class ItemMovePacketWriter
@@ -32,6 +42,8 @@ public sealed class ItemMovePacketWriter
         public short PoisonResistance { get; set; }
     }
 
+    public readonly record struct WeaponSetEntry(int ItemId, ushort Durability, ushort Count, byte Flag);
+
     public readonly record struct InventoryEntry(
         int ItemId,
         ushort Durability,
@@ -42,6 +54,7 @@ public sealed class ItemMovePacketWriter
         int ExpiresAt);
 
     private readonly List<InventoryEntry> _inventory = [];
+    private readonly List<WeaponSetEntry> _weaponSet = [];
 
     public byte Command { get; set; }
     public byte SubCommand { get; set; }
@@ -55,6 +68,15 @@ public sealed class ItemMovePacketWriter
 
     public static ItemMovePacketWriter ArrangeRefused() =>
         new() { Command = (byte)ItemMoveSubOpcode.ArrangeInventory, SubCommand = (byte)ArrangeResult.Failed };
+
+    public static ItemMovePacketWriter WeaponSet(WeaponSetResult result) =>
+        new() { Command = (byte)ItemMoveSubOpcode.WeaponSet, SubCommand = (byte)result };
+
+    public ItemMovePacketWriter AddWeaponSetSlot(int itemId, short durability, ushort count, byte flag)
+    {
+        _weaponSet.Add(new WeaponSetEntry(itemId, durability < 0 ? (ushort)0 : (ushort)durability, count, flag));
+        return this;
+    }
 
     public ItemMovePacketWriter AddInventorySlot(int itemId, short durability, ushort count, byte flag)
     {
@@ -92,28 +114,46 @@ public sealed class ItemMovePacketWriter
             return packet;
         }
 
+        if (Command == (byte)ItemMoveSubOpcode.WeaponSet)
+        {
+            foreach (var entry in _weaponSet)
+            {
+                packet.WriteInt(entry.ItemId);
+                packet.WriteUShort(entry.Durability);
+                packet.WriteUShort(entry.Count);
+                packet.WriteByte(entry.Flag);
+            }
+
+            WriteStats(packet, Stats ?? new StatBlock());
+            return packet;
+        }
+
         if (SubCommand == (byte)ItemMoveSubOpcode.Failed || Stats is null)
             return packet;
 
-        packet.WriteShort(Stats.TotalHit);
-        packet.WriteShort(Stats.TotalAc);
-        packet.WriteInt(Stats.MaxWeight);
-        packet.WriteByte(0);
-        packet.WriteByte(0);
-        packet.WriteShort(Stats.MaxHp);
-        packet.WriteShort(Stats.MaxMp);
-        packet.WriteShort(Stats.StrengthBonus);
-        packet.WriteShort(Stats.StaminaBonus);
-        packet.WriteShort(Stats.DexterityBonus);
-        packet.WriteShort(Stats.IntelligenceBonus);
-        packet.WriteShort(Stats.CharismaBonus);
-        packet.WriteShort(Stats.FireResistance);
-        packet.WriteShort(Stats.ColdResistance);
-        packet.WriteShort(Stats.LightningResistance);
-        packet.WriteShort(Stats.MagicResistance);
-        packet.WriteShort(Stats.DiseaseResistance);
-        packet.WriteShort(Stats.PoisonResistance);
-
+        WriteStats(packet, Stats);
         return packet;
+    }
+
+    private static void WriteStats(Packet packet, StatBlock stats)
+    {
+        packet.WriteShort(stats.TotalHit);
+        packet.WriteShort(stats.TotalAc);
+        packet.WriteInt(stats.MaxWeight);
+        packet.WriteByte(0);
+        packet.WriteByte(0);
+        packet.WriteShort(stats.MaxHp);
+        packet.WriteShort(stats.MaxMp);
+        packet.WriteShort(stats.StrengthBonus);
+        packet.WriteShort(stats.StaminaBonus);
+        packet.WriteShort(stats.DexterityBonus);
+        packet.WriteShort(stats.IntelligenceBonus);
+        packet.WriteShort(stats.CharismaBonus);
+        packet.WriteShort(stats.FireResistance);
+        packet.WriteShort(stats.ColdResistance);
+        packet.WriteShort(stats.LightningResistance);
+        packet.WriteShort(stats.MagicResistance);
+        packet.WriteShort(stats.DiseaseResistance);
+        packet.WriteShort(stats.PoisonResistance);
     }
 }

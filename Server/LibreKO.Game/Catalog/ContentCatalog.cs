@@ -4,7 +4,7 @@ using LibreKO.Game.World;
 
 namespace LibreKO.Game.Catalog;
 
-internal sealed class ContentCatalog
+public sealed class ContentCatalog
 {
     public const string ItemsFolder = "Items";
     private const string FilePattern = "*.json";
@@ -17,18 +17,27 @@ internal sealed class ContentCatalog
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
     };
 
-    private ContentCatalog(IReadOnlySet<int> itemIds, IReadOnlyDictionary<int, WeaponStyle> weaponStyles)
+    private ContentCatalog(
+        IReadOnlySet<int> itemIds,
+        IReadOnlyDictionary<int, WeaponStyle> weaponStyles,
+        IReadOnlyDictionary<int, byte> tiers)
     {
         ItemIds = itemIds;
         WeaponStyles = weaponStyles;
+        Tiers = tiers;
     }
 
     public IReadOnlySet<int> ItemIds { get; }
 
     public IReadOnlyDictionary<int, WeaponStyle> WeaponStyles { get; }
 
+    public IReadOnlyDictionary<int, byte> Tiers { get; }
+
     public WeaponStyle StyleOf(int itemId) =>
         WeaponStyles.TryGetValue(itemId, out var style) ? style : WeaponStyle.None;
+
+    public byte TierOf(int itemId) =>
+        Tiers.TryGetValue(itemId, out var tier) ? tier : CatalogTier.None;
 
     public static ContentCatalog Load(string directory)
     {
@@ -38,6 +47,7 @@ internal sealed class ContentCatalog
 
         var itemIds = new HashSet<int>();
         var weaponStyles = new Dictionary<int, WeaponStyle>();
+        var tiers = new Dictionary<int, byte>();
         foreach (var file in Directory.EnumerateFiles(itemsDirectory, FilePattern).Order(StringComparer.Ordinal))
         {
             foreach (var entry in Read<CatalogItem>(file))
@@ -48,13 +58,20 @@ internal sealed class ContentCatalog
 
                 if (entry.Style != WeaponStyle.None)
                     weaponStyles[entry.Id] = entry.Style;
+
+                if (!CatalogTier.IsValid(entry.Tier))
+                    throw new InvalidOperationException(
+                        $"Item {entry.Id} has tier {entry.Tier} in {Path.GetFileName(file)}; tiers run up to {CatalogTier.Highest}.");
+
+                if (entry.Tier != CatalogTier.None)
+                    tiers[entry.Id] = entry.Tier;
             }
         }
 
         if (itemIds.Count == 0)
             throw new InvalidOperationException($"The content catalog in {itemsDirectory} lists no items.");
 
-        return new ContentCatalog(itemIds, weaponStyles);
+        return new ContentCatalog(itemIds, weaponStyles, tiers);
     }
 
     private static List<T> Read<T>(string file)
@@ -70,5 +87,5 @@ internal sealed class ContentCatalog
         }
     }
 
-    private sealed record CatalogItem(int Id, WeaponStyle Style = WeaponStyle.None);
+    private sealed record CatalogItem(int Id, WeaponStyle Style = WeaponStyle.None, byte Tier = CatalogTier.None);
 }

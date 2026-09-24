@@ -1,4 +1,4 @@
-namespace LibreKO.Common.Domain.Entities.GameData;
+﻿namespace LibreKO.Common.Domain.Entities.GameData;
 
 public static class InventoryConstants
 {
@@ -75,6 +75,14 @@ public static class InventoryConstants
     public const int CosTalisman = CospreStart + CosPosTalisman;
 
     public const int CospreWireMax = 9;
+
+    public const int WeaponSetPosRight = 10;
+    public const int WeaponSetPosLeft = 11;
+    public const int WeaponSetMax = 2;
+    public const int WeaponSetRight = CospreStart + WeaponSetPosRight;
+    public const int WeaponSetLeft = CospreStart + WeaponSetPosLeft;
+
+    public static bool IsWeaponSetSlot(int index) => index is WeaponSetRight or WeaponSetLeft;
 
     public const int MyInfoWireTotal = SlotMax + HaveMax + CospreWireMax + BagSlotMax + MagicBagTotal;
 

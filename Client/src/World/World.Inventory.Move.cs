@@ -66,7 +66,7 @@ public partial class World : Node3D
         int eq = Inv.ResolveEquipDest(def.Slot, ItemData.EquipSlotFor(def));
         if (eq < 0) return;
 
-        var preClear = Inv.HandsToClear(eq, def.Slot, IsTwoHanded);
+        var preClear = Inv.HandsToClear(eq, def.Slot, Inv[absSlot].ItemId, IsTwoHanded, IsShield);
         var free2 = Inv.FreeGridSlots();
         if (preClear.Count > free2.Count) return;
         for (int i = 0; i < preClear.Count; i++)
@@ -124,6 +124,11 @@ public partial class World : Node3D
 
     private static bool IsTwoHanded(int itemId) { var d = ItemData.Get(itemId); return d?.Slot is 3 or 4; }
 
+    private static bool IsShield(int itemId) =>
+        Net.I.WeaponRulesActive && ItemData.Get(itemId)?.Kind == ItemData.Kind.Shield;
+
+    private static int SlotTypeOf(int itemId) => ItemData.Get(itemId)?.Slot ?? -1;
+
     private void MoveBetween(int from, int to)
     {
         if (_moveReply.Waiting || _moveQueue.Count > 0 || _selfDead) return;
@@ -144,7 +149,7 @@ public partial class World : Node3D
         {
             var def = ItemData.Get(Inv[from].ItemId);
             if (def == null) return;
-            var preClear = Inv.HandsToClear(to, def.Slot, IsTwoHanded);
+            var preClear = Inv.HandsToClear(to, def.Slot, Inv[from].ItemId, IsTwoHanded, IsShield);
             var free = Inv.FreeGridSlots();
             free.Remove(from);
             if (preClear.Count > free.Count) return;

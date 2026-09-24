@@ -34,6 +34,8 @@ public partial class Net : Node
     public event Action? SkillBarClearEvent;
 
     public event Action<bool>? ItemMoveResultEvent;
+    public event Action<ItemMove.WeaponSetResult>? WeaponSetResultEvent;
+    public bool WeaponRulesActive { get; private set; }
     public event Action<DerivedStats>? ItemStatsEvent;
     public event Action<int, ItemSlot>? InventorySlotEvent;
     public event Action<int, int>? ItemGainedEvent;
