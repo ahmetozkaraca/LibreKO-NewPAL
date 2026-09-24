@@ -432,7 +432,7 @@ public partial class World
         var hits = new List<(FxRegistry.Entry Fx, float Dist, float Px)>();
         foreach (var fx in FxRegistry.Live)
         {
-            if (fx.Node == _fxPreview || fx.Node == _fxDebug) continue;
+            if (fx.Node == _fxDebug) continue;
             var box = FxBounds(fx);
             float dist = cam.DistanceTo(box.GetCenter());
             if (dist > FxPickMaxDist) continue;
@@ -451,7 +451,7 @@ public partial class World
         float best = float.MaxValue;
         foreach (var fx in FxRegistry.Live)
         {
-            if (fx.Node == _fxPreview || fx.Node == _fxDebug) continue;
+            if (fx.Node == _fxDebug) continue;
             var box = FxBounds(fx);
             if (cam.DistanceTo(box.GetCenter()) > FxPickMaxDist) continue;
             float px = FxScreenDist(box, mouse);

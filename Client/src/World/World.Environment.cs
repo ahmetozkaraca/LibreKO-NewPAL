@@ -190,29 +190,7 @@ public partial class World
         }
     }
 
-    private string[]? _fxNames;
-    private int _fxIdx = -1;
-    private Node3D? _fxPreview;
     private Node3D? _fxDebug;
-
-    private void PreviewNextFx()
-    {
-        if (_fxNames == null)
-        {
-            var names = new System.Collections.Generic.List<string>();
-            using (var f = Godot.FileAccess.Open("res://assets/fx/index.json", Godot.FileAccess.ModeFlags.Read))
-                if (f != null && Json.ParseString(f.GetAsText()).AsGodotDictionary() is { } d)
-                    foreach (var k in d.Keys) names.Add(k.AsString());
-            names.Sort();
-            _fxNames = names.ToArray();
-        }
-        if (_fxNames.Length == 0) { GD.Print("[fx] no baked effects (run tools/bake_fx.py)"); return; }
-        if (GodotObject.IsInstanceValid(_fxPreview)) _fxPreview!.QueueFree();
-        _fxIdx = (_fxIdx + 1) % _fxNames.Length;
-        string name = _fxNames[_fxIdx];
-        var pos = _self.Position + new Vector3(0, 1f, 0);
-        _fxPreview = Fx.Spawn(name, this, pos);
-    }
 
     private Vector3 GroundPos(float koX, float koZ, float serverY) =>
         GroundPos(koX, koZ, serverY, CapsuleHalf);
