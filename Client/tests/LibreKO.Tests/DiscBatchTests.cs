@@ -30,17 +30,32 @@ public class DiscBatchTests
     }
 
     [Fact]
-    public void ClearingReusesTheBuffers()
+    public void DrawArraysAreExactlyTheSizeInUseAfterShrinking()
     {
         var batch = new DiscBatch();
         for (int i = 0; i < 10; i++) batch.Add(Vector2.Zero, 1f, Colors.Red);
-        var points = batch.Points;
+        _ = batch.Indices;
 
         batch.Clear();
         batch.Add(Vector2.One, 2f, Colors.Blue);
 
-        Assert.Same(points, batch.Points);
         Assert.Equal(1, batch.Discs);
+        Assert.Equal(batch.Triangles * 3, batch.Indices.Length);
+        Assert.Equal(DiscBatch.Segments + 1, batch.Points.Length);
+        Assert.Equal(batch.Points.Length, batch.Colors.Length);
         Assert.Equal(Vector2.One, batch.Points[0]);
+    }
+
+    [Fact]
+    public void AnUnchangedBatchReusesItsDrawArrays()
+    {
+        var batch = new DiscBatch();
+        batch.Add(Vector2.Zero, 1f, Colors.Red);
+        var indices = batch.Indices;
+
+        batch.Clear();
+        batch.Add(Vector2.One, 1f, Colors.Red);
+
+        Assert.Same(indices, batch.Indices);
     }
 }

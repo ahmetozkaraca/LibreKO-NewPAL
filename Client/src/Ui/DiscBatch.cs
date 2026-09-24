@@ -15,12 +15,15 @@ public sealed class DiscBatch
     private Vector2[] _points = Array.Empty<Vector2>();
     private Color[] _colors = Array.Empty<Color>();
     private int[] _indices = Array.Empty<int>();
+    private Vector2[] _drawPoints = Array.Empty<Vector2>();
+    private Color[] _drawColors = Array.Empty<Color>();
+    private int[] _drawIndices = Array.Empty<int>();
 
     public int Discs { get; private set; }
 
-    public Vector2[] Points => _points;
-    public Color[] Colors => _colors;
-    public int[] Indices => _indices;
+    public Vector2[] Points => Exact(ref _drawPoints, _points, Discs * PointsPerDisc);
+    public Color[] Colors => Exact(ref _drawColors, _colors, Discs * PointsPerDisc);
+    public int[] Indices => Exact(ref _drawIndices, _indices, Discs * IndicesPerDisc);
     public int Triangles => Discs * Segments;
 
     public void Clear() => Discs = 0;
@@ -50,6 +53,13 @@ public sealed class DiscBatch
         Array.Resize(ref _points, capacity * PointsPerDisc);
         Array.Resize(ref _colors, capacity * PointsPerDisc);
         Array.Resize(ref _indices, capacity * IndicesPerDisc);
+    }
+
+    private static T[] Exact<T>(ref T[] draw, T[] source, int length)
+    {
+        if (draw.Length != length) draw = new T[length];
+        Array.Copy(source, draw, length);
+        return draw;
     }
 
     private static Vector2[] BuildRim()

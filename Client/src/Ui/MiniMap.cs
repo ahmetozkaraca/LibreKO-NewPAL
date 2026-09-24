@@ -464,8 +464,7 @@ public partial class MiniMap : Control
             }
         }
         if (_discs.Discs > 0)
-            RenderingServer.CanvasItemAddTriangleArray(c.GetCanvasItem(), _discs.Indices, _discs.Points, _discs.Colors,
-                count: _discs.Triangles);
+            RenderingServer.CanvasItemAddTriangleArray(c.GetCanvasItem(), _discs.Indices, _discs.Points, _discs.Colors);
         foreach (var (p, b) in _rings)
             c.DrawArc(p, b.Radius + 1.5f, 0, Mathf.Tau, 20, b.Color, 2f, true);
     }
