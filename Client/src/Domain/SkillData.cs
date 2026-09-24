@@ -88,6 +88,8 @@ public static class SkillData
         public bool RootsCaster => HasCastPhase && !IsNonAction;
 
         public int? ServerSpeed;
+        public int IconId;
+        public int ExecuteBelowPct;
 
         public int MoveSpeedPercent =>
             BuffKind.MoveSpeedPercent(Type1, BuffType, ServerSpeed ?? (Effect.TryGetValue("Speed", out var v) ? (int)v : null));
@@ -114,9 +116,12 @@ public static class SkillData
         public float RecastSeconds => Recast / 10f;
 
         public void ApplyServerValues(
-            int primaryType, int msp, int recast, int duration, int buffType, int speed, string title, string description)
+            int primaryType, int msp, int recast, int duration, int buffType, int speed, int iconId, int belowHpPct,
+            string title, string description)
         {
             ServerSpeed = speed;
+            IconId = iconId;
+            ExecuteBelowPct = belowHpPct;
             Type1 = primaryType;
             Msp = msp;
             Recast = recast;
@@ -157,10 +162,11 @@ public static class SkillData
 
     public static Texture2D? Icon(int skillId)
     {
-        if (_iconCache.TryGetValue(skillId, out var cached)) return cached;
-        string path = $"res://assets/skills/icons/{skillId}.png";
+        int iconId = _skills.TryGetValue(skillId, out var skill) && skill.IconId != 0 ? skill.IconId : skillId;
+        if (_iconCache.TryGetValue(iconId, out var cached)) return cached;
+        string path = $"res://assets/skills/icons/{iconId}.png";
         Texture2D? tex = Godot.ResourceLoader.Exists(path) ? Godot.ResourceLoader.Load<Texture2D>(path) : null;
-        _iconCache[skillId] = tex;
+        _iconCache[iconId] = tex;
         return tex;
     }
 

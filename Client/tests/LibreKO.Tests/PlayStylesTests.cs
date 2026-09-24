@@ -38,6 +38,19 @@ public class PlayStylesTests
     }
 
     [Fact]
+    public void AChainRankIsNumberedFromItsFirstRank()
+    {
+        var styles = Warrior();
+
+        Assert.Equal(1, styles.RankOf(Slash));
+        Assert.Equal(2, styles.RankOf(Hash));
+        Assert.Equal(0, styles.RankOf(Scream));
+        Assert.Equal("II", PlayStyles.RankNumeral(styles.RankOf(Hash)));
+        Assert.Equal("", PlayStyles.RankNumeral(0));
+        Assert.Equal("IX", PlayStyles.RankNumeral(9));
+    }
+
+    [Fact]
     public void TheRanksOfAChainShareTheirFirstRanksCooldown()
     {
         var styles = Warrior();
@@ -100,7 +113,7 @@ public class PlayStylesTests
     {
         var skill = new SkillData.Skill { Id = Hash, Name = "Hinder", Desc = "[Passive]", Msp = 0, Recast = 0, UseItem = 379059000, NeedItem = 379059000 };
 
-        skill.ApplyServerValues(4, 30, 300, 20, 2, 100, "", "Raises your defense.");
+        skill.ApplyServerValues(4, 30, 300, 20, 2, 100, 101007, 0, "", "Raises your defense.");
 
         Assert.Equal("Hinder", skill.Name);
         Assert.Equal("Raises your defense.", skill.Desc);
@@ -109,6 +122,7 @@ public class PlayStylesTests
         Assert.Equal(20, skill.Duration);
         Assert.Equal(4, skill.Type1);
         Assert.Equal(2, skill.BuffType);
+        Assert.Equal(101007, skill.IconId);
         Assert.Equal(0, skill.UseItem);
         Assert.Equal(0, skill.NeedItem);
     }
@@ -135,7 +149,7 @@ public class PlayStylesTests
         var skill = new SkillData.Skill { Id = legCutting, Type1 = MagicType.Melee };
         styles.ApplyLayout(new[] { new PlayStyles.Entry(legCutting, PlayStyles.Page.Foreign, 0, 1, PlayStyles.NoChain) });
 
-        skill.ApplyServerValues(MagicType.Buff, 0, 0, 6, BuffKind.Speed, slowed, "", "");
+        skill.ApplyServerValues(MagicType.Buff, 0, 0, 6, BuffKind.Speed, slowed, legCutting, 0, "", "");
 
         Assert.Equal(slowed, skill.MoveSpeedPercent);
         Assert.Empty(styles.Pages());

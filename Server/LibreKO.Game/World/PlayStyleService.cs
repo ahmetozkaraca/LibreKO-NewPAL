@@ -30,6 +30,7 @@ public sealed class PlayStyleService(
     private const byte NoBuffType = 0;
     private const short NeutralSpeed = 100;
     private const byte ForeignPage = 3;
+    private const byte NoThreshold = 0;
 
     public bool Enabled => settings.Value.PlayStyles.Enabled && catalogSource.Current != null;
 
@@ -120,6 +121,8 @@ public sealed class PlayStyleService(
                 buff?.Duration ?? OverTimeDuration(skill.Id),
                 buff?.BuffType ?? NoBuffType,
                 buff?.Speed ?? NeutralSpeed,
+                skill.Icon ?? skill.Id,
+                skill.Strike?.BelowHpPct ?? NoThreshold,
                 skill.Title ?? string.Empty,
                 skill.Description ?? string.Empty));
         }

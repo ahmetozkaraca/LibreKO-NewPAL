@@ -92,6 +92,8 @@ internal sealed class FloaterSystem
 
     internal void Notice(string text) => Spawn(Kind.Notice, _ctx.SelfCharId, text, null);
 
+    internal void Status(int anchorId, string text) => Spawn(Kind.Notice, anchorId, text, null);
+
     private static (Color Tint, int Font, float Life, bool Overhead, float Jitter) Look(Kind kind) => kind switch
     {
         Kind.Damage  => (new Color("f5f3ec"), 26, 0.95f, true,  11f),

@@ -387,6 +387,7 @@ public partial class World
         private readonly TextureRect _icon;
         private readonly Label _name;
         private readonly StyleBoxFlat _frame;
+        private readonly UpgradeBadge _rank;
         private bool _met;
 
         public SkillCell()
@@ -409,6 +410,7 @@ public partial class World
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             row.AddChild(_icon);
+            _rank = UpgradeBadge.Attach(_icon);
 
             _name = HudStyle.Label(11);
             _name.ClipText = true;
@@ -429,6 +431,7 @@ public partial class World
             _icon.Texture = met ? SkillData.Icon(skill.Id) ?? SkillData.EnigmaIcon() : SkillData.EnigmaIcon();
             _name.Text = skill.Name;
             _name.AddThemeColorOverride("font_color", _met ? UiTheme.TextHi : UiTheme.TextLo);
+            _rank.SetRank(PlayStyles.RankNumeral(Net.I.PlayStyles.RankOf(skill.Id)));
             TooltipText = SkillTooltip(skill);
         }
 

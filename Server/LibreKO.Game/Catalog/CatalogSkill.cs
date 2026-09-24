@@ -69,7 +69,8 @@ public sealed record CatalogSkill(
     short? Cooldown = null,
     CatalogBuff? Buff = null,
     CatalogStrike? Strike = null,
-    CatalogCurse? Curse = null)
+    CatalogCurse? Curse = null,
+    int? Icon = null)
 {
     public bool IsOpenTo(short classId) => Class switch
     {

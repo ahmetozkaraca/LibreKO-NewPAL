@@ -10,7 +10,7 @@ public sealed class PlayStyles
 
     public const byte LayoutSubOpcode = 1;
     public const byte StateSubOpcode = 2;
-    public const int LayoutFixedBytes = 18;
+    public const int LayoutFixedBytes = 23;
 
     public enum Page : byte { Basic = 0, Style = 1, Mastery = 2, Foreign = 3 }
 
@@ -56,6 +56,20 @@ public sealed class PlayStyles
         int slot = SlotOf(entry.Style);
         return slot >= 0 && (UsableStyles & (1 << slot)) != 0;
     }
+
+    public int RankOf(int skillId)
+    {
+        if (!_byId.TryGetValue(skillId, out var entry) || entry.Chain == NoChain) return 0;
+        return _entries.Count(rank => rank.Chain == entry.Chain && rank.Requirement <= entry.Requirement);
+    }
+
+    public static string RankNumeral(int rank) => rank switch
+    {
+        <= 0 => "",
+        _ => RomanNumerals[System.Math.Min(rank, RomanNumerals.Length) - 1],
+    };
+
+    private static readonly string[] RomanNumerals = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII" };
 
     public int CooldownKey(int skillId)
     {
