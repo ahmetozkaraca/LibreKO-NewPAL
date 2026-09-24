@@ -6,9 +6,27 @@ namespace LibreKO;
 public partial class ItemShineLight : OmniLight3D
 {
     public const uint SceneryLayer = 1u << 18;
+    private const int LitLimit = 4;
+    private const float Lift = 1.6f;
+    private const float Attenuation = 1.3f;
+    private const float FadeBegin = 24f;
+    private const float FadeLength = 10f;
+    private static readonly Color Warmth = new(1f, 0.84f, 0.57f);
+    private static readonly float[] RangeByLevel = { 3.5f, 5f, 6.5f, 8f };
+    private static readonly float[] EnergyByLevel = { 0.7f, 1.1f, 1.6f, 2.2f };
+
+    private static readonly List<ItemShineLight> Live = new();
+    private static float[] _distances = System.Array.Empty<float>();
+    private static bool[] _chosen = System.Array.Empty<bool>();
+    private static double _nextPick;
+
     private readonly List<ItemShineDriver> _sources = new();
     private Vector3 _lastPosition = new(float.NaN, float.NaN, float.NaN);
     private float _lastRange = float.NaN, _lastEnergy = float.NaN;
+    private ItemShineDriver? _strongest;
+    private float _visibility;
+    private bool _lit;
+    private bool _shown;
 
     public static void Refresh(Node3D body)
     {
@@ -24,22 +42,23 @@ public partial class ItemShineLight : OmniLight3D
         }
         if (light == null)
         {
+            FxSystem.Ensure();
             light = new ItemShineLight
             {
                 Name = "equipment_light",
                 TopLevel = true,
-                LightColor = new Color(1f, 0.84f, 0.57f),
+                LightColor = Warmth,
                 LightSpecular = 0f,
                 LightCullMask = SceneryLayer,
-                ShadowCasterMask = SceneryLayer,
-                ShadowEnabled = Config.Shadows,
-                OmniAttenuation = 1.3f,
+                ShadowEnabled = false,
+                OmniAttenuation = Attenuation,
                 DistanceFadeEnabled = true,
-                DistanceFadeBegin = 24f,
-                DistanceFadeLength = 10f,
-                DistanceFadeShadow = 16f,
+                DistanceFadeBegin = FadeBegin,
+                DistanceFadeLength = FadeLength,
+                Visible = false,
             };
             body.AddChild(light);
+            _nextPick = 0;
         }
         light._sources.Clear();
         light._sources.AddRange(sources);
@@ -58,37 +77,94 @@ public partial class ItemShineLight : OmniLight3D
         foreach (var child in node.GetChildren()) MarkScenery(child);
     }
 
-    public override void _Process(double delta)
-        => UpdateLight(Time.GetTicksMsec() * 0.001);
-
-    internal void UpdateLight(double seconds)
+    public override void _EnterTree()
     {
-        if (GetParent() is not Node3D body) return;
-        Vector3 position = body.GlobalPosition + Vector3.Up * 1.6f;
-        if (_lastPosition != position) { GlobalPosition = position; _lastPosition = position; }
-        ItemShineDriver? strongest = null;
-        float visibility = 0f;
+        Live.Add(this);
+        _nextPick = 0;
+    }
+
+    public override void _ExitTree() => Live.Remove(this);
+
+    internal static void TickAll(double now)
+    {
+        if (Live.Count == 0) return;
+        if (now >= _nextPick)
+        {
+            _nextPick = now + FxSystem.DetailInterval;
+            Pick();
+        }
+        foreach (var light in Live)
+            if (light._lit && light._shown) light.Pulse(now);
+    }
+
+    private static void Pick()
+    {
+        if (_distances.Length < Live.Count)
+        {
+            _distances = new float[Live.Count * 2];
+            _chosen = new bool[Live.Count * 2];
+        }
+        for (int i = 0; i < Live.Count; i++)
+        {
+            var light = Live[i];
+            var body = light.GetParentOrNull<Node3D>();
+            _distances[i] = body == null ? float.PositiveInfinity
+                : body == FxSystem.LocalBody || !FxSystem.InMainView(body) ? -1f
+                : FxSystem.HasCamera ? body.GlobalPosition.DistanceSquaredTo(FxSystem.CameraPosition)
+                : 0f;
+        }
+        var chosen = _chosen.AsSpan(0, Live.Count);
+        FxNearest.Select(_distances.AsSpan(0, Live.Count), LitLimit, float.PositiveInfinity, chosen);
+        for (int i = 0; i < Live.Count; i++)
+        {
+            var light = Live[i];
+            light._lit = chosen[i];
+            if (light._lit) light.Evaluate();
+            else light.SetShown(false);
+        }
+    }
+
+    private void SetShown(bool shown)
+    {
+        if (_shown == shown) return;
+        _shown = shown;
+        Visible = shown;
+    }
+
+    private void Evaluate()
+    {
+        _strongest = null;
+        _visibility = 0f;
         foreach (var source in _sources)
         {
             if (!IsInstanceValid(source) || source.IsQueuedForDeletion()
                 || source.GetParent() is not MeshInstance3D mesh || !mesh.IsVisibleInTree()) continue;
             float alpha = 1f - mesh.Transparency;
             if (alpha <= 0f) continue;
-            if (strongest == null || source.Level > strongest.Level
-                || (source.Level == strongest.Level && source.PartIndex < strongest.PartIndex))
+            if (_strongest == null || source.Level > _strongest.Level
+                || (source.Level == _strongest.Level && source.PartIndex < _strongest.PartIndex))
             {
-                strongest = source;
-                visibility = alpha;
+                _strongest = source;
+                _visibility = alpha;
             }
         }
-        int level = strongest?.Level ?? 0;
-        bool visible = level > 0 && body.IsVisibleInTree();
-        if (Visible != visible) Visible = visible;
+        bool visible = _strongest != null && GetParent() is Node3D body && body.IsVisibleInTree();
+        SetShown(visible);
         if (!visible) return;
-        float range = level switch { 1 => 3.5f, 2 => 5f, 3 => 6.5f, _ => 8f };
+        float range = RangeByLevel[LevelIndex];
         if (_lastRange != range) { OmniRange = range; _lastRange = range; }
-        float pulse = ItemShine.Envelope(level, seconds, strongest!.PartIndex) / ItemShine.PeakFor(level);
-        float energy = visibility * pulse * (level switch { 1 => 0.7f, 2 => 1.1f, 3 => 1.6f, _ => 2.2f });
+    }
+
+    private int LevelIndex => Mathf.Clamp(_strongest?.Level ?? 1, 1, ItemShine.MaxLevel) - 1;
+
+    private void Pulse(double seconds)
+    {
+        if (_strongest == null || GetParent() is not Node3D body) return;
+        Vector3 position = body.GlobalPosition + Vector3.Up * Lift;
+        if (_lastPosition != position) { GlobalPosition = position; _lastPosition = position; }
+        int level = _strongest.Level;
+        float pulse = ItemShine.Envelope(level, seconds, _strongest.PartIndex) / ItemShine.PeakFor(level);
+        float energy = _visibility * pulse * EnergyByLevel[LevelIndex];
         if (_lastEnergy != energy) { LightEnergy = energy; _lastEnergy = energy; }
     }
 }

@@ -24,6 +24,16 @@ public static class FxRegistry
         return node;
     }
 
+    public static void Untrack(Node3D node)
+    {
+        for (int i = _live.Count - 1; i >= 0; i--)
+        {
+            if (_live[i].Node != node) continue;
+            _live[i] = _live[^1];
+            _live.RemoveAt(_live.Count - 1);
+        }
+    }
+
     public static void Prune()
     {
         for (int i = _live.Count - 1; i >= 0; i--)

@@ -6,14 +6,72 @@ namespace LibreKO;
 
 public partial class World
 {
+    private const string PlainImpactFx = "damage0_1";
+    private const float ElementImpactScale = 0.22f;
+    private const float CastFxMaxLife = 8f;
+    private const double SkillFxPruneInterval = 1.0;
+    private static readonly string[] ImpactElements = { "fire", "ice", "lighting", "poison" };
+
+    private readonly FxImpactMerger _impactMerger = new();
+    private readonly List<(int Caster, int Skill, int Phase)> _skillFxScratch = new();
+    private double _skillFxPruneAt;
+
+    private static string ElementImpactFx(string element) => $"{element}_sword_target0_1";
+
     private void SpawnHitImpact(Ent victim, Vector3 strikeDir, int weaponItemId)
     {
         Vector3 hitPoint = RandomHitPoint(victim);
         string element = WeaponElement(weaponItemId, targetEffect: true) ?? "";
-        string targetFx = element.Length > 0 ? $"{element}_sword_target0_1" : "damage0_1";
-        var impact = Fx.Spawn(targetFx, this, hitPoint, oneShot: true);
+        string targetFx = element.Length > 0 ? ElementImpactFx(element) : PlainImpactFx;
+        var grade = CombatFxGrade(StrikeRelation(victim), hitPoint, targetFx, merge: true);
+        var impact = Fx.Place(targetFx, this, hitPoint, oneShot: true, 1f, false, grade, budgeted: true);
         if (impact != null && element.Length > 0)
-            impact.Scale = Vector3.One * 0.22f;
+            impact.Scale = Vector3.One * ElementImpactScale;
+    }
+
+    private FxRelation StrikeRelation(Ent victim)
+    {
+        if (SelfStriking() && _ents.TryGetValue(_strikeTargetSelf, out var mine) && mine == victim)
+            return FxRelation.Own;
+        if (_ents.TryGetValue(_selectedId, out var selected) && selected == victim) return FxRelation.Ally;
+        foreach (var member in Net.I.Party)
+            if (_ents.TryGetValue(member.CharId, out var ally) && ally == victim) return FxRelation.Ally;
+        return FxRelation.Other;
+    }
+
+    private FxRelation FxRelationOf(int casterId, int targetId)
+    {
+        if (casterId == _myId || targetId == _myId) return FxRelation.Own;
+        return IsAllyOrTarget(casterId) || IsAllyOrTarget(targetId) ? FxRelation.Ally : FxRelation.Other;
+    }
+
+    private bool IsAllyOrTarget(int id)
+    {
+        if (id < 0) return false;
+        if (id == _selectedId) return true;
+        foreach (var member in Net.I.Party)
+            if (member.CharId == id) return true;
+        return false;
+    }
+
+    private FxGrade CombatFxGrade(FxRelation relation, Vector3 at, string fxName, bool merge)
+    {
+        if (relation == FxRelation.Own) return FxGrade.Full;
+        bool onScreen = _camera == null || _camera.IsPositionInFrustum(at);
+        float distance = _camera == null ? 0f : _camera.GlobalPosition.DistanceTo(at);
+        var grade = FxSystem.Budget.Decide(relation, distance, onScreen, Config.OthersFx);
+        if (grade != FxGrade.Skip && merge && !_impactMerger.Admit(fxName, at, Now())) return FxGrade.Skip;
+        return grade;
+    }
+
+    private void AddCombatWarmFx(HashSet<string> names)
+    {
+        names.Add(PlainImpactFx);
+        foreach (var element in ImpactElements) names.Add(ElementImpactFx(element));
+        SkillData.EnsureLoaded();
+        foreach (var s in SkillData.ForClass(Net.I.LastEnter.Class))
+            foreach (var fx in new[] { s.SelfFx1, s.SelfFx2, s.FlyingFx, s.TargetFx })
+                if (fx != null) names.Add(fx);
     }
 
     private static Aabb EntityLocalBox(Ent e)
@@ -49,8 +107,7 @@ public partial class World
 
     private void SpawnFxOn(int id, string fxName, float y)
     {
-        Node3D? parent = id == _myId ? _self : (_ents.TryGetValue(id, out var e) ? e.Body : null);
-        if (parent == null) return;
+        if (((IWorldContext)this).BodyOf(id) is not { } parent) return;
         Fx.Spawn(fxName, parent, new Vector3(0, y, 0), oneShot: true);
     }
 
@@ -65,13 +122,16 @@ public partial class World
         return Mathf.Clamp(from.Value.DistanceTo(to.Value) / ProjectileSpeedFor(fxName), 0.08f, 1.5f);
     }
 
-    private void SpawnFxProjectile(int casterId, int targetId, string fxName, float lateral = 0f)
+    private void SpawnFxProjectile(int casterId, int targetId, string fxName, FxRelation relation, float lateral = 0f)
     {
         var from = WorldPosOf(casterId);
         var to = WorldPosOf(targetId);
         if (from == null || to == null)
         {
-            SpawnFxOn(targetId == 0 ? casterId : targetId, fxName, 1.2f);
+            int anchorId = targetId == 0 ? casterId : targetId;
+            if (((IWorldContext)this).BodyOf(anchorId) is not { } parent) return;
+            var grade = CombatFxGrade(relation, parent.GlobalPosition, fxName, merge: false);
+            Fx.Place(fxName, parent, new Vector3(0, ProjectileFxHeight, 0), oneShot: true, 1f, false, grade, budgeted: true);
             return;
         }
 
@@ -82,12 +142,10 @@ public partial class World
             var side = (end - start).Cross(Vector3.Up);
             if (side.LengthSquared() > 0.0001f) start += side.Normalized() * lateral;
         }
-        var node = Fx.Spawn(fxName, this, start);
-        if (node is not FxInstance flight)
-        {
-            if (node != null) node.QueueFree();
+        var flightGrade = CombatFxGrade(relation, start, fxName, merge: false);
+        if (Fx.Place(fxName, this, start, oneShot: false, 1f, false, flightGrade, budgeted: true) is not { } flight)
             return;
-        }
+        flight.Poolable = true;
         flight.HomingTarget = _ents.TryGetValue(targetId, out var te) ? te.Body : null;
         flight.HomingPoint = end;
         flight.HomingHeight = ProjectileFxHeight;
@@ -95,27 +153,27 @@ public partial class World
         flight.GlobalBasis = FxInstance.AimBasis(end - start);
     }
 
-    private bool SpawnFxAtImpact(int casterId, int targetId, string fxName, int targetPart, short[] data)
+    private bool SpawnFxAtImpact(int casterId, int targetId, string fxName, int targetPart, short[] data,
+        FxRelation relation)
     {
         if (targetId >= 0 && SkillFxTarget.IsTerrain(targetPart))
         {
-            int entityId = targetId == 0 ? casterId : targetId;
-            Node3D? body = entityId == _myId ? _self : (_ents.TryGetValue(entityId, out var e) ? e.Body : null);
-            if (body == null) return false;
-            Fx.Spawn(fxName, this, body.GlobalPosition + new Vector3(0, 0.15f, 0), oneShot: true);
+            if (((IWorldContext)this).BodyOf(targetId == 0 ? casterId : targetId) is not { } body) return false;
+            var at = body.GlobalPosition + new Vector3(0, 0.15f, 0);
+            Fx.Place(fxName, this, at, oneShot: true, 1f, false, CombatFxGrade(relation, at, fxName, merge: true), budgeted: true);
             return true;
         }
         if (!SkillFxTarget.MatchesPacket(targetPart, targetId)) return false;
         if (targetId >= 0)
         {
-            SpawnOwnedFx(targetId == 0 ? casterId : targetId, 0, 3, fxName, targetPart, oneShot: true);
+            SpawnOwnedFx(targetId == 0 ? casterId : targetId, 0, 3, fxName, targetPart, relation, oneShot: true);
             return true;
         }
 
         if (data.Length > 2)
         {
             var pos = GroundPos(data[0], data[2], 0f, 0f) + new Vector3(0, 0.15f, 0);
-            Fx.Spawn(fxName, this, pos, oneShot: true);
+            Fx.Place(fxName, this, pos, oneShot: true, 1f, false, CombatFxGrade(relation, pos, fxName, merge: true), budgeted: true);
             return true;
         }
 
@@ -123,21 +181,22 @@ public partial class World
     }
 
     private void SpawnOwnedFx(int entityId, int skillId, int phase, string fxName, int encodedPart,
-        bool oneShot = false)
+        FxRelation relation, bool oneShot = false)
     {
+        if (((IWorldContext)this).BodyOf(entityId) is not { } body) return;
+        var grade = CombatFxGrade(relation, body.GlobalPosition, fxName, merge: oneShot);
+        if (grade == FxGrade.Skip) return;
         int value = Mathf.Abs(encodedPart);
         int first = value % 1000;
         int second = value / 1000;
-        SpawnOwnedFxPart(entityId, skillId, phase, fxName, first, encodedPart < 0, oneShot);
+        SpawnOwnedFxPart(body, entityId, skillId, phase, fxName, first, encodedPart < 0, oneShot, grade);
         if (second > 0)
-            SpawnOwnedFxPart(entityId, skillId, phase, fxName, second, encodedPart < 0, oneShot);
+            SpawnOwnedFxPart(body, entityId, skillId, phase, fxName, second, encodedPart < 0, oneShot, grade);
     }
 
-    private void SpawnOwnedFxPart(int entityId, int skillId, int phase, string fxName, int part,
-        bool worldSentinel, bool oneShot)
+    private void SpawnOwnedFxPart(Node3D body, int entityId, int skillId, int phase, string fxName, int part,
+        bool worldSentinel, bool oneShot, FxGrade grade)
     {
-        Node3D? body = entityId == _myId ? _self : (_ents.TryGetValue(entityId, out var e) ? e.Body : null);
-        if (body == null) return;
         Node3D owner = body;
         Skeleton3D? ownerSkeleton = null;
         if (!worldSentinel && FindFirst<Skeleton3D>(body) is { } skel && part >= 0 && part < skel.GetBoneCount())
@@ -148,45 +207,62 @@ public partial class World
             ownerSkeleton = skel;
         }
         Vector3 offset = Vector3.Zero;
-        var node = Fx.Spawn(fxName, owner, offset, oneShot);
+        var node = Fx.Place(fxName, owner, offset, oneShot, 1f, false, grade, budgeted: true);
         if (node == null)
         {
             if (owner != body) owner.QueueFree();
             return;
         }
+        if (owner != body) node.OwnAnchor(owner);
         var facing = ownerSkeleton ?? FindFirst<Skeleton3D>(body);
-        if (facing != null && node is FxInstance pinned)
-        {
-            pinned.Pin(owner, facing, offset, Vector3.Back);
-        }
-        if (oneShot)
-        {
-            if (owner != body)
-                node.TreeExited += () =>
-                {
-                    if (GodotObject.IsInstanceValid(owner) && !owner.IsQueuedForDeletion())
-                        owner.QueueFree();
-                };
-            return;
-        }
+        if (facing != null) node.Pin(owner, facing, offset, Vector3.Back);
+        if (oneShot) return;
 
-        var tracked = owner == body ? node : owner;
+        node.BundleLife = node.BundleLife > FxPartDef.Epsilon ? Mathf.Min(node.BundleLife, CastFxMaxLife) : CastFxMaxLife;
         var key = (entityId, skillId, phase);
-        if (!_skillFx.TryGetValue(key, out var list)) _skillFx[key] = list = new List<Node3D>();
-        list.Add(tracked);
+        if (!_skillFx.TryGetValue(key, out var list)) _skillFx[key] = list = new List<FxInstance>();
+        list.Add(node);
     }
 
     private void StopSkillFx(int casterId, int skillId, int? phase = null)
     {
-        var keys = new List<(int Caster, int Skill, int Phase)>();
+        _skillFxScratch.Clear();
         foreach (var key in _skillFx.Keys)
             if (key.Caster == casterId && key.Skill == skillId && (!phase.HasValue || key.Phase == phase.Value))
-                keys.Add(key);
-        foreach (var key in keys)
+                _skillFxScratch.Add(key);
+        foreach (var key in _skillFxScratch) DropSkillFx(key);
+    }
+
+    private void SkillFxForgetEntity(int id)
+    {
+        _skillFxScratch.Clear();
+        foreach (var key in _skillFx.Keys)
+            if (key.Caster == id) _skillFxScratch.Add(key);
+        foreach (var key in _skillFxScratch) DropSkillFx(key);
+    }
+
+    private void PruneSkillFx(double now)
+    {
+        if (now < _skillFxPruneAt) return;
+        _skillFxPruneAt = now + SkillFxPruneInterval;
+        _skillFxScratch.Clear();
+        foreach (var (key, list) in _skillFx)
         {
-            foreach (var node in _skillFx[key])
-                if (GodotObject.IsInstanceValid(node)) node.QueueFree();
-            _skillFx.Remove(key);
+            if (key.Caster != _myId && !_ents.ContainsKey(key.Caster))
+            {
+                _skillFxScratch.Add(key);
+                continue;
+            }
+            list.RemoveAll(node => !GodotObject.IsInstanceValid(node) || node.Parked);
+            if (list.Count == 0) _skillFxScratch.Add(key);
         }
+        foreach (var key in _skillFxScratch) DropSkillFx(key);
+    }
+
+    private void DropSkillFx((int Caster, int Skill, int Phase) key)
+    {
+        if (!_skillFx.Remove(key, out var list)) return;
+        foreach (var node in list)
+            if (GodotObject.IsInstanceValid(node)) Fx.Recycle(node);
     }
 }

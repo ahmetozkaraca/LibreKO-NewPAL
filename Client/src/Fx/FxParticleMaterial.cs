@@ -5,21 +5,25 @@ namespace LibreKO;
 
 internal static class FxParticleMaterial
 {
+    private const int OrientationCamera = 0;
+    private const int OrientationUpright = 1;
+    private const int OrientationFixed = 2;
+
     private static readonly Dictionary<(bool Add, bool NoDepth, bool DoubleSided, bool Layers), Shader> Shaders = new();
+    private static readonly Dictionary<(FxPartDef Def, bool Additive), ShaderMaterial> Materials = new();
     private static readonly Dictionary<string, Texture2DArray> Sequences = new();
 
-    internal static ShaderMaterial Build(Godot.Collections.Dictionary p, Texture2D first,
-        float lifetime, bool hasColorRamp)
+    internal static ShaderMaterial Get(FxPartDef def, Texture2D first, bool additive, bool hasColorRamp)
     {
-        bool add = p["blend"].AsString() == "add" || Fx.IsSrcColorOverInv(Fx.SrcBlend(p), Fx.DestBlend(p));
-        int flags = p.ContainsKey("renderFlags") ? p["renderFlags"].AsInt32() : Fx.RfNotZWrite | Fx.RfDoubleSided;
-        int count = Mathf.Max(1, p["frameCount"].AsInt32());
-        bool layers = count > 1;
-        var key = (add, (flags & Fx.RfNotZBuffer) != 0, (flags & Fx.RfDoubleSided) != 0, layers);
+        if (Materials.TryGetValue((def, additive), out var cached)) return cached;
+        bool add = additive || def.SrcColorOverInv;
+        bool layers = def.FrameCount > 1;
+        var key = (add, def.NoDepthTest, def.DoubleSided, layers);
         if (!Shaders.TryGetValue(key, out var shader))
         {
+            FxClock.Register();
             string modes = $"unshaded, depth_draw_never, {(add ? "blend_add, fog_disabled" : "blend_mix")}, "
-                + (key.Item3 ? "cull_disabled" : "cull_back") + (key.Item2 ? ", depth_test_disabled" : "");
+                + (key.DoubleSided ? "cull_disabled" : "cull_back") + (key.NoDepthTest ? ", depth_test_disabled" : "");
             shader = new Shader { Code = "shader_type spatial;\nrender_mode " + modes + ";\n"
                 + (layers ? "uniform sampler2DArray texture_albedo" : "uniform sampler2D texture_albedo")
                 + " : source_color, filter_linear, repeat_enable;\n" + VertexCode
@@ -28,46 +32,36 @@ internal static class FxParticleMaterial
                 + ";\n    ALBEDO = tex.rgb * COLOR.rgb;\n    ALPHA = tex.a * COLOR.a;\n}\n" };
             Shaders[key] = shader;
         }
-        var mat = new ShaderMaterial { Shader = shader };
+        var mat = new ShaderMaterial { Shader = shader, RenderPriority = def.Index };
         if (layers)
-            mat.SetShaderParameter("texture_albedo", Sequence(p, first, add));
+            mat.SetShaderParameter("texture_albedo", Sequence(def, first, add));
         else
-            mat.SetShaderParameter("texture_albedo", Fx.TextureForBlend(first, add, Fx.SrcBlend(p), Fx.DestBlend(p)));
-        mat.SetShaderParameter("particle_lifetime", lifetime);
-        mat.SetShaderParameter("fade_in", hasColorRamp ? 0f : Fx.ReadF(p, "fadeIn"));
-        mat.SetShaderParameter("fade_out", hasColorRamp ? 0f : Fx.ReadF(p, "fadeOut"));
-        mat.SetShaderParameter("roll_rate", Fx.ReadF(p, "rollRate"));
-        var growth = p["sizeVel"].AsGodotArray();
-        mat.SetShaderParameter("size_velocity", new Vector2((float)growth[0].AsDouble(), (float)growth[1].AsDouble()));
-        bool fixedY = p.ContainsKey("velAlign") && p["velAlign"].AsBool();
-        bool fixedRotation = p.ContainsKey("rotAbs") && p["rotAbs"].AsBool();
-        mat.SetShaderParameter("orientation", fixedRotation ? 2 : fixedY ? 1 : 0);
-        Vector3 rot = Fx.ReadVec3(p, "rot") * (Mathf.Pi / 180f);
-        Quaternion q = Basis.FromEuler(rot).GetRotationQuaternion();
-        mat.SetShaderParameter("fixed_basis", new Basis(new Quaternion(q.X, -q.Y, -q.Z, q.W)));
-        Vector2 grid = Vector2.One;
-        if (p.ContainsKey("atlas"))
-        {
-            var a = p["atlas"].AsGodotArray();
-            grid = new Vector2(Mathf.Max(1, a[0].AsInt32()), Mathf.Max(1, a[1].AsInt32()));
-        }
+            mat.SetShaderParameter("texture_albedo", Fx.TextureForBlend(first, add, def.SrcBlend, def.DestBlend));
+        mat.SetShaderParameter("particle_lifetime", def.ParticleLife);
+        mat.SetShaderParameter("fade_in", hasColorRamp ? 0f : def.FadeIn);
+        mat.SetShaderParameter("fade_out", hasColorRamp ? 0f : def.FadeOut);
+        mat.SetShaderParameter("roll_rate", def.RollRate);
+        mat.SetShaderParameter("size_velocity", def.SizeVel);
+        mat.SetShaderParameter("orientation",
+            def.RotAbs ? OrientationFixed : def.VelAlign ? OrientationUpright : OrientationCamera);
+        mat.SetShaderParameter("fixed_basis", def.RotBasis);
+        var grid = new Vector2(def.AtlasCols, def.AtlasRows);
         mat.SetShaderParameter("atlas_grid", grid);
-        mat.SetShaderParameter("atlas_frames", p.ContainsKey("atlasFrames")
-            ? Mathf.Clamp(p["atlasFrames"].AsInt32(), 1, (int)(grid.X * grid.Y)) : grid.X * grid.Y);
-        mat.SetShaderParameter("frame_count", count);
-        mat.SetShaderParameter("texture_fps", Fx.ReadF(p, "texFPS"));
+        mat.SetShaderParameter("atlas_frames", (float)def.AtlasFrames);
+        mat.SetShaderParameter("frame_count", (float)def.FrameCount);
+        mat.SetShaderParameter("texture_fps", def.TexFps);
+        Materials[(def, additive)] = mat;
         return mat;
     }
 
-    private static Texture2DArray Sequence(Godot.Collections.Dictionary p, Texture2D first, bool add)
+    internal static Texture2DArray Sequence(FxPartDef def, Texture2D first, bool add)
     {
-        string key = p["tex"].ToString() + $"/{add}/{Fx.SrcBlend(p)}/{Fx.DestBlend(p)}";
+        string key = string.Join("|", def.Textures) + $"/{def.FrameCount}/{add}/{def.SrcBlend}/{def.DestBlend}";
         if (Sequences.TryGetValue(key, out var cached)) return cached;
         var images = new Godot.Collections.Array<Image>();
-        int count = Mathf.Max(1, p["frameCount"].AsInt32());
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < def.FrameCount; i++)
         {
-            var tex = Fx.TextureForBlend(Fx.FrameTexture(p, i) ?? first, add, Fx.SrcBlend(p), Fx.DestBlend(p));
+            var tex = Fx.TextureForBlend(Fx.FrameTexture(def, i) ?? first, add, def.SrcBlend, def.DestBlend);
             var image = tex.GetImage();
             if (image.IsCompressed()) image.Decompress();
             image.ClearMipmaps();

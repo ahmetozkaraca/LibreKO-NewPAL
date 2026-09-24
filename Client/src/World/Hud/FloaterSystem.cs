@@ -10,6 +10,8 @@ internal sealed class FloaterSystem
     private sealed class Floater
     {
         public Control Node = null!;
+        public Label Label = null!;
+        public TextureRect Badge = null!;
         public int AnchorId;
         public float AnchorY;
         public Vector3 Anchor;
@@ -20,6 +22,7 @@ internal sealed class FloaterSystem
         public float Life;
         public float Rise;
         public float Drift;
+        public float Fit;
     }
 
     private const int MaxLive = 40;
@@ -31,8 +34,11 @@ internal sealed class FloaterSystem
 
     private readonly IWorldContext _ctx;
     private readonly List<Floater> _live = new();
+    private readonly Stack<Floater> _free = new();
+    private readonly Dictionary<(Color Tint, int Size), LabelSettings> _looks = new();
     private CanvasLayer _layer = null!;
     private Control _host = null!;
+    private Font? _font;
 
     internal FloaterSystem(IWorldContext ctx) => _ctx = ctx;
 
@@ -49,6 +55,7 @@ internal sealed class FloaterSystem
     internal void Dispose()
     {
         _live.Clear();
+        _free.Clear();
         if (_layer != null && GodotObject.IsInstanceValid(_layer)) _layer.QueueFree();
     }
 
@@ -123,40 +130,68 @@ internal sealed class FloaterSystem
 
         float ui = Mathf.Clamp(ViewportSize().Y / 1080f, 0.8f, 2f);
         float near = Mathf.Clamp(1.15f - distance * 0.022f, 0.62f, 1f);
-        int fontSize = Mathf.Max(9, Mathf.RoundToInt(font * ui * near));
+        int fontSize = FloaterFont.Bucketed(font, ui, near, out float fit);
 
-        var node = BuildNode(text, icon, tint, fontSize, out var size);
-        _host.AddChild(node);
+        var f = Take();
+        var size = Dress(f, text, icon, tint, fontSize);
+        f.Fit = fit;
+        var shown = size * fit;
 
         var screen = Project(cam, anchor, ViewportSize() * new Vector2(0.5f, 0.42f), out bool onScreen);
         var centre = screen + new Vector2((float)GD.RandRange(-jitter, jitter), 0f);
-        var rect = new Rect2(centre - size * 0.5f, size);
+        var rect = new Rect2(centre - shown * 0.5f, shown);
         for (int row = 0; row < 8 && Collides(rect); row++)
-            rect.Position += new Vector2(0, size.Y + RowGap);
+            rect.Position += new Vector2(0, shown.Y + RowGap);
 
-        var f = new Floater
-        {
-            Node = node,
-            AnchorId = anchorId,
-            AnchorY = band,
-            Anchor = anchor,
-            Base = screen,
-            Offset = rect.Position + size * 0.5f - screen,
-            Screen = rect,
-            Start = _ctx.Now,
-            Life = life,
-            Rise = ViewportSize().Y * (overhead ? 0.055f : 0.075f),
-            Drift = (float)GD.RandRange(-1.0, 1.0) * jitter,
-        };
-        node.Position = rect.Position;
-        node.Visible = onScreen;
+        f.AnchorId = anchorId;
+        f.AnchorY = band;
+        f.Anchor = anchor;
+        f.Base = screen;
+        f.Offset = rect.Position + shown * 0.5f - screen;
+        f.Screen = rect;
+        f.Start = _ctx.Now;
+        f.Life = life;
+        f.Rise = ViewportSize().Y * (overhead ? 0.055f : 0.075f);
+        f.Drift = (float)GD.RandRange(-1.0, 1.0) * jitter;
+        f.Node.Position = rect.Position + shown * 0.5f - size * 0.5f;
+        f.Node.Scale = new Vector2(fit, fit);
+        f.Node.Modulate = Colors.White;
+        f.Node.Visible = onScreen;
         _live.Add(f);
+    }
 
-        while (_live.Count > MaxLive)
+    private Floater Take()
+    {
+        if (_live.Count >= MaxLive)
         {
-            if (GodotObject.IsInstanceValid(_live[0].Node)) _live[0].Node.QueueFree();
+            var oldest = _live[0];
             _live.RemoveAt(0);
+            return oldest;
         }
+        if (_free.Count > 0) return _free.Pop();
+        var node = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        var badge = new TextureRect
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        var label = new Label
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        node.AddChild(badge);
+        node.AddChild(label);
+        _host.AddChild(node);
+        return new Floater { Node = node, Label = label, Badge = badge };
+    }
+
+    private void Release(Floater f)
+    {
+        f.Node.Visible = false;
+        _free.Push(f);
     }
 
     internal void Tick(double now)
@@ -168,7 +203,7 @@ internal sealed class FloaterSystem
             if (!GodotObject.IsInstanceValid(f.Node)) { _live.RemoveAt(i); continue; }
 
             float t = (float)((now - f.Start) / f.Life);
-            if (t >= 1f) { f.Node.QueueFree(); _live.RemoveAt(i); continue; }
+            if (t >= 1f) { _live.RemoveAt(i); Release(f); continue; }
 
             if (_ctx.BodyOf(f.AnchorId) is { } body)
                 f.Anchor = body.GlobalPosition + new Vector3(0, f.AnchorY, 0);
@@ -179,60 +214,58 @@ internal sealed class FloaterSystem
             float alpha = t < 0.09f ? t / 0.09f : t > 0.70f ? 1f - (t - 0.70f) / 0.30f : 1f;
 
             var centre = screen + f.Offset + new Vector2(f.Drift * glide, -f.Rise * glide);
-            f.Node.Position = centre - f.Node.Size * 0.5f;
-            f.Node.Scale = new Vector2(pop, pop);
+            var size = f.Node.Size;
+            f.Node.Position = centre - size * 0.5f;
+            f.Node.Scale = new Vector2(pop * f.Fit, pop * f.Fit);
             f.Node.Modulate = new Color(1f, 1f, 1f, alpha);
             f.Node.Visible = onScreen;
-            f.Screen = new Rect2(f.Node.Position, f.Node.Size);
+            var shown = size * f.Fit;
+            f.Screen = new Rect2(centre - shown * 0.5f, shown);
         }
     }
 
-    private Control BuildNode(string text, Texture2D? icon, Color tint, int fontSize, out Vector2 size)
+    private Vector2 Dress(Floater f, string text, Texture2D? icon, Color tint, int fontSize)
     {
-        int outline = Mathf.Max(4, Mathf.RoundToInt(fontSize * 0.38f));
-        var label = new Label
-        {
-            Text = text,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        label.AddThemeFontSizeOverride("font_size", fontSize);
-        label.AddThemeColorOverride("font_color", tint);
-        label.AddThemeColorOverride("font_outline_color", Ink(tint));
-        label.AddThemeConstantOverride("outline_size", outline);
-        label.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, 0.45f));
-        label.AddThemeConstantOverride("shadow_offset_x", 0);
-        label.AddThemeConstantOverride("shadow_offset_y", Mathf.Max(1, Mathf.RoundToInt(fontSize * 0.09f)));
-
-        var measured = _host.GetThemeDefaultFont()
-            .GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
+        var settings = LabelLook(tint, fontSize);
+        _font ??= _host.GetThemeDefaultFont();
+        var measured = _font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
         float iconEdge = icon != null ? Mathf.Round(IconSize * fontSize / 18f) : 0f;
         float gutter = icon != null ? iconEdge + 5f : 0f;
-        float pad = outline * 0.5f + 3f;
-        size = new Vector2(
+        float pad = settings.OutlineSize * 0.5f + 3f;
+        var size = new Vector2(
             Mathf.Ceil(measured.X + gutter + pad * 2f),
             Mathf.Ceil(Mathf.Max(measured.Y, iconEdge) + pad));
 
-        var node = new Control { MouseFilter = Control.MouseFilterEnum.Ignore, Size = size };
-        node.PivotOffset = size * 0.5f;
+        f.Node.Size = size;
+        f.Node.PivotOffset = size * 0.5f;
+        f.Badge.Visible = icon != null;
         if (icon != null)
         {
-            var badge = new TextureRect
-            {
-                Texture = icon,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-            };
-            badge.Size = new Vector2(iconEdge, iconEdge);
-            badge.Position = new Vector2(pad, (size.Y - iconEdge) * 0.5f);
-            node.AddChild(badge);
+            f.Badge.Texture = icon;
+            f.Badge.Size = new Vector2(iconEdge, iconEdge);
+            f.Badge.Position = new Vector2(pad, (size.Y - iconEdge) * 0.5f);
         }
-        label.Position = new Vector2(gutter, 0f);
-        label.Size = new Vector2(size.X - gutter, size.Y);
-        node.AddChild(label);
-        return node;
+        f.Label.Text = text;
+        f.Label.LabelSettings = settings;
+        f.Label.Position = new Vector2(gutter, 0f);
+        f.Label.Size = new Vector2(size.X - gutter, size.Y);
+        return size;
+    }
+
+    private LabelSettings LabelLook(Color tint, int fontSize)
+    {
+        if (_looks.TryGetValue((tint, fontSize), out var cached)) return cached;
+        var settings = new LabelSettings
+        {
+            FontSize = fontSize,
+            FontColor = tint,
+            OutlineColor = Ink(tint),
+            OutlineSize = Mathf.Max(4, Mathf.RoundToInt(fontSize * 0.38f)),
+            ShadowColor = new Color(0f, 0f, 0f, 0.45f),
+            ShadowOffset = new Vector2(0f, Mathf.Max(1, Mathf.RoundToInt(fontSize * 0.09f))),
+        };
+        _looks[(tint, fontSize)] = settings;
+        return settings;
     }
 
     private bool Collides(Rect2 probe)

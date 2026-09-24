@@ -634,6 +634,7 @@ public partial class World
             }
         foreach (var child in e.Body.GetChildren())
             if (child is WeaponTrail or ItemShineLight) SetAttachmentShown((Node3D)child, full);
+        FxSystem.SetCharacterDetail(e.Body, full);
     }
 
     private static void ShowGlow(Node attach, bool shown)
@@ -727,6 +728,7 @@ public partial class World
         if (!_ents.Remove(id, out var e)) return;
         StateVisualForgetEntity(id);
         StealthForgetEntity(id);
+        SkillFxForgetEntity(id);
         bool hasStall = _stalls.ContainsKey(id);
         ForgetStall(id);
         EndRemoteGather(id);

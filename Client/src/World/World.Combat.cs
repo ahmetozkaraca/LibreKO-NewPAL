@@ -44,13 +44,14 @@ public partial class World
         public short[]? Data;
     }
     private readonly List<PendingCast> _pendingCasts = new();
-    private readonly Dictionary<(int Caster, int Skill, int Phase), List<Node3D>> _skillFx = new();
+    private readonly Dictionary<(int Caster, int Skill, int Phase), List<FxInstance>> _skillFx = new();
 
     private static double Now() => Time.GetTicksMsec() / 1000.0;
 
     private void CombatInit()
     {
         SkillData.EnsureLoaded();
+        FxSystem.Budget.Reset();
         Net.I.ItemStatsEvent += OnItemStats;
         _selfCombatStance = false;
         Net.I.SendCombatStance(false);
@@ -59,6 +60,8 @@ public partial class World
 
     private void CombatTick(double now)
     {
+        FxSystem.LocalBody = _self;
+        PruneSkillFx(now);
         if (!_selfDead && Vitals.Known && Vitals.Hp <= 0) EnterSelfDeath();
 
         for (int i = _pendingCasts.Count - 1; i >= 0; i--)
@@ -106,9 +109,10 @@ public partial class World
         {
             if (!_ents.TryGetValue(id, out var e)) continue;
             if (_selectedId == id) Deselect();
-            e.Body.QueueFree();
+            DisposeEntity(e);
             _ents.Remove(id);
             StateVisualForgetEntity(id);
+            SkillFxForgetEntity(id);
         }
     }
 
@@ -337,6 +341,7 @@ public partial class World
     private void OnMagic(int sub, int skillId, int casterId, int targetId, short[] data)
     {
         var s = SkillData.Get(skillId);
+        var relation = FxRelationOf(casterId, targetId);
         switch (sub)
         {
             case 1:
@@ -357,7 +362,7 @@ public partial class World
                 }
                 if (s?.SelfFx1 != null)
                 {
-                    SpawnOwnedFx(casterId, skillId, 1, s.SelfFx1, s.SelfPart1);
+                    SpawnOwnedFx(casterId, skillId, 1, s.SelfFx1, s.SelfPart1, relation);
                     if (s.HasCastPhase) AudioFxAt(s.SelfFx1Id, casterId);
                 }
                 break;
@@ -368,7 +373,7 @@ public partial class World
                 if (s?.FlyingFx != null)
                 {
                     for (int k = 0; k < arrows; k++)
-                        SpawnFxProjectile(casterId, targetId, s.FlyingFx, (k - (arrows - 1) * 0.5f) * VolleyLateralSpacing);
+                        SpawnFxProjectile(casterId, targetId, s.FlyingFx, relation, (k - (arrows - 1) * 0.5f) * VolleyLateralSpacing);
                     AudioFxAt(s.FlyingFxId, casterId);
                 }
                 if (casterId == _myId && s?.NeedsFlying == true)
@@ -391,12 +396,12 @@ public partial class World
                 }
                 if (s?.SelfFx2 != null)
                 {
-                    SpawnOwnedFx(casterId, skillId, 2, s.SelfFx2, s.SelfPart2);
+                    SpawnOwnedFx(casterId, skillId, 2, s.SelfFx2, s.SelfPart2, relation);
                     AudioFxAt(s.SelfFx2Id, casterId);
                 }
                 if (!miss && s?.TargetFx != null)
                 {
-                    if (SpawnFxAtImpact(casterId, targetId, s.TargetFx, s.TargetPart, data)
+                    if (SpawnFxAtImpact(casterId, targetId, s.TargetFx, s.TargetPart, data, relation)
                         && !(casterId == _myId && s.IsPotion))
                         AudioFxAt(s.TargetFxId, targetId > 0 ? targetId : casterId);
                 }
@@ -414,7 +419,7 @@ public partial class World
                     ApplyMoveSpeedBuff(s, BuffSeconds(s, data));
                 if (!miss && s != null)
                     RegisterBuff(s, affected, BuffSeconds(s, data));
-                if (!miss && s != null && affected != casterId)
+                if (!miss && s != null && affected != casterId && relation != FxRelation.Other)
                     ShowCurseLanded(s, affected, BuffSeconds(s, data));
                 if (!miss && s?.IsResurrect == true) Revive(affected);
                 break;
