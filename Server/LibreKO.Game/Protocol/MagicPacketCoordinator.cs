@@ -124,6 +124,14 @@ public class MagicPacketCoordinator(
             return;
         }
 
+        if (StealthRules.IsInfiltrationPotion(gameDataService, magic.Id)
+            && session.CombatActions.InCombat(timeProvider.GetUtcNow().UtcTicks))
+        {
+            await session.Client.SendPacket(ChatPacketWriter.SystemNotice((byte)session.Nation, StealthRules.InCombatRefusal));
+            await SendMagicFailAsync(session, magic.Id);
+            return;
+        }
+
         magicTimingService.OnCastAccepted(session, magic);
         session.CombatActions.CastBindings[magic.Id] = target.Binding;
         MarkCombatAction(session);

@@ -96,6 +96,8 @@ public class CombatPacketCoordinator(
         if (outcome.Dealt <= 0)
             return AttackResult.Failed;
 
+        target.CombatActions.LastHitTicks = timeProvider.GetUtcNow().UtcTicks;
+
         await combatLifecycleService.SendHpChangeAsync(target, session.CharacterId);
         await combatLifecycleService.SendPlayerTargetHpAsync(session, target, outcome.Dealt);
         if (!outcome.Killed)

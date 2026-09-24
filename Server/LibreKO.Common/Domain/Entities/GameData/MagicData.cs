@@ -1,4 +1,4 @@
-using LibreKO.Common.Enums;
+﻿using LibreKO.Common.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -36,6 +36,8 @@ public class MagicData
 
     [NotMapped]
     public MagicSkillType SecondaryType => (MagicSkillType)Type2;
+
+    public bool HasType(MagicSkillType type) => PrimaryType == type || SecondaryType == type;
 
     private const int MillisecondsPerTenth = 100;
 

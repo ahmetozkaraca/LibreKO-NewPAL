@@ -27,7 +27,7 @@ public static class ItemTransfer
     private static bool IsTransferable(ItemSlot slot, ItemData? itemData) =>
         itemData != null
         && !slot.IsEmpty
-        && itemData.Race != ExchangePacketConstants.RaceUntradeable
+        && !itemData.IsUntradeable
         && !IsNoTradeItem(slot.ItemId);
 
     public static bool IsStackable(ItemData? itemData) => itemData is { Countable: not 0 };

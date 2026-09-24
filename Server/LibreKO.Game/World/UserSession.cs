@@ -223,6 +223,7 @@ public class UserSession
     public InvisibilityType Invisibility { get; set; }
     public bool IsInvisible => Invisibility != InvisibilityType.None;
     public short SightRadius { get; set; }
+    public bool IsInfiltrating => Invisibility == InvisibilityType.Infiltration;
     public short TransformId { get; set; } // 0=none, NPC model ID when transformed
     public bool IsTransformed => TransformId > 0;
 

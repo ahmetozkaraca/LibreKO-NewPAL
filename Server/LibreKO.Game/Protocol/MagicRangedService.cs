@@ -10,7 +10,8 @@ public class MagicRangedService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
     ICombatLifecycleService combatLifecycleService,
-    WorldEventFanout worldEvents)
+    WorldEventFanout worldEvents,
+    TimeProvider timeProvider)
 {
     public async Task ExecuteAsync(
         UserSession caster, MagicData magic, int skillId, int targetId, int[] data, MagicCharge charge)
@@ -45,6 +46,7 @@ public class MagicRangedService(
             finalDamage = outcome.Dealt;
             if (outcome.Dealt > 0)
             {
+                target.CombatActions.LastHitTicks = timeProvider.GetUtcNow().UtcTicks;
                 await combatLifecycleService.SendHpChangeAsync(target);
                 await combatLifecycleService.SendPlayerTargetHpAsync(caster, target, outcome.Dealt);
             }

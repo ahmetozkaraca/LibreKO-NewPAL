@@ -12,7 +12,8 @@ public class MagicOverTimeService(
     ICombatLifecycleService combatLifecycleService,
     ICombatNotificationService combatNotificationService,
     IEventSystemsPacketCoordinator eventSystemsPacketCoordinator,
-    WorldEventFanout worldEvents)
+    WorldEventFanout worldEvents,
+    TimeProvider timeProvider)
 {
     private const byte OverTimeTickSeconds = 2;
 
@@ -196,6 +197,7 @@ public class MagicOverTimeService(
                     CalculateImmediateDamageForPlayer(caster, target, skillId, type3Data, directType))));
                 if (outcome.Dealt > 0)
                 {
+                    target.CombatActions.LastHitTicks = timeProvider.GetUtcNow().UtcTicks;
                     await combatLifecycleService.SendHpChangeAsync(target, caster.CharacterId);
                     await combatLifecycleService.SendPlayerTargetHpAsync(caster, target, outcome.Dealt);
 

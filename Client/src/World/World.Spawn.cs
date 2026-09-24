@@ -231,7 +231,7 @@ public partial class World
             ent.Plate.SetTitle(TitleTextOf(info.TitleId));
         }
         ent.RoleFx = SpawnNpcRoleFx(ent);
-        if (info.Invisible) StealthOnSpawn(info.Id);
+        if (info.Invisible) StealthOnSpawn(info.Id, info.Invisibility);
         if (info.Dead) LayOutCorpse(ent);
         else PlayClip(ent, IdleState, Now());
         if (ent.Gathering && !info.Dead) BeginRemoteGather(info.Id, ent.GatherFishing);
@@ -364,7 +364,7 @@ public partial class World
         e.Flinch?.Stop();
         RefreshEntityCollision(e);
         ApplyGmFx(info.Id, Net.I.GmFxVisible(info.Id, info.IsGm));
-        if (info.Invisible) StealthOnSpawn(info.Id);
+        if (info.Invisible) StealthOnSpawn(info.Id, info.Invisibility);
         if (info.Dead) LayOutCorpse(e);
         else PlayClip(e, IdleState, Now());
         if (e.Gathering && !info.Dead) BeginRemoteGather(info.Id, e.GatherFishing);

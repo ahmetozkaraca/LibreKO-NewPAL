@@ -23,6 +23,7 @@ public class NpcAiMagicService(
     INpcAiDeathService npcAiDeathService,
     ICombatNotificationService combatNotificationService,
     IUserNotificationService userNotificationService,
+    TimeProvider timeProvider,
     ILogger<NpcAiMagicService> logger) : INpcAiMagicService
 {
     private const byte MagicCasting = 1;
@@ -162,6 +163,8 @@ public class NpcAiMagicService(
 
         var outcome = target.ApplyDamage(GmMode.Taken(target, Math.Clamp(damage, 0, CombatUtils.MaxDamage)));
         damage = outcome.Dealt;
+        if (damage > 0)
+            target.CombatActions.LastHitTicks = timeProvider.GetUtcNow().UtcTicks;
 
         var effectPacket = CreateMagicProcessPacket(MagicEffecting, magic.Id, npc.UniqueId, target.CharacterId);
         await sessionManager.Regions.SendToRegion(target, effectPacket, excludeSender: false);

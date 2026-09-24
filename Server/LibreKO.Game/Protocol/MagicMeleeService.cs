@@ -15,6 +15,7 @@ public class MagicMeleeService(
     ICombatLifecycleService combatLifecycleService,
     IOptions<GameServerSettings> settings,
     WorldEventFanout worldEvents,
+    TimeProvider timeProvider,
     Microsoft.Extensions.Logging.ILogger<MagicMeleeService> logger)
 {
 
@@ -144,6 +145,7 @@ public class MagicMeleeService(
             Math.Min(finalDamage, CombatUtils.MaxDamage))));
         if (outcome.Dealt > 0)
         {
+            target.CombatActions.LastHitTicks = timeProvider.GetUtcNow().UtcTicks;
             await combatLifecycleService.SendHpChangeAsync(target);
             await combatLifecycleService.SendPlayerTargetHpAsync(caster, target, outcome.Dealt);
         }
