@@ -10,7 +10,9 @@ public class ShippedCatalogTests
 {
     private const byte FirstTier = 1;
 
-    private static readonly ContentCatalog Catalog = ContentCatalog.Load(CatalogFolder());
+    private static readonly int[] BasicSkills = [101001, 101002, 107705, 109015];
+
+    internal static readonly ContentCatalog Catalog = ContentCatalog.Load(CatalogFolder());
 
     [Theory]
     [InlineData((short)101)]
@@ -45,6 +47,15 @@ public class ShippedCatalogTests
                 .Where(pair => pair.Value == style)
                 .Should().Contain(pair => Catalog.TierOf(pair.Key) == FirstTier, $"{style} needs a starting weapon");
         }
+    }
+
+    [Fact]
+    public void TheBasicPageHoldsOnlyTheSharedCombatAndTravelSkills()
+    {
+        Catalog.Skills.Values
+            .Where(skill => skill.Page == CatalogSkillPage.Basic)
+            .Select(skill => skill.Id)
+            .Should().BeEquivalentTo(BasicSkills);
     }
 
     private sealed class CatalogRemap(ContentCatalog catalog) : LibreKO.Common.Domain.Services.IItemRemap

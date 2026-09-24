@@ -15,8 +15,18 @@ public partial class World
             actionText: "Add",
             onAction: (hit, count) => OnAdminGiveItem(hit.Id, count),
             showTooltip: itemId => ShowItemTooltip(-1, TooltipItem(itemId)),
-            hideTooltip: HideItemTooltip);
+            hideTooltip: HideItemTooltip)
+        {
+            Listed = Net.I.GmItemCatalog,
+        };
         return _admItemSearch;
+    }
+
+    private void OnAdminItemCatalog()
+    {
+        if (_admItemSearch == null) return;
+        _admItemSearch.Listed = Net.I.GmItemCatalog;
+        _admItemSearch.Run();
     }
 
     private void OnAdminGiveItem(int itemId, int count)

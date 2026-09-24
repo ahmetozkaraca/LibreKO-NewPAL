@@ -36,6 +36,23 @@ public class PlayStylesTests
     }
 
     [Fact]
+    public void StyleTabsComeFromTheLayoutBeforeAnyStateArrives()
+    {
+        var styles = new PlayStyles();
+        styles.ApplyLayout(new[]
+        {
+            new PlayStyles.Entry(Stroke, PlayStyles.Page.Basic, 0, 1),
+            new PlayStyles.Entry(Hash, PlayStyles.Page.Style, Attack, 5),
+            new PlayStyles.Entry(Defense, PlayStyles.Page.Style, Defence, 0),
+            new PlayStyles.Entry(Scream, PlayStyles.Page.Mastery, 0, 2),
+        });
+
+        var pages = styles.Pages();
+
+        Assert.Equal(new[] { "Basic", "Defence", "Attack", "Mastery" }, pages.ConvertAll(page => page.Label));
+    }
+
+    [Fact]
     public void StyleSkillsFollowTheirStyleLevel()
     {
         var styles = Warrior();

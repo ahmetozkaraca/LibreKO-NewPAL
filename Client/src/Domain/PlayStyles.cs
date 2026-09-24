@@ -70,13 +70,18 @@ public sealed class PlayStyles
     {
         var pages = new List<(string, List<int>)>();
         AddPage(pages, "Basic", e => e.Page == Page.Basic);
-        foreach (var progress in _styles)
-        {
-            int style = progress.Style;
+        foreach (int style in LayoutStyles())
             AddPage(pages, StyleName(style), e => e.Page == Page.Style && e.Style == style);
-        }
         AddPage(pages, "Mastery", e => e.Page == Page.Mastery);
         return pages;
+    }
+
+    private SortedSet<int> LayoutStyles()
+    {
+        var styles = new SortedSet<int>();
+        foreach (var entry in _entries)
+            if (entry.Page == Page.Style) styles.Add(entry.Style);
+        return styles;
     }
 
     public static int SlotOf(int style) => style <= 0 ? -1 : (style - 1) % PerClass;

@@ -118,6 +118,16 @@ public sealed class AdminPanelPacketWriter
         return packet;
     }
 
+    public static Packet ItemCatalog(byte sub, IReadOnlyCollection<int> itemIds)
+    {
+        var packet = Sub(sub);
+        packet.WriteInt(itemIds.Count);
+        foreach (var itemId in itemIds)
+            packet.WriteInt(itemId);
+
+        return packet;
+    }
+
     public static Packet Result(byte sub, bool ok, string message)
     {
         var packet = Sub(sub);
