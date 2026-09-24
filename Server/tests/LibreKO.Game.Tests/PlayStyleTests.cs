@@ -117,18 +117,35 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     [Fact]
-    public void AChainKeepsOnlyItsHighestOpenRank()
+    public void EveryOpenRankOfAChainStaysUsable()
     {
         using var provider = Provider();
         var styles = Styles(provider);
         var warrior = Holding(provider, 9408, KarusNoviceWarrior, right: TwoHander);
 
         warrior.Level = HashRequirement - 1;
-        styles.IsLearned(warrior, Magic(Slash)).Should().BeTrue();
+        styles.IsLearned(warrior, Magic(Hash)).Should().BeFalse();
 
         warrior.Level = HashRequirement;
-        styles.IsLearned(warrior, Magic(Slash)).Should().BeFalse("Hash replaces Slash once it opens");
+        styles.IsLearned(warrior, Magic(Slash)).Should().BeTrue("a lower rank stays usable once a higher one opens");
         styles.IsLearned(warrior, Magic(Hash)).Should().BeTrue();
+    }
+
+    [Fact]
+    public void TheRanksOfAChainShareOneCooldown()
+    {
+        using var provider = Provider();
+        var timing = provider.GetRequiredService<IMagicTimingService>();
+        var warrior = Holding(provider, 9414, KarusNoviceWarrior, right: TwoHander);
+
+        timing.OnCastAccepted(warrior, new MagicData { Id = Hash, ReCastTime = ChainCooldown });
+
+        timing.CheckCasting(warrior, new MagicData { Id = Slash, ReCastTime = ChainCooldown })
+            .Should().Be(MagicTimingVerdict.OnCooldown, "Slash waits for the Hash that was just used");
+        timing.CheckCasting(warrior, new MagicData { Id = Defense }).Should().NotBe(MagicTimingVerdict.OnCooldown);
+        timing.RefundCooldown(warrior, Slash);
+        timing.CheckCasting(warrior, new MagicData { Id = Hash, ReCastTime = ChainCooldown })
+            .Should().NotBe(MagicTimingVerdict.OnCooldown, "a refund clears the shared cooldown");
     }
 
     [Fact]
@@ -298,6 +315,7 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
 
     private const int TwoHander = 125310000;
     private const int LayoutFixedBytes = 14;
+    private const short ChainCooldown = 20;
     private const int Arrow = 391010000;
     private const byte RegenerationDuration = 60;
 

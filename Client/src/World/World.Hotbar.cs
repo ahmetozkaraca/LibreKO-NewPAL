@@ -305,7 +305,7 @@ public partial class World
         for (int i = 0; i < _hotCells.Count; i++)
             if (GodotObject.IsInstanceValid(_hotCells[i]))
             {
-                _hotCells[i].Set(RankedSkill(_hotbar[page + i]));
+                _hotCells[i].Set(_hotbar[page + i]);
                 _hotCells[i].SetSelected(_hotSelected == page + i);
             }
         if (_hotPageLbl != null && GodotObject.IsInstanceValid(_hotPageLbl))
@@ -320,7 +320,7 @@ public partial class World
         {
             var cell = _hotCells[i];
             if (!GodotObject.IsInstanceValid(cell)) continue;
-            int id = RankedSkill(_hotbar[_hotPage * HotSlotsPerPage + i]);
+            int id = _hotbar[_hotPage * HotSlotsPerPage + i];
             if (id == 0) { cell.SetDim(false); cell.SetCooldown(0f); cell.SetCount(-1, true); continue; }
 
             var s = SkillData.Get(id);

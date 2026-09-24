@@ -69,9 +69,7 @@ public sealed class PlayStyleService(
             return MagicSkillRequirement.IsMet(magic, session.Level, session.SkillPoints);
 
         return Unlocked(session, skill)
-            && (skill.Page != CatalogSkillPage.Style || IsUsable(session, skill.Style))
-            && !catalogSource.Current!.RanksOf(skill).Any(rank =>
-                rank.Requirement > skill.Requirement && Unlocked(session, rank));
+            && (skill.Page != CatalogSkillPage.Style || IsUsable(session, skill.Style));
     }
 
     public async Task RefreshActiveStyleAsync(UserSession session)

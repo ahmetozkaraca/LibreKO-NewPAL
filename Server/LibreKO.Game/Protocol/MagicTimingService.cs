@@ -1,5 +1,6 @@
 ﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Enums;
+using LibreKO.Game.Catalog;
 using LibreKO.Game.World;
 
 namespace LibreKO.Game.Protocol;
@@ -37,7 +38,8 @@ public interface IMagicTimingService
     void RefundCooldown(UserSession session, int skillId);
 }
 
-public sealed class MagicTimingService(TimeProvider? timeProvider = null) : IMagicTimingService
+public sealed class MagicTimingService(TimeProvider? timeProvider = null, IContentCatalogSource? catalogSource = null)
+    : IMagicTimingService
 {
     private const int LatencyGraceMs = 250;
     private const int AbandonedCastGraceMs = 3000;
@@ -63,7 +65,7 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null) : IMag
     {
         var now = _time.GetUtcNow().UtcTicks;
 
-        if (RemainingCooldownMs(session, magic.Id, now) > 0)
+        if (RemainingCooldownMs(session, CooldownKey(magic.Id), now) > 0)
             return MagicTimingVerdict.OnCooldown;
 
         if (IsPotion(magic) && MillisecondsSince(session.LastPotionTicks, now) < PotionSharedCooldownMs)
@@ -86,7 +88,7 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null) : IMag
         var now = _time.GetUtcNow().UtcTicks;
 
         if (!IsReleaseOfTheAcceptedCast(session, magic, now, out var accepted))
-            return RemainingCooldownMs(session, magic.Id, now) > 0
+            return RemainingCooldownMs(session, CooldownKey(magic.Id), now) > 0
                 ? MagicTimingVerdict.OnCooldown
                 : MagicTimingVerdict.NotCast;
 
@@ -179,12 +181,17 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null) : IMag
             session.SkillBurstTicks = 0;
 
         CloseCast(session, skillId);
-        session.SkillCooldowns.TryRemove(skillId, out _);
+        session.SkillCooldowns.TryRemove(CooldownKey(skillId), out _);
         return true;
     }
 
     public void RefundCooldown(UserSession session, int skillId) =>
-        session.SkillCooldowns.TryRemove(skillId, out _);
+        session.SkillCooldowns.TryRemove(CooldownKey(skillId), out _);
+
+    private int CooldownKey(int skillId) =>
+        catalogSource?.Current is { } catalog && catalog.Skills.GetValueOrDefault(skillId) is { Chain: not null } skill
+            ? catalog.RanksOf(skill)[0].Id
+            : skillId;
 
     private static void CloseCast(UserSession session, int skillId)
     {
@@ -198,7 +205,7 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null) : IMag
         if (magic.ReCastTime <= 0)
             return;
 
-        session.SkillCooldowns[magic.Id] =
+        session.SkillCooldowns[CooldownKey(magic.Id)] =
             now + magic.ReCastTime * (TimeSpan.TicksPerSecond / TenthsPerSecond);
 
         if (session.SkillCooldowns.Count > CooldownEntryPruneThreshold)
