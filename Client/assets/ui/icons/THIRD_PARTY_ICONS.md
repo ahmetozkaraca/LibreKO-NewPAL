@@ -26,6 +26,7 @@ game UI. The white foreground path was otherwise retained.
 | `game/ring.svg` | `delapouite/ring.svg` | Delapouite |
 | `game/main-hand.svg` | `lorc/broadsword.svg` | Lorc |
 | `game/off-hand.svg` | `sbed/shield.svg` | sbed |
+| `game/off-hand-weapon.svg` | `lorc/plain-dagger.svg` | Lorc |
 
 Icons made by Delapouite, Lorc, Lucas M. S. and sbed. Available on
 [game-icons.net](https://game-icons.net/).

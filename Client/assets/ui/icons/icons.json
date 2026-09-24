@@ -11,7 +11,8 @@
     "earrings": "game/earrings.svg",
     "ring": "game/ring.svg",
     "main-hand": "game/main-hand.svg",
-    "off-hand": "game/off-hand.svg"
+    "off-hand": "game/off-hand.svg",
+    "off-hand-weapon": "game/off-hand-weapon.svg"
   },
   "system": {
     "bag": "system/bag.svg",

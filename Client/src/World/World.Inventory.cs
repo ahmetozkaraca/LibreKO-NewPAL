@@ -855,7 +855,6 @@ public partial class World : Node3D
                 _emptyHint = value;
                 _hint.Text = value;
                 _emptyIcon.Texture = UiIcons.Equipment(Slot);
-                _emptyIcon.FlipH = UiIcons.IsMirrored(Slot);
                 if (!Current.IsEmpty) return;
                 _emptyIcon.Visible = _emptyIcon.Texture != null;
                 _hint.Visible = _emptyIcon.Texture == null && value.Length > 0;

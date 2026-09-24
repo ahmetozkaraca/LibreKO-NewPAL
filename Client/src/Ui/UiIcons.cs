@@ -17,7 +17,7 @@ public static class UiIcons
         [4] = "game/chest",
         [6] = "game/main-hand",
         [7] = "game/belt",
-        [8] = "game/main-hand",
+        [8] = "game/off-hand-weapon",
         [9] = "game/ring",
         [10] = "game/legs",
         [11] = "game/ring",
@@ -36,8 +36,6 @@ public static class UiIcons
         Cache[id] = texture;
         return texture;
     }
-
-    public static bool IsMirrored(int absoluteSlot) => absoluteSlot == Domain.InventoryConstants.LeftHand;
 
     public static Texture2D? Equipment(int absoluteSlot) =>
         EquipmentSlots.TryGetValue(absoluteSlot, out string? id) ? Get(id) : null;
