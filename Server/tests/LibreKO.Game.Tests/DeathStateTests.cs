@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Domain.Entities;
 using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
@@ -174,7 +174,7 @@ public class DeathStateTests : GameTestBase
     public void ApplyToCharacter_PersistsThePendingLossOnlyWhileDead(
         short sessionHp, long sessionLoss, long expectedStoredLoss)
     {
-        var mapper = new UserSessionCharacterMapper();
+        var mapper = new UserSessionCharacterMapper(TestItemRemap.None);
         var session = NewSession();
         session.Hp = sessionHp;
         session.MaxHp = 100;

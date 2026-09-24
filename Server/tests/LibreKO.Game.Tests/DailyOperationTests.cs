@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Domain.Entities;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
@@ -108,7 +108,7 @@ public class DailyOperationTests
     [Fact]
     public void EachOperationRoundTripsThroughItsOwnColumn()
     {
-        var mapper = new UserSessionCharacterMapper();
+        var mapper = new UserSessionCharacterMapper(TestItemRemap.None);
         var (_, session) = CreateService();
 
         foreach (DailyOperation op in Enum.GetValues<DailyOperation>())

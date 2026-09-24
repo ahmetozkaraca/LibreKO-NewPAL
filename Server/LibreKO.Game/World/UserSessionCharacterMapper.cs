@@ -22,7 +22,7 @@ public interface IUserSessionCharacterMapper
     void ApplyToAccount(UserSession session, Account account);
 }
 
-public class UserSessionCharacterMapper : IUserSessionCharacterMapper
+public class UserSessionCharacterMapper(IItemRemap itemRemap) : IUserSessionCharacterMapper
 {
     public void HydrateSession(
         UserSession session,
@@ -113,7 +113,7 @@ public class UserSessionCharacterMapper : IUserSessionCharacterMapper
             Array.Copy(character.SkillPointData, session.SkillPoints, 9);
 
         UserSessionBinaryState.LoadItems(session.Inventory, character.Items);
-        StarterCharacterLoadout.EnsureStarterWeapon(session.Inventory, session.Class, session.Level, session.Experience);
+        StarterCharacterLoadout.EnsureStarterWeapon(session.Inventory, session.Class, session.Level, session.Experience, itemRemap);
         UserSessionBinaryState.LoadWarehouse(session.Warehouse, warehouse.Items);
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         ItemExpiry.Sweep(session.Inventory, now);

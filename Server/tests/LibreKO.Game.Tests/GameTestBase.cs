@@ -90,6 +90,7 @@ public abstract class GameTestBase
         services.AddSingleton<CatalogContentFilter>();
         services.AddSingleton<IContentCatalogSource>(provider => provider.GetRequiredService<CatalogContentFilter>());
         services.AddSingleton<IPlayStyleService, PlayStyleService>();
+        services.AddSingleton<ICharacterContentMigration, CharacterContentMigration>();
         services.AddSingleton<IItemRemap>(provider => provider.GetRequiredService<CatalogContentFilter>());
         services.AddScoped<IPreGameService, PreGameService>();
         services.AddScoped<IGameSessionInitializer, GameSessionInitializer>();

@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Protocol;
@@ -79,7 +79,7 @@ public class QuestPremiumTests
         context.Character.GivePremium(0, WarPremium, 3).Should().BeTrue();
 
         var account = new Common.Domain.Entities.Account();
-        new UserSessionCharacterMapper().ApplyToAccount(session, account);
+        new UserSessionCharacterMapper(TestItemRemap.None).ApplyToAccount(session, account);
 
         account.PremiumType.Should().Be(WarPremium);
         account.PremiumDate.Should().Be(session.PremiumExpiry);

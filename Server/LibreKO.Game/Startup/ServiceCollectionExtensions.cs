@@ -36,6 +36,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IGameContentFilter>(provider => provider.GetRequiredService<CatalogContentFilter>());
         services.AddSingleton<IContentCatalogSource>(provider => provider.GetRequiredService<CatalogContentFilter>());
         services.AddSingleton<IPlayStyleService, PlayStyleService>();
+        services.AddSingleton<ICharacterContentMigration, CharacterContentMigration>();
         services.AddSingleton<IItemRemap>(provider => provider.GetRequiredService<CatalogContentFilter>());
         services.AddSingleton<IGameDataService, GameDataService>();
         return services;

@@ -1,4 +1,5 @@
-﻿using LibreKO.Common.Domain.Services;
+﻿using LibreKO.Common.Domain.Entities;
+using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
 using Microsoft.Extensions.Logging;
@@ -16,10 +17,25 @@ public class GameSessionInitializer(
     IWarehouseRepository warehouseRepository,
     IUserDailyOpRepository dailyOpRepository,
     IUserSessionCharacterMapper userSessionCharacterMapper,
+    ICharacterContentMigration contentMigration,
     IGameDataService gameData,
     SessionManager sessionManager,
     ILogger<GameSessionInitializer> logger) : IGameSessionInitializer
 {
+    private async Task MigrateContentAsync(Character character, Warehouse warehouse, Account account)
+    {
+        var migration = contentMigration.Apply(character, warehouse, account);
+        if (migration.CharacterChanged)
+            await characterRepository.UpdateAsync(character);
+        if (migration.WarehouseChanged)
+            await warehouseRepository.UpdateAsync(warehouse);
+        if (migration.AccountChanged)
+            await accountRepository.UpdateAsync(account);
+
+        if (migration != default)
+            logger.LogInformation("Moved {Name} onto the current content catalog", character.Name);
+    }
+
     public async Task<UserSession?> InitializeAsync(IClient client)
     {
         var existingSession = sessionManager.GetByClientId(client.Id);
@@ -59,6 +75,7 @@ public class GameSessionInitializer(
         }
 
         var warehouse = await warehouseRepository.GetOrCreateByAccountId(client.AccountId);
+        await MigrateContentAsync(character, warehouse, account);
 
         var coefficient = gameData.GetCoefficient(character.Class);
         var maxHp = (short)Math.Max(1, coefficient != null

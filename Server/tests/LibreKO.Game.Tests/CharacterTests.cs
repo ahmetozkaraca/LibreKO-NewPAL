@@ -223,7 +223,7 @@ public class CharacterTests : GameTestBase
 
         var session = new UserSession(client, characterId: 1, accountId: 1);
 
-        new UserSessionCharacterMapper().HydrateSession(
+        new UserSessionCharacterMapper(TestItemRemap.None).HydrateSession(
             session,
             new Character
             {
@@ -285,7 +285,7 @@ public class CharacterTests : GameTestBase
         client.Id.Returns(Guid.NewGuid());
 
         var session = new UserSession(client, characterId: 1, accountId: 1);
-        var mapper = new UserSessionCharacterMapper();
+        var mapper = new UserSessionCharacterMapper(TestItemRemap.None);
         var gameData = Substitute.For<IGameDataService>();
 
         mapper.HydrateSession(
