@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
 
 namespace LibreKO.Domain;
 
@@ -9,7 +10,7 @@ public sealed class PlayStyles
 
     public const byte LayoutSubOpcode = 1;
     public const byte StateSubOpcode = 2;
-    public const int LayoutFixedBytes = 19;
+    public const int LayoutFixedBytes = 16;
 
     public enum Page : byte { Basic = 0, Style = 1, Mastery = 2 }
 
@@ -106,13 +107,14 @@ public sealed class PlayStyles
     private void AddPage(
         List<(string, List<int>)> pages, string label, System.Func<Entry, bool> filter, int characterLevel, bool mastered)
     {
-        var ids = new List<int>();
+        var shown = new List<Entry>();
         foreach (var entry in _entries)
         {
             if (!filter(entry)) continue;
-            int shown = CurrentRank(entry.SkillId, characterLevel, mastered);
-            if (!ids.Contains(shown)) ids.Add(shown);
+            var rank = _byId[CurrentRank(entry.SkillId, characterLevel, mastered)];
+            if (!shown.Contains(rank)) shown.Add(rank);
         }
-        if (ids.Count > 0) pages.Add((label, ids));
+        if (shown.Count == 0) return;
+        pages.Add((label, shown.OrderBy(rank => rank.Requirement).Select(rank => rank.SkillId).ToList()));
     }
 }

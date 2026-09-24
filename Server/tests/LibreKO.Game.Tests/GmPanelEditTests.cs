@@ -20,6 +20,7 @@ public class GmPanelEditTests : GameTestBase
 
     private const short KarusWarrior = 101;
     private const short ElMoradPriest = 204;
+    private const short KarusMasterWarrior = 106;
     private const byte StartLevel = 10;
 
     [Fact]
@@ -137,12 +138,33 @@ public class GmPanelEditTests : GameTestBase
         }
     }
 
-    private static (ServiceProvider Provider, IClient Client, UserSession Session) Arrange()
+    [Fact]
+    public async Task ClassChangeResendsTheSkillLayout()
+    {
+        var layout = new Packet(GameOpcodes.GS_PLAY_STYLE);
+        var styles = Substitute.For<IPlayStyleService>();
+        styles.BuildLoginPackets(Arg.Any<UserSession>()).Returns([layout]);
+        var (provider, client, session) = Arrange(services => services.AddSingleton(styles));
+        using (provider)
+        {
+            var packet = new Packet(GameOpcodes.GS_ADMIN_PANEL);
+            packet.WriteByte(ReqSetClass);
+            packet.WriteShort(KarusMasterWarrior);
+            await provider.GetRequiredService<IAdminPanelPacketCoordinator>().HandleAsync(client, packet);
+
+            session.Class.Should().Be(KarusMasterWarrior);
+            await client.Received().SendPacket(layout, Arg.Any<CancellationToken>());
+        }
+    }
+
+    private static (ServiceProvider Provider, IClient Client, UserSession Session) Arrange(
+        Action<IServiceCollection>? configureServices = null)
     {
         var provider = CreateProvider(
             _ => { },
             gameData => gameData.GetCoefficient(Arg.Any<short>())
-                .Returns(call => CreateBasicCoefficient(call.Arg<short>())));
+                .Returns(call => CreateBasicCoefficient(call.Arg<short>())),
+            configureServices: configureServices);
 
         var client = Substitute.For<IClient>();
         client.Id.Returns(Guid.NewGuid());

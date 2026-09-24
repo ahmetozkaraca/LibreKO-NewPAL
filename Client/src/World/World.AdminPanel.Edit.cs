@@ -8,6 +8,7 @@ public partial class World
     private const int AdminSkillTreeCount = MasteryPoints.LastTree - MasteryPoints.FirstTree + 1;
 
     private SpinBox _admLevelSpin = null!;
+    private Button _admMasterBtn = null!;
 
     private SpinBox _admSkillPool = null!;
     private readonly SpinBox[] _admSkillTrees = new SpinBox[AdminSkillTreeCount];
@@ -57,13 +58,37 @@ public partial class World
         };
         row.AddChild(reset);
 
+        var masterRow = new HBoxContainer();
+        masterRow.AddThemeConstantOverride("separation", 5);
+        box.AddChild(masterRow);
+
+        var masterLabel = UiTheme.Text("Master", 13, UiTheme.TextHi);
+        masterLabel.CustomMinimumSize = new Vector2(52, 0);
+        masterRow.AddChild(masterLabel);
+
+        _admMasterBtn = new Button { ToggleMode = true, FocusMode = Control.FocusModeEnum.None };
+        _admMasterBtn.Pressed += OnAdminToggleMaster;
+        masterRow.AddChild(_admMasterBtn);
+
         return box;
+    }
+
+    private bool AdminIsMaster => CharacterClassCatalog.Tier(_admState.Class) == CharacterClassCatalog.TierMaster;
+
+    private void OnAdminToggleMaster()
+    {
+        int target = CharacterClassCatalog.WithMastery(_admState.Class, !AdminIsMaster);
+        _admMasterBtn.SetPressedNoSignal(AdminIsMaster);
+        Net.I.SendAdminSetClass(target);
+        SetAdminStatus($"Changing class to {CharacterClassCatalog.SpecializationName(target)} ({target})…", false);
     }
 
     private void RefreshAdminLevelSpin()
     {
         if (_admLevelSpin == null) return;
         _admLevelSpin.Value = Mathf.Clamp(_admState.Level, CharacterSheet.MinLevel, CharacterSheet.MaxLevel);
+        _admMasterBtn.SetPressedNoSignal(AdminIsMaster);
+        _admMasterBtn.Text = AdminIsMaster ? "On — master skills open" : "Off — novice";
     }
 
     private Control BuildAdminSkillsTab()

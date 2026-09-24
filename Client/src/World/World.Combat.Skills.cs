@@ -292,7 +292,7 @@ public partial class World
         if (s.Msp > 0) cost.Add($"MP {s.Msp}");
         if (s.Hp > 0) cost.Add($"HP {s.Hp}");
         if (s.Sp > 0) cost.Add($"SP {s.Sp}");
-        if (s.NeedArrow > 0) cost.Add($"Arrows {s.NeedArrow}");
+        if (s.NeedArrow > 0 && s.UseItem != 0) cost.Add($"Arrows {s.NeedArrow}");
         if (cost.Count > 0) lines.Add(string.Join("  ", cost));
 
         if (s.IsResurrect && s.NeedStone > 0 && s.UseItem != 0)

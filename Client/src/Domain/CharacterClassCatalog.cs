@@ -4,6 +4,9 @@ public static class CharacterClassCatalog
 {
     public const int TierUnknown = 0, TierBeginner = 1, TierNovice = 2, TierMaster = 3;
 
+    private const int ClassesPerNation = 100;
+    private static readonly int[] MasterSubtypes = { 6, 8, 10, 12, 15 };
+
     public static int Family(int classCode)
     {
         int local = classCode % 100;
@@ -35,6 +38,14 @@ public static class CharacterClassCatalog
         6 or 8 or 10 or 12 or 15 => TierMaster,
         _ => TierUnknown,
     };
+
+    public static int WithMastery(int classCode, bool master)
+    {
+        int family = Family(classCode);
+        if (family == 0) return classCode;
+        int masterCode = classCode - classCode % ClassesPerNation + MasterSubtypes[family - 1];
+        return master ? masterCode : masterCode - 1;
+    }
 
     public static string TierName(int classCode) => Tier(classCode) switch
     {

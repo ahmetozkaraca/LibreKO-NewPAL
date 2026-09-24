@@ -7,6 +7,9 @@ public class PlayStylesTests
 {
     private const int Defence = 1, Attack = 2;
     private const int Stroke = 101001, Slash = 101003, Hash = 105500, Defense = 101007, Scream = 106802;
+    private const int Resist = 105610, Evading = 105655;
+    private const int ResistLevel = 15, EvadingLevel = 55;
+    private const byte Guard = 2;
     private const byte Blade = 1;
     private const int ScreamLevel = 62;
     private const byte AttackUsable = 1 << 1;
@@ -99,9 +102,9 @@ public class PlayStylesTests
     [Fact]
     public void ServerValuesReplaceTheRetailSkillText()
     {
-        var skill = new SkillData.Skill { Id = Hash, Name = "Hinder", Desc = "[Passive]", Msp = 0, Recast = 0 };
+        var skill = new SkillData.Skill { Id = Hash, Name = "Hinder", Desc = "[Passive]", Msp = 0, Recast = 0, UseItem = 379059000, NeedItem = 379059000 };
 
-        skill.ApplyServerValues(4, 30, 300, 20, 0, "", "Raises your defense.");
+        skill.ApplyServerValues(4, 30, 300, 20, 2, "", "Raises your defense.");
 
         Assert.Equal("Hinder", skill.Name);
         Assert.Equal("Raises your defense.", skill.Desc);
@@ -109,5 +112,34 @@ public class PlayStylesTests
         Assert.Equal(300, skill.Recast);
         Assert.Equal(20, skill.Duration);
         Assert.Equal(4, skill.Type1);
+        Assert.Equal(2, skill.BuffType);
+        Assert.Equal(0, skill.UseItem);
+        Assert.Equal(0, skill.NeedItem);
+    }
+
+    [Fact]
+    public void APageListsItsSkillsByTheLevelTheyOpenAt()
+    {
+        var styles = new PlayStyles();
+        styles.ApplyLayout(new[]
+        {
+            new PlayStyles.Entry(Defense, PlayStyles.Page.Style, Defence, 1, Guard),
+            new PlayStyles.Entry(Resist, PlayStyles.Page.Style, Defence, ResistLevel, PlayStyles.NoChain),
+            new PlayStyles.Entry(Evading, PlayStyles.Page.Style, Defence, EvadingLevel, Guard),
+        });
+
+        Assert.Equal(new[] { Defense, Resist }, styles.Pages(ResistLevel, mastered: false)[0].SkillIds);
+        Assert.Equal(new[] { Resist, Evading }, styles.Pages(EvadingLevel, mastered: false)[0].SkillIds);
+    }
+
+    [Theory]
+    [InlineData(105, true, 106)]
+    [InlineData(101, true, 106)]
+    [InlineData(106, false, 105)]
+    [InlineData(208, false, 207)]
+    [InlineData(211, true, 212)]
+    public void TheGmMasterSwitchStaysInTheClassFamily(int classCode, bool master, int expected)
+    {
+        Assert.Equal(expected, CharacterClassCatalog.WithMastery(classCode, master));
     }
 }

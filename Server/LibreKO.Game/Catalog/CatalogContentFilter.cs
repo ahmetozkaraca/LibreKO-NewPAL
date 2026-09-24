@@ -72,13 +72,11 @@ internal sealed class CatalogContentFilter(
                 continue;
             }
 
-            var needsRetiredItem = retail.UseItem != NoItem && !Current.Keeps(retail.UseItem);
-            if (!skill.IsTuned && !needsRetiredItem)
+            if (!skill.IsTuned && retail.UseItem == NoItem)
                 continue;
 
             var copy = ShallowCopy(retail);
-            if (needsRetiredItem)
-                copy.UseItem = NoItem;
+            copy.UseItem = NoItem;
             copy.Msp = skill.Msp ?? copy.Msp;
             copy.ReCastTime = skill.Cooldown ?? copy.ReCastTime;
             if (skill.Buff != null)

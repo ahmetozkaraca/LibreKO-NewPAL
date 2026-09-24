@@ -51,7 +51,8 @@ public static class SkillData
         public int NeedWeapon, NeedItem;
         public int CooldownGroup;
         private const int PotionItemGroup = 9;
-        public Godot.Collections.Dictionary Effect = new();
+        private Godot.Collections.Dictionary? _effect;
+        public Godot.Collections.Dictionary Effect { get => _effect ??= new(); set => _effect = value; }
 
         public bool IsEnemy => SkillTarget.IsHostile(Moral);
         public bool IsFriendly => SkillTarget.IsFriendly(Moral);
@@ -111,13 +112,14 @@ public static class SkillData
         public float RecastSeconds => Recast / 10f;
 
         public void ApplyServerValues(
-            int primaryType, int msp, int recast, int duration, int useItem, string title, string description)
+            int primaryType, int msp, int recast, int duration, int buffType, string title, string description)
         {
             Type1 = primaryType;
             Msp = msp;
             Recast = recast;
             Duration = duration;
-            UseItem = useItem;
+            BuffType = buffType;
+            UseItem = NeedItem = 0;
             if (title.Length > 0) Name = title;
             if (description.Length > 0) Desc = description;
         }
