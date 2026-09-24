@@ -187,14 +187,19 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     [Fact]
-    public void TheLoginLayoutCarriesABuffsDurationAndType()
+    public void TheLoginLayoutCarriesEachTimedSkillsDurationAndBuffType()
     {
         using var provider = Provider();
         provider.GetRequiredService<IGameDataService>().MagicType4Table.Returns(new Dictionary<int, MagicType4Data>
         {
             [Hinder] = new() { Id = Hinder, BuffType = AcBuff, Duration = HinderDuration },
         });
+        provider.GetRequiredService<IGameDataService>().MagicType3Table.Returns(new Dictionary<int, MagicType3Data>
+        {
+            [Defense] = new() { Id = Defense, Duration = RegenerationDuration },
+        });
         var warrior = Holding(provider, 9413, KarusWarrior, right: Sword);
+        var durations = new Dictionary<int, short>();
 
         var layout = Styles(provider).BuildLoginPackets(warrior)[0];
         layout.ResetOffset();
@@ -208,15 +213,13 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
             var buffType = layout.ReadByte();
             layout.ReadString();
             layout.ReadString();
-            if (id != Hinder)
-                continue;
-
-            duration.Should().Be(HinderDuration);
-            buffType.Should().Be(AcBuff);
-            return;
+            durations[id] = duration;
+            if (id == Hinder)
+                buffType.Should().Be(AcBuff);
         }
 
-        throw new InvalidOperationException("Hinder is missing from the layout");
+        durations[Hinder].Should().Be(HinderDuration);
+        durations[Defense].Should().Be(RegenerationDuration, "a heal over time lasts as long as its own table says");
     }
 
     [Fact]
@@ -295,6 +298,7 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     private const int TwoHander = 125310000;
     private const int LayoutFixedBytes = 12;
     private const int Arrow = 391010000;
+    private const byte RegenerationDuration = 60;
 
     private ServiceProvider Provider()
     {
