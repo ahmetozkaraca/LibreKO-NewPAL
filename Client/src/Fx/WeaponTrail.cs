@@ -1,4 +1,5 @@
-using Godot;
+﻿using Godot;
+using System.Collections.Generic;
 
 namespace LibreKO;
 
@@ -8,98 +9,212 @@ public partial class WeaponTrail : Node3D
     private const float FrameStep = 0.111f;
     private const float TeleportJump = 6f;
     private const int Raw = 24;
+    private const int ActiveLimit = 8;
+    private const float ActiveRange = 40f;
+    private const float InnerShade = 0.25f;
+    private const float BoundsReach = 6f;
 
+    private static readonly List<WeaponTrail> Live = new();
+    private static float[] _distances = System.Array.Empty<float>();
+    private static bool[] _chosen = System.Array.Empty<bool>();
+    private static double _nextPick;
+    private static StandardMaterial3D? _material;
+
+    private Node3D _body = null!;
     private Skeleton3D _skel = null!;
     private int _bone;
     private Transform3D _plug;
     private float _tr0, _tr1;
-    private Color _rgb;
-    private float _alpha;
     private AnimationPlayer? _anim;
 
     private MeshInstance3D _mi = null!;
-    private ImmediateMesh _mesh = null!;
-    private StandardMaterial3D _mat = null!;
+    private ArrayMesh _mesh = null!;
+    private readonly Vector3[] _verts = new Vector3[Steps * 2];
+    private byte[]? _bytes;
 
     private readonly Vector3[] _a = new Vector3[Raw];
     private readonly Vector3[] _b = new Vector3[Raw];
     private readonly double[] _t = new double[Raw];
     private int _n;
+    private StringName? _clipName;
     private string _clip = "";
+    private bool _active;
+    private bool _shown;
+    private bool _forcedFar;
 
     public static WeaponTrail? Create(Node3D body, AnimationPlayer? anim, Skeleton3D skel, int bone,
                                       Transform3D plug, float tr0, float tr1, uint traceColor)
     {
         if (tr1 <= tr0) return null;
-        var tex = Texture();
-        if (tex == null) return null;
+        if (SharedMaterial() is not { } material) return null;
 
+        var rgb = new Color(((traceColor >> 16) & 0xFF) / 255f, ((traceColor >> 8) & 0xFF) / 255f,
+                            (traceColor & 0xFF) / 255f);
+        float alpha = ((traceColor >> 24) & 0xFF) / 255f;
         var t = new WeaponTrail
         {
             Name = "weapon_trail",
+            _body = body,
             _skel = skel,
             _bone = bone,
             _plug = plug,
             _tr0 = tr0,
             _tr1 = tr1,
-            _rgb = new Color(((traceColor >> 16) & 0xFF) / 255f, ((traceColor >> 8) & 0xFF) / 255f,
-                             (traceColor & 0xFF) / 255f),
-            _alpha = ((traceColor >> 24) & 0xFF) / 255f,
             _anim = anim,
+            Visible = false,
         };
-        t._mat = new StandardMaterial3D
+        t._mesh = new ArrayMesh();
+        t._mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.TriangleStrip, StripArrays(t._verts, rgb, alpha));
+        t._mesh.SurfaceSetMaterial(0, material);
+        t._mi = new MeshInstance3D
         {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            BlendMode = BaseMaterial3D.BlendModeEnum.Add,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-            VertexColorUseAsAlbedo = true,
-            AlbedoTexture = tex,
-            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
-            DisableReceiveShadows = true,
+            Mesh = t._mesh,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            CustomAabb = new Aabb(-Vector3.One * BoundsReach, Vector3.One * BoundsReach * 2f),
         };
-        t._mesh = new ImmediateMesh();
-        t._mi = new MeshInstance3D { Mesh = t._mesh, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         t.AddChild(t._mi);
-        t.Visible = false;
+        FxSystem.Ensure();
         body.AddChild(t);
         return t;
     }
 
-    public override void _Process(double delta)
+    private static Godot.Collections.Array StripArrays(Vector3[] verts, Color rgb, float alpha)
     {
-        if (_anim == null || !GodotObject.IsInstanceValid(_anim)
-            || !GodotObject.IsInstanceValid(_skel) || !_skel.IsInsideTree())
+        var colors = new Color[verts.Length];
+        var uvs = new Vector2[verts.Length];
+        for (int i = 0; i < Steps; i++)
         {
-            Visible = false;
+            float k = (Steps - i) / (float)Steps;
+            var outer = new Color(rgb.R * k, rgb.G * k, rgb.B * k, alpha);
+            float u = i / (float)Steps;
+            colors[i * 2] = new Color(outer.R * InnerShade, outer.G * InnerShade, outer.B * InnerShade, alpha);
+            uvs[i * 2] = new Vector2(u, 0f);
+            colors[i * 2 + 1] = outer;
+            uvs[i * 2 + 1] = new Vector2(u, 1f);
+        }
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts;
+        arrays[(int)Mesh.ArrayType.Color] = colors;
+        arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        return arrays;
+    }
+
+    public void SetDetail(bool near)
+    {
+        _forcedFar = !near;
+        _nextPick = 0;
+    }
+
+    public override void _EnterTree()
+    {
+        Live.Add(this);
+        _nextPick = 0;
+    }
+
+    public override void _ExitTree()
+    {
+        Live.Remove(this);
+        _active = false;
+    }
+
+    internal static void TickAll(double now)
+    {
+        if (Live.Count == 0) return;
+        if (now >= _nextPick)
+        {
+            _nextPick = now + FxSystem.DetailInterval;
+            Pick();
+        }
+        foreach (var trail in Live)
+            if (trail._active) trail.Tick();
+    }
+
+    private static void Pick()
+    {
+        if (_distances.Length < Live.Count)
+        {
+            _distances = new float[Live.Count * 2];
+            _chosen = new bool[Live.Count * 2];
+        }
+        for (int i = 0; i < Live.Count; i++)
+        {
+            var trail = Live[i];
+            var body = trail._body;
+            _distances[i] = trail._forcedFar || !IsInstanceValid(body) || !body.IsVisibleInTree() ? float.PositiveInfinity
+                : body == FxSystem.LocalBody || !FxSystem.InMainView(body) ? -1f
+                : FxSystem.HasCamera ? body.GlobalPosition.DistanceSquaredTo(FxSystem.CameraPosition)
+                : 0f;
+        }
+        var chosen = _chosen.AsSpan(0, Live.Count);
+        FxNearest.Select(_distances.AsSpan(0, Live.Count), ActiveLimit, ActiveRange * ActiveRange, chosen);
+        for (int i = 0; i < Live.Count; i++)
+        {
+            var trail = Live[i];
+            if (trail._active == chosen[i]) continue;
+            trail._active = chosen[i];
+            if (trail._active) continue;
+            trail._n = 0;
+            trail.SetShown(false);
+        }
+    }
+
+    private void Tick()
+    {
+        if (_anim == null || !IsInstanceValid(_anim) || !IsInstanceValid(_skel) || !_skel.IsInsideTree())
+        {
+            SetShown(false);
             return;
         }
 
-        string clip = _anim.CurrentAnimation.ToString();
-        if (clip.Length == 0)
+        var clipName = _anim.CurrentAnimation;
+        if (clipName.IsEmpty)
         {
             // CurrentAnimationPosition errors outright when nothing is playing, which happens
             // for the frames between an entity spawning and its first clip starting.
+            _clipName = null;
             _clip = "";
             _n = 0;
-            Visible = false;
+            SetShown(false);
             return;
         }
-        if (clip != _clip) { _clip = clip; _n = 0; }
+        if (clipName != _clipName)
+        {
+            _clipName = clipName;
+            _clip = clipName.ToString();
+            _n = 0;
+        }
+        if (!World.TraceWindow(_anim, _clip, out float t0, out float t1, out float fps))
+        {
+            SetShown(false);
+            return;
+        }
 
         double pos = _anim.CurrentAnimationPosition;
-        var edge = _skel.GlobalTransform * _skel.GetBoneGlobalPose(_bone) * _plug;
-        Push(pos, edge * new Vector3(0f, _tr0, 0f), edge * new Vector3(0f, _tr1, 0f));
-
-        if (!World.TraceWindow(_anim, clip, out float t0, out float t1, out float fps)
-            || pos < t0 || pos > t1 || _n < 2)
+        double step = FrameStep / fps;
+        if (pos < t0 - Steps * step || pos > t1)
         {
-            Visible = false;
+            SetShown(false);
             return;
         }
+        if (_n > 0 && pos == _t[_n - 1]) return;
 
-        Rebuild(pos, FrameStep / fps);
-        Visible = true;
+        var edge = _skel.GlobalTransform * _skel.GetBoneGlobalPose(_bone) * _plug;
+        Push(pos, edge * new Vector3(0f, _tr0, 0f), edge * new Vector3(0f, _tr1, 0f));
+        if (pos < t0 || _n < 2)
+        {
+            SetShown(false);
+            return;
+        }
+        Rebuild(pos, step);
+        SetShown(true);
+    }
+
+    private void SetShown(bool shown)
+    {
+        if (_shown == shown) return;
+        _shown = shown;
+        Visible = shown;
     }
 
     private void Push(double at, Vector3 a, Vector3 b)
@@ -140,34 +255,30 @@ public partial class WeaponTrail : Node3D
     private void Rebuild(double pos, double stepSeconds)
     {
         var inv = GlobalTransform.AffineInverse();
-        _mesh.ClearSurfaces();
-        _mesh.SurfaceBegin(Mesh.PrimitiveType.TriangleStrip, _mat);
         for (int i = 0; i < Steps; i++)
         {
             Sample(Mathf.Max(pos - i * stepSeconds, 0.0), out var a, out var b);
-            float k = (Steps - i) / (float)Steps;
-            var outer = new Color(_rgb.R * k, _rgb.G * k, _rgb.B * k, _alpha);
-            var inner = new Color(outer.R * 0.25f, outer.G * 0.25f, outer.B * 0.25f, _alpha);
-            float u = i / (float)Steps;
-
-            _mesh.SurfaceSetColor(inner);
-            _mesh.SurfaceSetUV(new Vector2(u, 0f));
-            _mesh.SurfaceAddVertex(inv * a);
-            _mesh.SurfaceSetColor(outer);
-            _mesh.SurfaceSetUV(new Vector2(u, 1f));
-            _mesh.SurfaceAddVertex(inv * b);
+            _verts[i * 2] = inv * a;
+            _verts[i * 2 + 1] = inv * b;
         }
-        _mesh.SurfaceEnd();
+        FxMeshUpload.Positions(_mesh, _verts, ref _bytes);
     }
 
-    private static Texture2D? _tex;
-    private static bool _texTried;
-    private static Texture2D? Texture()
+    private static StandardMaterial3D? SharedMaterial()
     {
-        if (_texTried) return _tex;
-        _texTried = true;
+        if (_material != null) return _material;
         const string path = "res://assets/fx/tex/weapon_trail.png";
-        if (ResourceLoader.Exists(path)) _tex = ResourceLoader.Load<Texture2D>(path);
-        return _tex;
+        if (!ResourceLoader.Exists(path)) return null;
+        return _material = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            VertexColorUseAsAlbedo = true,
+            AlbedoTexture = ResourceLoader.Load<Texture2D>(path),
+            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
+            DisableReceiveShadows = true,
+        };
     }
 }

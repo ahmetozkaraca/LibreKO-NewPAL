@@ -44,7 +44,8 @@ public partial class World
     private static bool IsKurianRace(int race) => race == 6 || race == 14;
 
     internal static AnimationPlayer?[] AttachWings(Node3D body, int[]? gear, int race, int zone,
-                                                  bool enableShine = true)
+                                                  bool enableShine = true,
+                                                  System.Func<string, PackedScene?>? scenes = null)
     {
         var anims = new AnimationPlayer?[WingSlotCount];
         var skel = FindFirst<Skeleton3D>(body);
@@ -53,12 +54,12 @@ public partial class World
             if (old is BoneAttachment3D ba
                 && ba.Name.ToString().StartsWith(WingNodePrefix, System.StringComparison.Ordinal))
             {
+                ForgetAnimations(FindFirst<AnimationPlayer>(ba));
                 skel.RemoveChild(ba);
                 ba.QueueFree();
             }
 
-        if (gear == null || gear.Length <= InventoryConstants.VisCosWing
-            || System.Array.IndexOf(WingSuppressedZones, zone) >= 0)
+        if (!WingsShownIn(gear, zone))
         {
             if (enableShine) ItemShineLight.Refresh(body);
             return anims;
@@ -67,14 +68,12 @@ public partial class World
         _wingIndex ??= LoadWingIndex();
         bool kurian = IsKurianRace(race);
         for (int i = InventoryConstants.VisCosWing;
-             i <= InventoryConstants.VisCosEmblem && i < gear.Length; i++)
+             i <= InventoryConstants.VisCosEmblem && i < gear!.Length; i++)
         {
             if (gear[i] <= 0 || !_wingIndex.TryGetValue(gear[i], out var part)) continue;
             if (part.Slot < 0 || part.Slot >= WingSlotCount || anims[part.Slot] != null) continue;
 
-            string resPath = $"res://assets/wings/{part.Stem}.glb";
-            if (!ResourceLoader.Exists(resPath)
-                || ResourceLoader.Load(resPath) is not PackedScene scene) continue;
+            if ((scenes ?? LoadScene)(WingScenePath(part)) is not { } scene) continue;
             int bone = kurian ? _wingKurianBone : part.Bone;
             if (bone < 0 || bone >= skel.GetBoneCount()) bone = part.Bone;
             if (bone < 0 || bone >= skel.GetBoneCount()) continue;
@@ -86,17 +85,33 @@ public partial class World
             var inst = scene.Instantiate<Node3D>();
             if (kurian) inst.Scale = new Vector3(WingKurianScale, WingKurianScale, WingKurianScale);
             attach.AddChild(inst);
-            ForceDoubleSided(inst);
+            PrepareScene(scene, inst);
             if (enableShine && part.Slot == 0)
                 ItemShine.Apply(inst, gear[InventoryConstants.VisBreast], 0);
 
             var anim = FindFirst<AnimationPlayer>(inst);
             if (anim != null)
-                RegisterAnimationMetadata(anim, $"res://assets/wings/{part.Stem}.anim.json");
+                BindAnimations(anim, $"res://assets/wings/{part.Stem}{AnimMetaSuffix}", WingClipUse);
             anims[part.Slot] = anim;
         }
         if (enableShine) ItemShineLight.Refresh(body);
         return anims;
+    }
+
+    private static bool WingsShownIn(int[]? gear, int zone) =>
+        gear != null && gear.Length > InventoryConstants.VisCosWing
+        && System.Array.IndexOf(WingSuppressedZones, zone) < 0;
+
+    private static string WingScenePath(WingPart part) => $"res://assets/wings/{part.Stem}.glb";
+
+    private static void CollectWingPaths(List<string> into, int[]? gear, int zone)
+    {
+        if (!WingsShownIn(gear, zone)) return;
+        _wingIndex ??= LoadWingIndex();
+        for (int i = InventoryConstants.VisCosWing;
+             i <= InventoryConstants.VisCosEmblem && i < gear!.Length; i++)
+            if (gear[i] > 0 && _wingIndex.TryGetValue(gear[i], out var part))
+                into.Add(WingScenePath(part));
     }
 
     private static Dictionary<int, WingPart> LoadWingIndex()
@@ -128,38 +143,50 @@ public partial class World
         return map;
     }
 
-    private void WingTick()
+    private void WingTick(double now)
     {
         foreach (var e in _ents.Values)
         {
             if (e.WingAnims == null) continue;
-            string state = EntityWingState(e);
-            bool active = !e.AnimPaused;
-            for (int s = 0; s < e.WingAnims.Length; s++)
+            bool shown = e.Tier == AttachmentTier.Full && !e.AnimPaused;
+            bool active = shown && e.Rate == AnimationRate.Full;
+            if (active != e.WingsActive)
             {
-                if (e.WingAnims[s] is not { } anim) continue;
-                if (anim.Active != active) anim.Active = active;
-                if (active) PlayWingClip(anim, ref e.WingClips[s], state);
+                e.WingsActive = active;
+                foreach (var anim in e.WingAnims)
+                    if (anim != null) anim.Active = active;
             }
+            if (!shown) continue;
+            string state = EntityWingState(e, now);
+            for (int s = 0; s < e.WingAnims.Length; s++)
+                if (e.WingAnims[s] is { } anim)
+                    PlayWingClip(anim, ref e.WingClips[s], state);
         }
 
-        string selfState = SelfWingState();
+        string selfState = SelfWingState(now);
         for (int s = 0; s < _selfWingAnims.Length; s++)
             if (_selfWingAnims[s] is { } anim)
                 PlayWingClip(anim, ref _selfWingClips[s], selfState);
     }
 
-    private static string EntityWingState(Ent e)
+    private static void AdvanceWings(Ent e, double step)
+    {
+        if (e.WingAnims == null || e.Tier != AttachmentTier.Full) return;
+        foreach (var anim in e.WingAnims)
+            anim?.Advance(step);
+    }
+
+    private static string EntityWingState(Ent e, double now)
     {
         if (e.Dead) return WingState.Die;
-        if (e.ActionClip != null || Now() < e.ActionUntil) return WingState.Attack;
+        if (e.ActionClip != null || now < e.ActionUntil) return WingState.Attack;
         return e.Clip is "run" or "walk" or "walk_reverse" ? WingState.Run : WingState.Breath;
     }
 
-    private string SelfWingState()
+    private string SelfWingState(double now)
     {
         if (_selfDead) return WingState.Die;
-        if (Now() < _selfActionUntil) return WingState.Attack;
+        if (now < _selfActionUntil) return WingState.Attack;
         return _selfClip is "run" or "walk" or "walk_reverse" ? WingState.Run : WingState.Breath;
     }
 
@@ -175,13 +202,8 @@ public partial class World
         };
         string? name = AnimationNameAt(anim, slot) ?? AnimationNameAt(anim, WingAnimSlot.Breath);
         if (name == null || !anim.HasAnimation(name)) return;
-        var res = anim.GetAnimation(name);
-        if (res != null)
-            res.LoopMode = slot == WingAnimSlot.Die
-                ? Animation.LoopModeEnum.None
-                : Animation.LoopModeEnum.Linear;
         anim.SpeedScale = slot == WingAnimSlot.Run ? WingRunSpeedScale : 1f;
-        anim.Play(name, AnimationMetaFor(anim, name)?.Blend ?? AnimBlend);
+        PlayTracked(anim, name, AnimationMetaFor(anim, name)?.Blend ?? AnimBlend, loop: slot != WingAnimSlot.Die);
         clip = state;
     }
 }

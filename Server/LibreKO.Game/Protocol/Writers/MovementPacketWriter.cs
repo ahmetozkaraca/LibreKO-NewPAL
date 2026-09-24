@@ -1,4 +1,4 @@
-using LibreKO.Common.Infrastructure.Network;
+﻿using LibreKO.Common.Infrastructure.Network;
 
 namespace LibreKO.Game.Protocol.Writers;
 
@@ -9,13 +9,18 @@ public sealed class MovementPacketWriter
     public static Packet Move(int characterId, ushort x, ushort z, ushort y, short speed, byte echo)
     {
         var packet = new Packet(GameOpcodes.GS_MOVE);
+        WriteMove(packet, characterId, x, z, y, speed, echo);
+        return packet;
+    }
+
+    public static void WriteMove(Packet packet, int characterId, ushort x, ushort z, ushort y, short speed, byte echo)
+    {
         packet.WriteInt(characterId);
         packet.WriteUShort(x);
         packet.WriteUShort(z);
         packet.WriteUShort(y);
         packet.WriteShort(speed);
         packet.WriteByte(echo);
-        return packet;
     }
 
     public static Packet StateChange(int characterId, byte type, int value)

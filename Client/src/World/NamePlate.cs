@@ -26,7 +26,7 @@ public static class NamePlate
         var label = Make(name, 0f);
         label.VisibilityRangeEnd = MapObjectRange;
         label.VisibilityRangeEndMargin = MapObjectFade;
-        label.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
+        label.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
         return label;
     }
 

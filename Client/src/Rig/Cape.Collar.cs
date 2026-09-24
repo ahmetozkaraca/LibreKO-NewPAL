@@ -13,6 +13,7 @@ public partial class Cape : MeshInstance3D
     private Vector3[] _collarPlanes = Array.Empty<Vector3>();
     private Vector2 _collarGridScale;
     private AttachmentVertex[] _collarVertices = Array.Empty<AttachmentVertex>();
+    private int[] _collarBoneIds = Array.Empty<int>();
     private Vector3[] _collarPos = Array.Empty<Vector3>();
     private int[] _collarIndices = Array.Empty<int>();
     private Aabb[] _collarBounds = Array.Empty<Aabb>();
@@ -46,8 +47,17 @@ public partial class Cape : MeshInstance3D
         }
         _collarVertices = selected.ToArray();
         _collarIndices = triangles.ToArray();
-        _collarPos = new Vector3[selected.Count];
-        _collarBounds = new Aabb[triangles.Count / 3];
+        var bones = new SortedSet<int>();
+        foreach (var vertex in _collarVertices)
+            foreach (var influence in vertex.Influences) bones.Add(influence.Bone);
+        _collarBoneIds = [.. bones];
+        SizeCollar();
+    }
+
+    private void SizeCollar()
+    {
+        _collarPos = new Vector3[_collarVertices.Length];
+        _collarBounds = new Aabb[_collarIndices.Length / 3];
         _collarBones = new Transform3D[_skel.GetBoneCount()];
         _collarCells = new int[CollarGridSize * CollarGridSize * _collarBounds.Length];
         _collarU = new Vector2[_collarBounds.Length];
@@ -58,9 +68,9 @@ public partial class Cape : MeshInstance3D
     private void UpdateCollar()
     {
         _collarInverse = _pinCurrent.AffineInverse();
-        var toCollar = _collarInverse * _skel.GlobalTransform;
-        for (int i = 0; i < _collarBones.Length; i++)
-            _collarBones[i] = toCollar * _skel.GetBoneGlobalPose(i);
+        var toCollar = _collarInverse * _skelWorld;
+        foreach (int bone in _collarBoneIds)
+            _collarBones[bone] = toCollar * Pose(bone);
         for (int i = 0; i < _collarVertices.Length; i++)
         {
             var vertex = _collarVertices[i];

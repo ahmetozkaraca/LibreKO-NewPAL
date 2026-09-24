@@ -35,9 +35,9 @@ public static partial class CharacterPreview
         var ap = World.BodyAnim(body);
         if (ap != null)
         {
-            string[] idleCandidates = { "basic", "breath", "base", "stand", "wait", "idle" };
+            World.BindBodyAnimations(ap, scene.ResourcePath);
             string clip = "";
-            foreach (string candidate in idleCandidates)
+            foreach (string candidate in World.PreviewIdleClips)
                 if (ap.HasAnimation(candidate))
                 {
                     clip = candidate;
@@ -45,8 +45,6 @@ public static partial class CharacterPreview
                 }
             if (clip.Length > 0)
             {
-                if (ap.GetAnimation(clip) is { } animation)
-                    animation.LoopMode = Animation.LoopModeEnum.Linear;
                 ap.Play(clip);
                 ap.Advance(0);
             }
@@ -155,20 +153,28 @@ public static partial class CharacterPreview
         return ResourceLoader.Exists($"res://assets/characters/{stem}.glb") ? stem : $"{racePrefix}00";
     }
 
+    private static readonly Dictionary<(Material? Source, Color Tint), StandardMaterial3D> HairTints = new();
+
     internal static void TintHair(MeshInstance3D part, Color tint)
     {
-        var mat = new StandardMaterial3D
+        var src = part.Mesh?.SurfaceGetMaterial(0) as StandardMaterial3D;
+        if (src?.AlbedoTexture == null) src = null;
+        if (!HairTints.TryGetValue((src, tint), out var mat))
         {
-            AlbedoColor = tint,
-            Roughness = 0.85f,
-            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
-        };
-        if (part.Mesh?.SurfaceGetMaterial(0) is StandardMaterial3D src && src.AlbedoTexture != null)
-        {
-            mat.AlbedoTexture = src.AlbedoTexture;
-            mat.Transparency = src.Transparency;
-            mat.AlphaScissorThreshold = src.AlphaScissorThreshold;
-            mat.CullMode = src.CullMode;
+            mat = new StandardMaterial3D
+            {
+                AlbedoColor = tint,
+                Roughness = 0.85f,
+                TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
+            };
+            if (src != null)
+            {
+                mat.AlbedoTexture = src.AlbedoTexture;
+                mat.Transparency = src.Transparency;
+                mat.AlphaScissorThreshold = src.AlphaScissorThreshold;
+                mat.CullMode = src.CullMode;
+            }
+            HairTints[(src, tint)] = mat;
         }
         part.MaterialOverride = mat;
     }
@@ -304,7 +310,8 @@ public static partial class CharacterPreview
     {
         if (n is MeshInstance3D mi && mi.Mesh != null)
             for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
-                if (mi.GetActiveMaterial(s) is BaseMaterial3D m) m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                if (mi.GetActiveMaterial(s) is BaseMaterial3D m && m.CullMode != BaseMaterial3D.CullModeEnum.Disabled)
+                    m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
         foreach (var c in n.GetChildren()) ForceDoubleSided(c);
     }
 

@@ -131,6 +131,7 @@ public partial class Net
         int itemId = p.ReadInt();
         short durability = p.RemainingBytes >= 2 ? UShortToShort(p.ReadUShort()) : (short)0;
         if (p.RemainingBytes >= 1) p.ReadByte();
+        FlushMove(charId);
         if (_known.TryGetValue(charId, out var e) && !e.IsNpc)
         {
             int gearIndex = VisualGearIndexForLookSlot(slot);

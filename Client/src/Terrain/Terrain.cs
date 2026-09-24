@@ -1,30 +1,38 @@
 ﻿using System.Collections.Generic;
+using System.Threading.Tasks;
 using Godot;
-using FileAccess = Godot.FileAccess;
 
 namespace LibreKO;
 
 public partial class Terrain : Node3D
 {
-    private const int ChunkCells = 32;
-    public const float RenderDistanceFull = 900f;
+    private const int ChunkBatch = 16;
 
-    public float RenderDistance = RenderDistanceFull * Config.ViewDistance;
+    public float RenderDistance = RenderRange.Terrain(Config.ViewDistance);
 
-    private static readonly Color LowColor = new(0.36f, 0.50f, 0.30f);
-    private static readonly Color HighColor = new(0.62f, 0.60f, 0.55f);
+    private sealed class Baked
+    {
+        public required KoHeightmap Heights;
+        public required KoGroundTex? Ground;
+        public required List<TerrainChunk> Chunks;
+    }
 
-    private readonly List<MeshInstance3D> _chunks = new();
+    private sealed class ChunkNodes
+    {
+        public required MeshInstance3D[] Lods;
+        public required float[] Starts;
+    }
+
+    private readonly List<ChunkNodes> _chunks = new();
     private KoHeightmap? _hm;
-    private KoGroundTex? _groundTex;
-    private Texture2DArray? _tileArray;
-
-    public bool HasTerrain => _hm != null;
-    public bool HasTileSurface => _groundTex != null;
 
     public string ZoneStem { get; private set; } = "";
 
     public float WorldExtent => _hm != null ? _hm.WorldExtent : 0f;
+
+    public float FogEnd => RenderRange.FogEnd(RenderDistance);
+
+    public float CameraFar => RenderRange.CameraFar(RenderDistance);
 
     public Vector3 MapCenterGodot()
     {
@@ -54,41 +62,69 @@ public partial class Terrain : Node3D
         return Coord.ToKo(local.X, local.Z);
     }
 
-    public bool Build(int zoneId)
+    public async Task<bool> BuildAsync(int zoneId)
     {
         var stem = ZoneCatalog.Stem(zoneId);
-        return stem != null && BuildStem(stem);
+        if (stem == null) return false;
+        ZoneStem = stem;
+        var baked = await Task.Run(() => Bake(stem));
+        if (baked == null || !IsInstanceValid(this) || !IsInsideTree()) return false;
+
+        var material = MakeMaterial(baked);
+        for (int i = 0; i < baked.Chunks.Count; i++)
+        {
+            AddChunk(baked.Chunks[i], material);
+            if ((i + 1) % ChunkBatch != 0) continue;
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!IsInstanceValid(this) || !IsInsideTree()) return false;
+        }
+        Finish(baked);
+        return true;
     }
 
     public bool BuildStem(string stem)
     {
         ZoneStem = stem;
-        _hm = KoHeightmap.LoadPng(stem);
-        if (_hm == null || _hm.MapSize < 2)
-            return false;
-
-        _groundTex = KoGroundTex.LoadPng(stem);
-        if (_groundTex != null && _groundTex.MapSize != _hm.MapSize)
-        {
-            GD.PrintErr($"[terrain] {stem} splat mapSize {_groundTex.MapSize} != hmap {_hm.MapSize}; ignoring tiles");
-            _groundTex = null;
-        }
-        _tileArray = null;
-
-        Material material = _groundTex != null ? MakeTileMaterial(_groundTex) : MakeMaterial();
-        _groundMat = material;
-        Active = this;
-        int n = _hm.MapSize;
-        int chunksPerSide = (n - 1 + ChunkCells - 1) / ChunkCells;
-        for (int cz = 0; cz < chunksPerSide; cz++)
-            for (int cx = 0; cx < chunksPerSide; cx++)
-                AddChunk(cx, cz, material);
-
-        SetDebugOrientation(DefaultRot, DefaultMirX, DefaultMirZ);
-
-        int tileCount = _groundTex?.TileCount ?? 0;
-        GD.Print($"[terrain] {stem}: {(tileCount > 0 ? $"{tileCount} tile layers" : "height-tint fallback")}");
+        var baked = Bake(stem);
+        if (baked == null) return false;
+        var material = MakeMaterial(baked);
+        foreach (var chunk in baked.Chunks)
+            AddChunk(chunk, material);
+        Finish(baked);
         return true;
+    }
+
+    private static Baked? Bake(string stem)
+    {
+        var hm = KoHeightmap.LoadPng(stem);
+        if (hm == null || hm.MapSize < 2)
+            return null;
+
+        var ground = KoGroundTex.LoadPng(stem);
+        if (ground != null && ground.MapSize != hm.MapSize)
+        {
+            GD.PrintErr($"[terrain] {stem} splat mapSize {ground.MapSize} != hmap {hm.MapSize}; ignoring tiles");
+            ground = null;
+        }
+        ground?.BuildMips();
+
+        var mesher = new TerrainMesher(hm.Heights, hm.MapSize, hm.CellSize, withColors: ground == null);
+        var chunks = new List<TerrainChunk>();
+        for (int cz = 0; cz < mesher.ChunksPerSide; cz++)
+            for (int cx = 0; cx < mesher.ChunksPerSide; cx++)
+                if (mesher.Build(cx, cz) is { } chunk)
+                    chunks.Add(chunk);
+        return new Baked { Heights = hm, Ground = ground, Chunks = chunks };
+    }
+
+    private void Finish(Baked baked)
+    {
+        _hm = baked.Heights;
+        Active = this;
+        SetDebugOrientation(DefaultRot, DefaultMirX, DefaultMirZ);
+        int tileCount = baked.Ground?.TileCount ?? 0;
+        GD.Print($"[terrain] {ZoneStem}: {(tileCount > 0 ? $"{tileCount} tile layers" : "height-tint fallback")}, "
+                 + $"{baked.Chunks.Count} chunks");
     }
 
     public bool SampleHeight(float worldX, float worldZ, out float y)
@@ -117,139 +153,85 @@ public partial class Terrain : Node3D
         return true;
     }
 
-    private void AddChunk(int cx, int cz, Material material)
+    private void AddChunk(TerrainChunk chunk, Material material)
     {
-        int n = _hm!.MapSize;
-        int x0 = cx * ChunkCells;
-        int z0 = cz * ChunkCells;
-        int x1 = Mathf.Min(x0 + ChunkCells, n - 1);
-        int z1 = Mathf.Min(z0 + ChunkCells, n - 1);
-        if (x1 <= x0 || z1 <= z0)
-            return;
-
-        float cell = _hm.CellSize;
-
-        var chunkOrigin = Coord.ToGodot(x0 * cell, 0, z0 * cell);
-
-        var st = new SurfaceTool();
-        st.Begin(Mesh.PrimitiveType.Triangles);
-        if (HasTileSurface)
-            st.SetCustomFormat(0, SurfaceTool.CustomFormat.RgbaFloat);
-
-        for (int z = z0; z < z1; z++)
+        var lods = new MeshInstance3D[chunk.Lods.Length];
+        var starts = new float[chunk.Lods.Length];
+        for (int level = 0; level < lods.Length; level++)
         {
-            for (int x = x0; x < x1; x++)
-            {
-                EmitVertex(st, x,     z,     x, z, chunkOrigin, cell);
-                EmitVertex(st, x,     z + 1, x, z, chunkOrigin, cell);
-                EmitVertex(st, x + 1, z,     x, z, chunkOrigin, cell);
+            var lod = chunk.Lods[level];
+            starts[level] = lod.Start;
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = lod.Positions;
+            arrays[(int)Mesh.ArrayType.Normal] = lod.Normals;
+            if (lod.Colors != null) arrays[(int)Mesh.ArrayType.Color] = lod.Colors;
+            arrays[(int)Mesh.ArrayType.Index] = lod.Indices;
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
 
-                EmitVertex(st, x + 1, z,     x, z, chunkOrigin, cell);
-                EmitVertex(st, x,     z + 1, x, z, chunkOrigin, cell);
-                EmitVertex(st, x + 1, z + 1, x, z, chunkOrigin, cell);
-            }
+            var mi = new MeshInstance3D
+            {
+                Mesh = mesh,
+                Layers = 1u | ItemShineLight.SceneryLayer,
+                MaterialOverride = material,
+                CustomAabb = chunk.Bounds,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.DoubleSided,
+                VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled,
+            };
+            lods[level] = mi;
+            AddChild(mi);
         }
 
-        var mesh = st.Commit();
+        var nodes = new ChunkNodes { Lods = lods, Starts = starts };
+        ApplyRanges(nodes);
+        _chunks.Add(nodes);
 
-        var mi = new MeshInstance3D
-        {
-            Mesh = mesh,
-            Layers = 1u | ItemShineLight.SceneryLayer,
-            MaterialOverride = material,
-            Position = chunkOrigin,
-            VisibilityRangeEnd = RenderDistance,
-            VisibilityRangeEndMargin = 60f,
-            VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self,
-        };
-        AddChild(mi);
-        _chunks.Add(mi);
+        var occluder = new ArrayOccluder3D();
+        occluder.SetArrays(chunk.OccluderVertices, chunk.OccluderIndices);
+        AddChild(new OccluderInstance3D { Occluder = occluder });
     }
 
-    public void SetDistanceCull(bool enabled)
+    private void ApplyRanges(ChunkNodes nodes)
     {
-        foreach (var c in _chunks)
-            c.VisibilityRangeEnd = enabled ? RenderDistance : 0f;
+        for (int level = 0; level < nodes.Lods.Length; level++)
+        {
+            var range = RenderRange.Lod(nodes.Starts, level, RenderDistance);
+            var mi = nodes.Lods[level];
+            mi.Visible = range.Visible;
+            mi.VisibilityRangeBegin = range.Begin;
+            mi.VisibilityRangeEnd = range.End;
+            mi.VisibilityRangeEndMargin = range.EndMargin;
+        }
     }
 
     public void ApplyViewDistance()
     {
-        RenderDistance = RenderDistanceFull * Config.ViewDistance;
-        foreach (var c in _chunks)
-            if (c.VisibilityRangeEnd > 0f) c.VisibilityRangeEnd = RenderDistance;
+        RenderDistance = RenderRange.Terrain(Config.ViewDistance);
+        foreach (var chunk in _chunks)
+            ApplyRanges(chunk);
     }
 
-    private void EmitVertex(SurfaceTool st, int x, int z, int cellX, int cellZ, Vector3 chunkOrigin, float cell)
+    private static Material MakeMaterial(Baked baked)
     {
-        float h = _hm!.HeightAt(x, z);
-        if (HasTileSurface)
-        {
-            int ci = KoCornerIndex(x - cellX, z - cellZ);
-            int d1 = _groundTex!.Dir1At(cellX, cellZ);
-            int d2 = _groundTex.Dir2At(cellX, cellZ);
-            st.SetUV(new Vector2(KoGroundTex.TileDirU[d1, ci], KoGroundTex.TileDirV[d1, ci]));
-            st.SetUV2(new Vector2(KoGroundTex.TileDirU[d2, ci], KoGroundTex.TileDirV[d2, ci]));
-            int l1 = _groundTex.LayerAt(cellX, cellZ);
-            int l2 = _groundTex.Layer2At(cellX, cellZ);
-            bool has2 = l2 != KoGroundTex.NoTile;
-            st.SetCustom(0, new Color(l1 == KoGroundTex.NoTile ? 0 : l1,
-                                      has2 ? l2 : 0, has2 ? 1f : 0f, 0f));
-        }
-        else
-        {
-            st.SetUV(new Vector2(x - cellX, z - cellZ));
-        }
-        float span = _hm.MaxHeight - _hm.MinHeight;
-        float t = span > 0f ? Mathf.Clamp((h - _hm.MinHeight) / span, 0f, 1f) : 0f;
-        st.SetColor(LowColor.Lerp(HighColor, t));
-        st.SetNormal(GridNormal(x, z, cell));
-        st.AddVertex(Coord.ToGodot(x * cell, h, z * cell) - chunkOrigin);
-    }
+        if (baked.Ground is not { } ground)
+            return new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 1.0f };
 
-    private static int KoCornerIndex(int dx, int dz)
-        => (dx, dz) switch { (0, 0) => 2, (0, 1) => 0, (1, 1) => 1, _ => 3 };
-
-    private Vector3 GridNormal(int x, int z, float cell)
-    {
-        int n = _hm!.MapSize;
-        int xm = Mathf.Max(x - 1, 0), xp = Mathf.Min(x + 1, n - 1);
-        int zm = Mathf.Max(z - 1, 0), zp = Mathf.Min(z + 1, n - 1);
-        float dhdx = (_hm.HeightAt(xp, z) - _hm.HeightAt(xm, z)) / ((xp - xm) * cell);
-        float dhdz = (_hm.HeightAt(x, zp) - _hm.HeightAt(x, zm)) / ((zp - zm) * cell);
-        return Coord.DirToGodot(-dhdx, 1f, -dhdz).Normalized();
-    }
-
-    private static Material MakeMaterial()
-    {
-        return new StandardMaterial3D
-        {
-            VertexColorUseAsAlbedo = true,
-            Roughness = 1.0f,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-        };
-    }
-
-    
-
-    private ShaderMaterial MakeTileMaterial(KoGroundTex tex)
-    {
-        _tileArray = tex.BuildTextureArray();
-        var mat = Shaders.Material("terrain_tile");
-        mat.SetShaderParameter("tiles", _tileArray);
-        mat.SetShaderParameter("cell_size", _hm!.CellSize);
-        return mat;
+        var tiles = ground.BuildTextureArray();
+        var material = Shaders.Material("terrain_tile");
+        material.SetShaderParameter("tiles", tiles);
+        material.SetShaderParameter("tiles_srgb", tiles);
+        material.SetShaderParameter("splat", ground.BuildSplatTexture());
+        material.SetShaderParameter("cell_size", baked.Heights.CellSize);
+        material.SetShaderParameter("map_cells", baked.Heights.MapSize - 1);
+        return material;
     }
 
     public static Terrain? Active { get; private set; }
 
-    private Material? _groundMat;
-
     public override void _ExitTree()
     {
         if (Active == this) Active = null;
-        _tileArray = null;
-        foreach (var c in _chunks)
-            c.QueueFree();
         _chunks.Clear();
     }
 }

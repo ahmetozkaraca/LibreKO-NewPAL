@@ -58,12 +58,16 @@ public partial class World : Node3D, IWorldContext
         foreach (var z in ZoneCatalog.All) if (z.Id == info.Zone) { zoneLabel = $"{z.Name} (zone {z.Id})"; break; }
         if (!await LoadStep("Loading terrain…", 0.15f, zoneLabel)) return;
 
+        Water.WarmNormals();
         _terrain = new Terrain { Name = "Terrain" };
         AddChild(_terrain);
         var ground = GetNodeOrNull<MeshInstance3D>("Ground");
-        bool hasTerrain = _terrain.Build(info.Zone);
+        bool hasTerrain = await _terrain.BuildAsync(info.Zone);
+        if (!Alive) return;
         if (hasTerrain) ground?.QueueFree();
         else { _terrain = null; if (ground != null) ground.Position = Coord.ToGodot(info.X, 0, info.Z); }
+        ApplyCameraRange();
+        AddChild(new DynamicResolution { Name = "DynamicResolution" });
         FxBillboard.GroundHeight = hasTerrain ? FxGroundHeight : null;
         if (!await LoadStep("Loading world objects…", 0.45f,
             hasTerrain ? "Objects · collision · water · map FX" : "Flat placeholder (zone not baked)")) return;
@@ -249,63 +253,25 @@ public partial class World : Node3D, IWorldContext
             HandleProfilePointer(mm, GetViewport().GuiGetHoveredControl() != null);
     }
 
-    public override void _PhysicsProcess(double delta)
-    {
-        if (!_worldReady || Net.I.ReconnectBlocking) return;
-        UpdateHeldMoveTarget(delta);
-        HandleInput(delta);
-    }
-
     public override void _Process(double delta)
     {
         if (!_worldReady) return;
+        if (!Net.I.ReconnectBlocking)
+        {
+            UpdateHeldMoveTarget(delta);
+            HandleInput(delta);
+        }
 
         ProcessSpawnQueue();
         TickQuestToast(delta);
 
         float dt = (float)delta;
-        double nowSec = Time.GetTicksMsec() / 1000.0;
+        double nowSec = Now();
         Vector3 selfPos = _self.Position;
-        Vector3 camPos = _camera != null ? _camera.GlobalPosition : selfPos;
-        float nameDist2 = NameTagDist * NameTagDist;
+        var camTransform = _camera != null ? _camera.GlobalTransform : new Transform3D(Basis.Identity, selfPos);
         StealthTick(selfPos);
-        foreach (var e in _ents.Values)
-        {
-            if (e.HasTarget && e.Speed > 0f && !e.Dead)
-                e.Body.Position = e.Body.Position.MoveToward(e.Target, e.Speed * dt);
-
-            TickEntityFacing(e, dt);
-
-            UpdateEntityAnimLod(e, camPos);
-            AudioEntityStepTick(e, nowSec, selfPos);
-
-            if (e.NameTag != null)
-            {
-                bool near = e.Body.Position.DistanceSquaredTo(selfPos) <= nameDist2;
-                if (e.Plate != null) e.Plate.SetVisible(near);
-                else if (near != e.NameTag.Visible) e.NameTag.Visible = near;
-                if (e.HpBar != null) e.HpBar.Visible = near && !e.Dead;
-            }
-
-            if (e.Anim != null && !e.AnimPaused)
-            {
-                if (e.Dead) {  }
-                else if (nowSec < e.ActionUntil) {  }
-                else
-                {
-                    if (e.ActionClip != null) { e.ActionClip = null; e.Clip = null; }
-                    bool moving = EntityMoving(e);
-                    PlayClip(e, moving
-                        ? e.Backwards ? "walk_reverse" : e.Speed >= RunThreshold ? "run" : "walk"
-                        : e.Sitting ? "sit" : "idle");
-                }
-                if (e.AnimThrottled)
-                {
-                    e.AnimAccum += dt;
-                    if (e.AnimAccum >= AnimLodStep) { e.Anim.Advance(e.AnimAccum); e.AnimAccum = 0; }
-                }
-            }
-        }
+        TickEntities(dt, nowSec, selfPos, camTransform.Origin, -camTransform.Basis.Z);
+        CapeBudgetTick(delta, camTransform.Origin);
 
         if (_selfAnim != null && !_selfDead)
         {
@@ -338,7 +304,7 @@ public partial class World : Node3D, IWorldContext
             }
         }
 
-        WingTick();
+        WingTick(nowSec);
         CombatStanceTick();
         ApplySelfAnimSpeed();
         AudioFootstepTick();

@@ -134,24 +134,31 @@ public partial class World
     private void UpdateMiniMap()
     {
         if (_miniMap == null) return;
+        bool wholeZone = _fullMapShown;
+        if (!wholeZone && !_miniMap.IsVisibleInTree()) return;
         _blipScratch.Clear();
+        float reach = _miniMap.ViewRadius;
         foreach (var kv in _ents)
         {
             var e = kv.Value;
             if (e.Body == null) continue;
-            var gp = e.Body.GlobalPosition;
-            var (kx, kz) = Coord.ToKo(gp.X, gp.Z);
+            float kx = e.KoX, kz = e.KoZ;
+            bool questTarget = e.IsNpc && !e.Dead && _questTargetNpcs.Contains(e.NpcId);
+            bool selected = kv.Key == _selectedId;
+            bool edge = questTarget || selected || IsPartyMember(kv.Key);
+            if (!wholeZone && !edge && (Mathf.Abs(kx - _myKoX) > reach || Mathf.Abs(kz - _myKoZ) > reach))
+                continue;
             Color col;
             float rad;
             if (e.IsNpc && e.Attackable) { col = UiTheme.Bad; rad = 2.6f; }
             else if (e.IsNpc) { col = UiTheme.Neutral; rad = 3f; }
             else { col = UiTheme.Good; rad = 3f; }
             if (e.Dead) col = col.Darkened(0.5f);
-            _blipScratch.Add(new MiniMap.Blip(kx, kz, col, rad, false));
-            if (e.IsNpc && !e.Dead && _questTargetNpcs.Contains(e.NpcId))
-                _blipScratch.Add(new MiniMap.Blip(kx, kz, UiTheme.GoldBright, QuestTargetBlipRadius, true));
-            if (kv.Key == _selectedId)
-                _blipScratch.Add(new MiniMap.Blip(kx, kz, UiTheme.TextHi, 5.5f, true));
+            _blipScratch.Add(new MiniMap.Blip(kx, kz, col, rad, false, edge));
+            if (questTarget)
+                _blipScratch.Add(new MiniMap.Blip(kx, kz, UiTheme.GoldBright, QuestTargetBlipRadius, true, edge));
+            if (selected)
+                _blipScratch.Add(new MiniMap.Blip(kx, kz, UiTheme.TextHi, 5.5f, true, edge));
         }
         float heading = Coord.KoHeading(Mathf.Sin(_camYaw), -Mathf.Cos(_camYaw));
         _miniMap.UpdateView(_myKoX, _myKoZ, heading, _blipScratch);

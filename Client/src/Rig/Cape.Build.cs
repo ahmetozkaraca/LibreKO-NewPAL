@@ -10,15 +10,19 @@ public partial class Cape : MeshInstance3D
     {
         _family = _table[capeId].Family;
         _restBasis = BodyBasis(_skel);
-        var rideRest = _skel.GetBoneGlobalRest(_rideBone);
-        var neckRest = _skel.GetBoneGlobalRest(_neckBone);
+        CacheBoneRests();
+        var rideRest = _boneRest[_rideBone];
+        var neckRest = _boneRest[_neckBone];
         var anchorRest = new Transform3D(_restBasis, neckRest.Origin);
         _anchorLocal = rideRest.AffineInverse() * anchorRest;
 
         float scale = neckRest.Origin.Y > 0.2f ? neckRest.Origin.Y / RefNeckY : 1f;
         _rigScale = scale;
         float neckY = Mathf.Max(neckRest.Origin.Y, 0.2f);
-        MeasureBody(bodyRoot, neckY);
+        string fitKey = FitKey(bodyRoot, highDetail);
+        bool fitted = Fits.TryGetValue(fitKey, out var fit);
+        if (fitted) RestoreMeasure(fit!);
+        else MeasureBody(bodyRoot, neckY);
         ResolveCapsuleRadii(neckY);
 
         int ar = _rows, ac = _cols;
@@ -42,8 +46,13 @@ public partial class Cape : MeshInstance3D
         _nr = Mathf.Clamp(Mathf.RoundToInt(length / quad) + 1, 7, maxR);
         int n = _nc * _nr;
 
-        _rest = BuildDrape(wid, cum, length, scale, neckY);
-        FitAttachment(bodyRoot, neckRest.Origin);
+        if (fitted) RestoreDrape(fit!);
+        else
+        {
+            _rest = BuildDrape(wid, cum, length, scale, neckY);
+            FitAttachment(bodyRoot, neckRest.Origin);
+            StoreFit(fitKey);
+        }
         var tris = new List<int>((_nc - 1) * (_nr - 1) * 6);
         for (int j = 0; j < _nr - 1; j++)
             for (int c = 0; c < _nc - 1; c++)
@@ -158,6 +167,7 @@ public partial class Cape : MeshInstance3D
         SetCape(capeId, dye);
         _primed = false;
         _frozen = false;
+        if (!_simulating) Freeze();
 
         if (Debug)
         {
@@ -322,12 +332,12 @@ public partial class Cape : MeshInstance3D
         for (int i = 0; i < limbs.Length; i++)
         {
             if (limbs[i].Item1 < 0 || limbs[i].Item2 < 0) continue;
-            limbA[i] = _skel.GetBoneGlobalRest(limbs[i].Item1).Origin;
-            limbB[i] = _skel.GetBoneGlobalRest(limbs[i].Item2).Origin;
+            limbA[i] = _boneRest[limbs[i].Item1].Origin;
+            limbB[i] = _boneRest[limbs[i].Item2].Origin;
         }
         float lateral = 0f;
         foreach (int b in new[] { _upArmL, _upArmR })
-            if (b >= 0) lateral = Mathf.Max(lateral, Mathf.Abs(_skel.GetBoneGlobalRest(b).Origin.X));
+            if (b >= 0) lateral = Mathf.Max(lateral, Mathf.Abs(_boneRest[b].Origin.X));
         lateral = lateral > 0.01f ? lateral * 1.25f : float.MaxValue;
 
         var fwdLocal = BodyBasis(_skel).Z;
@@ -349,23 +359,18 @@ public partial class Cape : MeshInstance3D
                     var restSkin = Array.Empty<Transform3D>();
                     if (mi.Skin is { } skin)
                     {
-                        skinBones = new int[skin.GetBindCount()];
+                        var binding = BindingOf(skin);
+                        skinBones = binding.Bones;
                         restSkin = new Transform3D[skinBones.Length];
                         for (int i = 0; i < skinBones.Length; i++)
-                        {
-                            var name = skin.GetBindName(i);
-                            skinBones[i] = name.IsEmpty ? skin.GetBindBone(i) : _skel.FindBone(name);
-                            restSkin[i] = _skel.GetBoneGlobalRest(skinBones[i]) * skin.GetBindPose(i);
-                        }
+                            restSkin[i] = BoneRest(skinBones[i]) * binding.Poses[i];
                     }
                     var toSkel = _skel.GlobalTransform.AffineInverse() * mi.GlobalTransform;
-                    for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+                    foreach (var surface in SurfacesOf(mesh))
                     {
-                        using var arr = mesh.SurfaceGetArrays(s);
-                        if (arr.Count <= (int)Mesh.ArrayType.Vertex) continue;
-                        var verts = arr[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-                        var bones = arr[(int)Mesh.ArrayType.Bones].AsInt32Array();
-                        var weights = arr[(int)Mesh.ArrayType.Weights].AsFloat32Array();
+                        var verts = surface.Positions;
+                        var bones = surface.Bones;
+                        var weights = surface.Weights;
                         int influences = verts.Length > 0 ? bones.Length / verts.Length : 0;
                         int stride = Mathf.Max(1, verts.Length / 4000);
                         for (int v = 0; v < verts.Length; v += stride)

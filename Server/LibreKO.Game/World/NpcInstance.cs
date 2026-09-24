@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using LibreKO.Common.Domain.Entities.GameData;
+using LibreKO.Game.Protocol.Writers;
 
 using LibreKO.Common.Enums;
 
@@ -354,6 +355,8 @@ public class NpcInstance
     public short GetPosX => (short)(X * 10);
     public short GetPosZ => (short)(Z * 10);
     public short GetPosY => (short)(Y * 10);
+
+    public MoveFanoutState<MoveBatchPacketWriter.NpcMove> Fanout { get; } = new();
 
     public int RegionX { get; set; } = -1;
     public int RegionZ { get; set; } = -1;

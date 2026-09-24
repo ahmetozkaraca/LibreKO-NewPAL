@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Godot;
 
@@ -7,6 +7,8 @@ namespace LibreKO;
 public partial class World
 {
     private const string WeaponNodePrefix = "weapon_";
+
+    private static readonly int[] WeaponGearSlots = { InventoryConstants.VisRightHand, InventoryConstants.VisLeftHand };
 
     private void AttachWeapons(Node3D body, int[]? gear, int npcType = 0, int npcId = 0)
     {
@@ -23,13 +25,9 @@ public partial class World
         foreach (var old in body.GetChildren())
             if (old is WeaponTrail wt) { body.RemoveChild(wt); wt.QueueFree(); }
 
-        foreach (int slot in new[] { 6, 7 })
+        foreach (int slot in WeaponGearSlots)
         {
-            if (slot >= gear.Length || gear[slot] <= 0) continue;
-            int baseItemId = ResolveWeaponBaseId(gear[slot]);
-            if (!_weaponIndex.TryGetValue(baseItemId, out var w)) continue;
-            string resPath = $"res://assets/items/weapon/{w.Stem}.glb";
-            if (!ResourceLoader.Exists(resPath) || ResourceLoader.Load(resPath) is not PackedScene scene)
+            if (WeaponScenePath(gear, slot, out var w) is not { } resPath || SceneNow(resPath) is not { } scene)
                 continue;
             int bone = HandBone(skel, right: slot == 6);
             if (bone < 0) continue;
@@ -38,14 +36,31 @@ public partial class World
             attach.BoneIdx = bone;
             var mesh = scene.Instantiate<Node3D>();
             mesh.Transform = new Transform3D(new Basis(w.Quat).Scaled(w.Scale), w.Pos);
-            ForceDoubleSided(mesh);
+            PrepareScene(scene, mesh);
             attach.AddChild(mesh);
             AttachWeaponGlow(mesh, gear[slot]);
             ItemShine.Apply(mesh, gear[slot], slot);
-            if (slot == 6 && w.TraceSteps > 0)
+            if (slot == InventoryConstants.VisRightHand && w.TraceSteps > 0)
                 WeaponTrail.Create(body, BodyAnim(body), skel, bone,
                                    mesh.Transform, w.Trace0, w.Trace1, w.TraceColor);
         }
+    }
+
+    private string? WeaponScenePath(int[] gear, int slot, out WeaponInfo weapon)
+    {
+        weapon = null!;
+        if (slot >= gear.Length || gear[slot] <= 0 || _weaponIndex == null) return null;
+        if (!_weaponIndex.TryGetValue(ResolveWeaponBaseId(gear[slot]), out var w)) return null;
+        weapon = w;
+        return $"res://assets/items/weapon/{w.Stem}.glb";
+    }
+
+    private void CollectWeaponPaths(List<string> into, int[]? gear, int npcType, int npcId)
+    {
+        if (gear == null || npcType == NpcTypes.FixedPose || NoWeaponNpcIds.Contains(npcId)) return;
+        _weaponIndex ??= LoadWeaponIndex();
+        foreach (int slot in WeaponGearSlots)
+            if (WeaponScenePath(gear, slot, out _) is { } path) into.Add(path);
     }
 
     private void AttachWeaponGlow(Node3D weaponMesh, int itemId)
@@ -101,14 +116,15 @@ public partial class World
                 }
                 else
                 {
-                    Fx.Spawn(mainFx, weaponMesh, bladeAt);
+                    CullSpawned(Fx.Spawn(mainFx, weaponMesh, bladeAt));
                     Aabb bounds = mi?.Mesh != null ? mi.Mesh.GetAabb() : new Aabb(bladeAt, Vector3.Zero);
                     if (FxWeaponGlow.CreateTailOnly(tailFx, bounds) is { } scatter)
                     {
                         weaponMesh.AddChild(scatter);
                         if (mi != null) scatter.Transform = mi.Transform;
+                        CullAttachedFx(scatter);
                     }
-                    else Fx.Spawn(tailFx, weaponMesh, bladeAt);
+                    else CullSpawned(Fx.Spawn(tailFx, weaponMesh, bladeAt));
                 }
             }
             return;

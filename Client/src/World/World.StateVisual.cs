@@ -149,9 +149,9 @@ public partial class World
             return;
         }
 
-        var pos = e.Body.Position;
+        var pos = e.Pos;
         pos.Y += sitting ? -SitDrop : SitDrop;
-        e.Body.Position = pos;
+        SetEntityPosition(e, pos);
     }
 
     private void ApplySelfSitVisual(bool sitting)
@@ -255,8 +255,7 @@ public partial class World
         else if (_ents.TryGetValue(charId, out var e))
         {
             e.RigAnim ??= e.Anim;
-            e.Anim = anim;
-            e.Clip = null;
+            SwapEntityAnim(e, anim);
             AttachWeapons(monster, e.Gear);
         }
 
@@ -275,14 +274,19 @@ public partial class World
 
         if (charId == _myId)
         {
-            if (_selfRigAnim != null) { _selfAnim = _selfRigAnim; _selfRigAnim = null; }
+            if (_selfRigAnim != null) { ForgetAnimations(_selfAnim); _selfAnim = _selfRigAnim; _selfRigAnim = null; }
             _selfClip = null;
             DropBuffChip(_selfTransformSkill);
             _selfTransformSkill = 0;
         }
         else if (_ents.TryGetValue(charId, out var e))
         {
-            if (e.RigAnim != null) { e.Anim = e.RigAnim; e.RigAnim = null; }
+            if (e.RigAnim != null)
+            {
+                ForgetAnimations(e.Anim);
+                SwapEntityAnim(e, e.RigAnim);
+                e.RigAnim = null;
+            }
             e.Clip = null;
         }
 
@@ -315,25 +319,6 @@ public partial class World
             Chat.Info(stealth ? "You vanish into stealth." : "You return to sight.");
 
         if (_ents.TryGetValue(charId, out var ent) && GodotObject.IsInstanceValid(ent.Body))
-            SetBodyAlpha(ent.Body, stealth ? StealthAlpha : 1f);
-    }
-
-    private static void SetBodyAlpha(Node3D body, float alpha)
-    {
-        foreach (var node in Descendants(body))
-        {
-            if (node is not GeometryInstance3D gi) continue;
-            gi.Transparency = Mathf.Clamp(1f - alpha, 0f, 1f);
-        }
-    }
-
-    private static IEnumerable<Node> Descendants(Node root)
-    {
-        foreach (var child in root.GetChildren())
-        {
-            yield return child;
-            foreach (var d in Descendants(child))
-                yield return d;
-        }
+            ApplyEntityAlpha(ent, stealth ? StealthAlpha : 1f);
     }
 }

@@ -19,7 +19,6 @@ public partial class CharSelect
 
     private const float StageFov = 45f;
     private const float StageNear = 0.1f;
-    private const float StageFar = 500f;
     private const float StageFillLightRange = 6f;
     private const float StageSceneryRadius = 190f;
 
@@ -63,7 +62,7 @@ public partial class CharSelect
         _stageSky = new Sky { Name = "Sky" };
         AddChild(_stageSky);
 
-        var terrain = new Terrain { Name = "Terrain", RenderDistance = StageFar };
+        var terrain = new Terrain { Name = "Terrain", RenderDistance = RenderRange.Terrain(Config.ViewDistanceMax) };
         AddChild(terrain);
         if (terrain.BuildStem(StageStem(StageNation())))
         {
@@ -87,7 +86,7 @@ public partial class CharSelect
             Current = true,
             Fov = StageFov,
             Near = StageNear,
-            Far = StageFar,
+            Far = terrain.CameraFar,
         };
         AddChild(_stageCamera);
         _stageCamera.LookAtFromPosition(eye, aim, Vector3.Up);

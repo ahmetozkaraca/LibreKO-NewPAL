@@ -139,8 +139,10 @@ public static class Lzf
         return outputIndex;
     }
 
-    public static int Decompress(byte[] input, int inputLength, byte[] output, int outputLength)
+    public static int Decompress(ReadOnlySpan<byte> input, Span<byte> output)
     {
+        int inputLength = input.Length;
+        int outputLength = output.Length;
         int inputIndex = 0;
         int outputIndex = 0;
 
@@ -154,7 +156,7 @@ public static class Lzf
                 if (outputIndex + ctrl > outputLength) return 0;
                 if (inputIndex + ctrl > inputLength) return 0;
 
-                Array.Copy(input, inputIndex, output, outputIndex, ctrl);
+                input.Slice(inputIndex, ctrl).CopyTo(output.Slice(outputIndex));
                 inputIndex += ctrl;
                 outputIndex += ctrl;
             }

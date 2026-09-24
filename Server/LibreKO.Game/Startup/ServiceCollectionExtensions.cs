@@ -231,6 +231,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<MapManager>();
         services.AddSingleton<SessionManager>();
+        services.AddSingleton<InterestPolicy>();
+        services.AddSingleton<MovementFanout>();
 
         // NPC AI
         services.AddSingleton<INpcAiBehaviorService, NpcAiBehaviorService>();
@@ -244,6 +246,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<EventSchedulerService>();
         services.AddSingleton<ICollectionRaceService, CollectionRaceService>();
         services.AddSingleton<ILotteryService, LotteryService>();
+        services.AddSingleton<PhantomCrowd>();
         services.AddSingleton<IScriptEffectApplier, ScriptEffectApplier>();
         services.AddSingleton<LibreKO.Quests.Localization.IQuestTranslations>(provider =>
             QuestTranslationLoader.Load(provider));
@@ -272,6 +275,7 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<QuestAvailabilityService>();
         services.AddHostedService<HpMpRegenService>();
         services.AddHostedService<AutoSaveService>();
+        services.AddHostedService(sp => sp.GetRequiredService<PhantomCrowd>());
         services.AddHostedService(sp => sp.GetRequiredService<EventSchedulerService>());
         services.AddHostedService<KingElectionTimerService>();
         services.AddHostedService<MonthlyLoyaltyResetService>();

@@ -37,3 +37,10 @@ public enum LoginRequestFlags : byte
     None = 0,
     IgnoreOnlineClaim = 1,
 }
+
+[Flags]
+public enum ClientCapabilities : uint
+{
+    None = 0,
+    MoveBatch = 1,
+}

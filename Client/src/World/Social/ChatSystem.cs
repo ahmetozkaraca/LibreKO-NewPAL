@@ -46,7 +46,6 @@ internal sealed class ChatSystem
     private ulong _lastSubmitMs;
     private string _pendingWhisperTo = "";
 
-    private readonly Queue<string> _log = new();
     private readonly Dictionary<byte, Button> _channelButtons = new();
     private const int LogMax = 200;
 
@@ -161,6 +160,7 @@ internal sealed class ChatSystem
 
         _scroll = new HudLogText
         {
+            LineCapacity = LogMax,
             ScrollbarOnLeft = true,
             BbcodeEnabled = true,
             ScrollActive = true,
@@ -493,6 +493,7 @@ internal sealed class ChatSystem
         public StandardMaterial3D? BgMat, BorderMat;
         public double Start;
         public bool Sized;
+        public float Alpha = 1f;
     }
 
     private readonly Dictionary<int, Bubble> _bubbles = new();
@@ -550,6 +551,8 @@ internal sealed class ChatSystem
 
             float a = t > BubbleDur - BubbleFade
                 ? Mathf.Clamp((float)((BubbleDur - t) / BubbleFade), 0f, 1f) : 1f;
+            if (a == b.Alpha) continue;
+            b.Alpha = a;
             var m = b.Label.Modulate; m.A = a; b.Label.Modulate = m;
             var o = b.Label.OutlineModulate; o.A = 0.95f * a; b.Label.OutlineModulate = o;
             if (b.BgMat != null) { var c = b.BgMat.AlbedoColor; c.A = 0.62f * a; b.BgMat.AlbedoColor = c; }
@@ -723,17 +726,7 @@ internal sealed class ChatSystem
 
     internal void Append(string bbcode)
     {
-        _log.Enqueue(bbcode);
         UpdateChatPeek(bbcode);
-        if (_log.Count > LogMax)
-        {
-            while (_log.Count > LogMax) _log.Dequeue();
-            _scroll.Text = string.Join("\n", _log);
-        }
-        else
-        {
-            if (_scroll.GetParsedText().Length > 0) _scroll.AppendText("\n");
-            _scroll.AppendText(bbcode);
-        }
+        _scroll.AddLine(bbcode);
     }
 }

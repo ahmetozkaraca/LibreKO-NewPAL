@@ -31,6 +31,11 @@ public partial class Sky
     private Vector3 _followPos;
     private ShaderMaterial? _skyTexOn;
 
+    private static readonly StringName EyeGlobal = "sky_eye";
+    private static readonly StringName CloudPanGlobal = "sky_cloud_pan";
+    private static readonly StringName CirrusPanGlobal = "sky_cirrus_pan";
+    private static readonly StringName CloudCoverGlobal = "sky_cloud_cover";
+
     // At 16 u/s a cloud crossed the sun every ~40s and every shadow pulsed with it.
     private static float BaseWindSpeed(Weather w) => w switch
     {
@@ -96,16 +101,18 @@ public partial class Sky
         }
 
         if (!ReferenceEquals(_skyMat, _skyTexOn)) { _skyMat.SetShaderParameter("cloud_tex", CloudField.Texture); _skyTexOn = _skyMat; }
-        _skyMat.SetShaderParameter("cloud_pan", _cloudPan);
-        _skyMat.SetShaderParameter("cirrus_pan", _cirrusPan);
-        _skyMat.SetShaderParameter("cloud_scale", CloudScale);
-        _skyMat.SetShaderParameter("cloud_cover", CloudsEnabled ? _cloudCover : 0f);
-        _skyMat.SetShaderParameter("cloud_height", CloudHeight);
-        _skyMat.SetShaderParameter("cloud_density", CloudsEnabled ? CloudDensity : 0f);
-        _skyMat.SetShaderParameter("cloud_lit", lit);
-        _skyMat.SetShaderParameter("cloud_dark", dark);
-        _skyMat.SetShaderParameter("cirrus_amount", CloudsEnabled ? CirrusAmount * (1f - overcast * 0.8f) : 0f);
-        _skyMat.SetShaderParameter("sun_dir", _sunDir);
+        var eye = GetViewport()?.GetCamera3D()?.GlobalPosition ?? _followPos;
+        RenderingServer.GlobalShaderParameterSet(EyeGlobal, new Vector2(eye.X, eye.Z));
+        RenderingServer.GlobalShaderParameterSet(CloudPanGlobal, _cloudPan);
+        RenderingServer.GlobalShaderParameterSet(CirrusPanGlobal, _cirrusPan);
+        RenderingServer.GlobalShaderParameterSet(CloudCoverGlobal, CloudsEnabled ? _cloudCover : 0f);
+        Push(Slot.CloudScale, "cloud_scale", CloudScale, ExactEpsilon);
+        Push(Slot.CloudHeight, "cloud_height", CloudHeight, ExactEpsilon);
+        Push(Slot.CloudDensity, "cloud_density", CloudsEnabled ? CloudDensity : 0f);
+        Push(Slot.CloudLit, "cloud_lit", lit);
+        Push(Slot.CloudDark, "cloud_dark", dark);
+        Push(Slot.Cirrus, "cirrus_amount", CloudsEnabled ? CirrusAmount * (1f - overcast * 0.8f) : 0f);
+        Push(Slot.SunDir, "sun_dir", _sunDir);
 
         return 1f - SunCloudInfluence * _sunBlock;
     }

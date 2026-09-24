@@ -1,4 +1,4 @@
-using LibreKO.Common.Infrastructure.Network;
+﻿using LibreKO.Common.Infrastructure.Network;
 
 namespace LibreKO.Game.Protocol.Writers;
 
@@ -64,13 +64,18 @@ public sealed class NpcSpawnPacketWriter
     public static Packet Move(int uniqueId, short x, short z, short y, ushort moveRate)
     {
         var packet = new Packet(GameOpcodes.GS_NPC_MOVE);
+        WriteMove(packet, uniqueId, x, z, y, moveRate);
+        return packet;
+    }
+
+    public static void WriteMove(Packet packet, int uniqueId, short x, short z, short y, ushort moveRate)
+    {
         packet.WriteByte(MoveWalking);
         packet.WriteInt(uniqueId);
         packet.WriteShort(x);
         packet.WriteShort(z);
         packet.WriteShort(y);
         packet.WriteUShort(moveRate);
-        return packet;
     }
 
     public static Packet GateFlag(

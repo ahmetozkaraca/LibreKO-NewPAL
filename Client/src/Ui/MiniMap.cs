@@ -7,7 +7,7 @@ namespace LibreKO;
 
 public partial class MiniMap : Control
 {
-    public readonly record struct Blip(float X, float Z, Color Color, float Radius, bool Hollow);
+    public readonly record struct Blip(float X, float Z, Color Color, float Radius, bool Hollow, bool Edge = false);
 
     public const float SquareSize = 220f;
     public const float TouchSquareSize = 214f;
@@ -51,6 +51,10 @@ public partial class MiniMap : Control
 
     private float _koX, _koZ, _headingDeg;
     private readonly List<Blip> _blips = new();
+    private readonly List<(Vector2 At, Blip Blip)> _rings = new();
+    private readonly DiscBatch _discs = new();
+    private Vector2? _center;
+    private string _shownCoords = "";
 
     public MiniMap()
     {
@@ -250,9 +254,18 @@ public partial class MiniMap : Control
         if (_hasMap && _worldExtent > 0f)
         {
             var center = new Vector2(koX / _worldExtent, 1f - koZ / _worldExtent);
-            _discMat.SetShaderParameter("center", center);
+            if (center != _center)
+            {
+                _center = center;
+                _discMat.SetShaderParameter("center", center);
+            }
         }
-        _coordLabel.Text = $"{koX:0}, {koZ:0}";
+        string coords = $"{koX:0}, {koZ:0}";
+        if (coords != _shownCoords)
+        {
+            _shownCoords = coords;
+            _coordLabel.Text = coords;
+        }
         _overlay.QueueRedraw();
     }
 
@@ -264,6 +277,8 @@ public partial class MiniMap : Control
     }
 
     private float ViewRadiusWorld => ZoomRadii[_zoomIndex];
+
+    public float ViewRadius => ViewRadiusWorld;
 
     private void ApplyZoom()
     {
@@ -423,6 +438,8 @@ public partial class MiniMap : Control
     {
         float pxw = PxPerWorld;
         float min = 7f, maxX = c.Size.X - 7f, maxY = c.Size.Y - 7f;
+        _discs.Clear();
+        _rings.Clear();
         foreach (var b in _blips)
         {
             float dx = (b.X - _koX) * pxw;
@@ -431,20 +448,25 @@ public partial class MiniMap : Control
             bool clamped = p.X < min || p.X > maxX || p.Y < min || p.Y > maxY;
             if (clamped)
             {
+                if (!b.Edge) continue;
                 p = new Vector2(Mathf.Clamp(p.X, min, maxX), Mathf.Clamp(p.Y, min, maxY));
-                c.DrawCircle(p, b.Radius * 0.8f, new Color(b.Color, 0.65f));
+                _discs.Add(p, b.Radius * 0.8f, new Color(b.Color, 0.65f));
                 continue;
             }
             if (b.Hollow)
             {
-                c.DrawArc(p, b.Radius + 1.5f, 0, Mathf.Tau, 20, b.Color, 2f, true);
+                _rings.Add((p, b));
             }
             else
             {
-                c.DrawCircle(p, b.Radius + 1.2f, new Color(0, 0, 0, 0.7f));
-                c.DrawCircle(p, b.Radius, b.Color);
+                _discs.Add(p, b.Radius + 1.2f, new Color(0, 0, 0, 0.7f));
+                _discs.Add(p, b.Radius, b.Color);
             }
         }
+        if (_discs.Discs > 0)
+            RenderingServer.CanvasItemAddTriangleArray(c.GetCanvasItem(), _discs.Indices, _discs.Points, _discs.Colors);
+        foreach (var (p, b) in _rings)
+            c.DrawArc(p, b.Radius + 1.5f, 0, Mathf.Tau, 20, b.Color, 2f, true);
     }
 
     private void DrawPlayer(Control c, Vector2 ctr)

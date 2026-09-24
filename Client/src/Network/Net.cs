@@ -18,7 +18,6 @@ public partial class Net : Node
     public event Action<MyInfo>? EnterWorldEvent;
 
     public event Action<EntitySnapshot>? EntitySpawnEvent;
-    public event Action<int, float, float, float, float, bool>? EntityMoveEvent;
     public event Action<int, float>? EntityRotateEvent;
     public event Action<int>? EntityOutEvent;
     public event Action<int, int, int, int>? EntityHpEvent;
@@ -58,6 +57,8 @@ public partial class Net : Node
 
     private void RaiseSpawn(EntitySnapshot e)
     {
+        FlushMove(e.Id);
+        _deadNpcs.Remove(e.Id);
         e.Attackable = e.IsNpc ? IsHostileNpc(e) : IsHostilePlayer(e);
         _known[e.Id] = e;
         EntitySpawnEvent?.Invoke(e);
@@ -65,7 +66,9 @@ public partial class Net : Node
 
     private void RaiseOut(int id)
     {
+        FlushMove(id);
         _known.Remove(id);
+        _deadNpcs.Remove(id);
         _gmFxStates.Remove(id);
         _knownStalls.Remove(id);
         EntityOutEvent?.Invoke(id);
@@ -133,6 +136,7 @@ public partial class Net : Node
         _missedPings = 0;
         _connectFailReported = false;
         CancelReconnect();
+        ResetInbox();
         _conn.Connect(host, port);
     }
 
@@ -197,11 +201,7 @@ public partial class Net : Node
             if (!TakeOverDisconnect())
                 ErrorEvent?.Invoke(_conn.LastError ?? "connection failed");
         }
-        while (_conn.Incoming.TryDequeue(out var p))
-        {
-            try { Handle(p); }
-            catch (Exception e) { Diag.Report($"packet 0x{p.GetOpcode():X2}", e); }
-        }
+        DrainInbox();
 
         SchedulePing(delta);
         ReconnectTick(delta);
@@ -400,6 +400,7 @@ public partial class Net : Node
             case GameOpcodes.GS_ADMIN_PANEL:       HandleAdminPanel(p); break;
             case GameOpcodes.GS_COLLECTION_RACE:   HandleCollectionRace(p); break;
             case GameOpcodes.GS_LOTTERY:           HandleLottery(p); break;
+            case GameOpcodes.GS_MOVE_BATCH:        HandleMoveBatch(p); break;
         }
     }
 

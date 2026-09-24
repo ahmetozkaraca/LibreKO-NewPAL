@@ -32,7 +32,6 @@ public partial class Cape : MeshInstance3D
     private const float AeroMaxAccel = 24f;
     private const float GustStrength = 0.3f;
     private const float ContactFriction = 0.18f;
-    private const float SimDist = 40f;
     private const float ThrottleDist = 18f;
 
     private const float ThetaMax = 3.0f;
@@ -270,13 +269,14 @@ public partial class Cape : MeshInstance3D
         };
         body.AddChild(cape);
         cape.Build(grid, capeId, dye, highDetail, body);
+        cape.Register();
         return cape;
     }
 
     public void SetCape(int capeId, Color dye)
     {
         Load();
-        if (!_table.TryGetValue(capeId, out var def)) { QueueFree(); return; }
+        if (!_table.TryGetValue(capeId, out var def)) { Remove(); return; }
         if (_family != def.Family && GridFor(def.Family, _race) is { } grid)
         {
             Build(grid, capeId, dye, _highDetail, _bodyRoot);
@@ -301,28 +301,10 @@ public partial class Cape : MeshInstance3D
     public override void _Process(double delta)
     {
         if (!IsInstanceValid(_skel) || _rest.Length == 0 || delta <= 0) return;
+        BeginPoseFrame();
         var anchor = AnchorWorld();
         _pinCurrent = AttachmentWorld();
-        var cam = GetViewport().GetCamera3D();
-        float distance2 = cam == null ? 0f : cam.GlobalPosition.DistanceSquaredTo(anchor.Origin);
-        bool dormant = !IsVisibleInTree() || distance2 > SimDist * SimDist
-            || (cam != null && !_visibility.IsOnScreen());
-        if (dormant)
-        {
-            if (!_frozen)
-            {
-                _renderOrigin = Vector3.Zero;
-                SmoothSurface(_rest);
-                Upload(_surfacePos);
-                _frozen = true;
-            }
-            GlobalTransform = _pinCurrent;
-            _lastFrameAnchor = anchor;
-            _pinPrevious = _pinCurrent;
-            _primed = false;
-            if (_dbg != null) _dbg.Visible = false;
-            return;
-        }
+        float distance2 = _cameraAt.DistanceSquaredTo(anchor.Origin);
         UpdatePins();
         if (!_primed || _frozen || delta > 0.2 || anchor.Origin.DistanceSquaredTo(_lastFrameAnchor.Origin) > 9f)
             Reset(anchor);
@@ -378,22 +360,14 @@ public partial class Cape : MeshInstance3D
 
     public static void RefreshBody(Node3D body)
     {
-        if (FindFirst<Cape>(body) is { } cape && !cape.IsQueuedForDeletion()
-            && GridFor(cape._family, cape._race) is { } grid)
-            cape.Build(grid, cape._capeId, cape._dye, cape._highDetail, cape._bodyRoot);
+        if (On(body) is not { } cape || GridFor(cape._family, cape._race) is not { } grid) return;
+        cape.Build(grid, cape._capeId, cape._dye, cape._highDetail, cape._bodyRoot);
     }
 
     private float _aspect = 1f;
     private readonly (Vector3 A, Vector3 B, float Ra, float Rb, float Aspect)[] _segs
         = new (Vector3, Vector3, float, float, float)[20];
 
-    private static T? FindFirst<T>(Node n) where T : class
-    {
-        if (n is T t) return t;
-        foreach (var c in n.GetChildren())
-            if (FindFirst<T>(c) is { } found) return found;
-        return null;
-    }
     private const float UpperArmRadius = 0.090f, ForeArmRadius = 0.075f, HandRadius = 0.070f;
     private const float ThighRadius = 0.115f, CalfRadius = 0.085f;
     private float _rNeck, _rChest, _rHips, _inflate;

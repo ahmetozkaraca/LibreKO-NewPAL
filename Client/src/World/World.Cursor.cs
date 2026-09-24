@@ -7,6 +7,9 @@ public partial class World
     private const float CursorHoverRadius = 48f;
 
     private const double CursorHoverInterval = 1.0 / 30.0;
+    private const double CursorHoverIdleInterval = 0.25;
+
+    private readonly ViewGate _cursorHoverGate = new(CursorHoverIdleInterval);
 
     private double _cursorHoverAccum;
     private bool _cursorHoverAttackable;
@@ -48,7 +51,9 @@ public partial class World
     {
         if (_camera == null) return false;
         if (GetViewport().GuiGetHoveredControl() != null) return false;
-        var hit = PickEntityAt(GetViewport().GetMousePosition(), CursorHoverRadius, out _, out _);
+        var mouse = GetViewport().GetMousePosition();
+        if (!_cursorHoverGate.ShouldRefresh(mouse, _camera.GlobalTransform, Now())) return _cursorHoverAttackable;
+        var hit = PickEntityAt(mouse, CursorHoverRadius, out _, out _);
         return hit is { Attackable: true, Dead: false };
     }
 }

@@ -182,16 +182,19 @@ public partial class World
         Audio.Play(Sfx.WarpZone, pos);
     }
 
-    private static CollisionShape3D BodyCapsule(float radius, float lift) => new()
+    private static CapsuleShape3D CapsuleShape(float radius) =>
+        new() { Radius = radius, Height = PlayerCapsuleHeight };
+
+    private static CollisionShape3D BodyCapsule(Shape3D shape, float lift) => new()
     {
-        Shape = new CapsuleShape3D { Radius = radius, Height = PlayerCapsuleHeight },
+        Shape = shape,
         Position = new Vector3(0, PlayerCapsuleOffsetY - lift, 0),
     };
 
     private static CharacterBody3D MakePlayerBody(Node3D visual)
     {
         var body = new CharacterBody3D { MotionMode = CharacterBody3D.MotionModeEnum.Floating };
-        body.AddChild(BodyCapsule(PlayerCapsuleRadius, 0f));
+        body.AddChild(BodyCapsule(CapsuleShape(PlayerCapsuleRadius), 0f));
         body.AddChild(visual);
         return body;
     }
@@ -214,6 +217,7 @@ public partial class World
     private bool RunLocalCommand(string command)
     {
         string[] parts = command.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+        if (TryBenchCommand(parts)) return true;
         if (parts.Length == 0 || !parts[0].Equals("collision", System.StringComparison.OrdinalIgnoreCase))
             return false;
         if (!_isGm) return false;

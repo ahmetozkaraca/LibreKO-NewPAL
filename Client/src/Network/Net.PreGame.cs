@@ -221,8 +221,9 @@ public partial class Net
             strB, staB, dexB, intelB, magicB,
             ap, ac, gold, np, maxWeight,
             fr, cr, lr, mr, dr, pr, skillPoints);
-        _known.Clear();
+        ForgetKnownEntities();
         _gmFxStates.Clear();
+        SendMoveBatchSupport();
         if (ReconnectEntered()) return;
         EnterWorldEvent?.Invoke(LastEnter);
     }

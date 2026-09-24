@@ -7,6 +7,9 @@ namespace LibreKO.Common.Infrastructure.Network;
 public static class PacketProvider
 {
     private const short CRYPTO_OPCODE = 0x1EFC;
+    private const int FrameLengthSize = sizeof(short);
+    private static readonly int FramePayloadOffset = Packet.Header.Length + FrameLengthSize;
+    private static readonly int FrameOverhead = FramePayloadOffset + Packet.Tail.Length;
 
     public static Task<Packet> ReadFromStream(Stream stream, CancellationToken ct) =>
         ReadFromStream(stream, null, ct);
@@ -53,21 +56,23 @@ public static class PacketProvider
 
     public static byte[] WrapPacket(Packet packet, PacketCipher? packetCipher = null, uint sequenceId = 0, bool asClient = false)
     {
-        var data = packet.GetBytes();
-        if (packetCipher != null)
-        {
-            data = asClient ? BuildClientPacket(data, sequenceId) : BuildServerPacket(data, sequenceId);
-            data = packetCipher.Encrypt(data);
-        }
+        if (packetCipher == null)
+            return packet.GetFrame();
 
-        // Header(2) + Length(2) + Data(n) + Tail(2)
-        var frame = new byte[2 + 2 + data.Length + 2];
-        frame[0] = Packet.Header[0];
-        frame[1] = Packet.Header[1];
-        BinaryPrimitives.WriteInt16LittleEndian(frame.AsSpan(2), (short)data.Length);
-        data.CopyTo(frame.AsSpan(4));
-        frame[^2] = Packet.Tail[0];
-        frame[^1] = Packet.Tail[1];
+        var data = packet.GetBytes();
+        data = asClient ? BuildClientPacket(data, sequenceId) : BuildServerPacket(data, sequenceId);
+        return Frame(packetCipher.Encrypt(data), []);
+    }
+
+    internal static byte[] Frame(ReadOnlySpan<byte> head, ReadOnlySpan<byte> body)
+    {
+        var length = head.Length + body.Length;
+        var frame = new byte[FrameOverhead + length];
+        Packet.Header.CopyTo(frame, 0);
+        BinaryPrimitives.WriteInt16LittleEndian(frame.AsSpan(Packet.Header.Length), (short)length);
+        head.CopyTo(frame.AsSpan(FramePayloadOffset));
+        body.CopyTo(frame.AsSpan(FramePayloadOffset + head.Length));
+        Packet.Tail.CopyTo(frame, FramePayloadOffset + length);
         return frame;
     }
 

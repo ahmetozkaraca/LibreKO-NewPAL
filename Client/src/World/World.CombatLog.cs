@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using Godot;
 
 namespace LibreKO;
@@ -11,7 +10,6 @@ public partial class World
     private PanelContainer _combatLogRoot = null!;
     private HudLogText _combatLogText = null!;
     private StyleBoxFlat _combatLogPanelStyle = null!;
-    private readonly Queue<string> _combatLogLines = new();
     private const int CombatLogMaxLines = 120;
     private const int TextBeginAttack = 3002;
     private const int TextStopAttack = 3003;
@@ -42,6 +40,7 @@ public partial class World
 
         _combatLogText = new HudLogText
         {
+            LineCapacity = CombatLogMaxLines,
             ScrollbarOnLeft = false,
             BbcodeEnabled = true,
             ScrollActive = true,
@@ -107,11 +106,7 @@ public partial class World
             CombatLogKind.Resource => "70aee8",
             _ => "aaa79f",
         };
-        _combatLogLines.Enqueue($"[color=#{color}]{BbCode.Esc(message)}[/color]");
-        while (_combatLogLines.Count > CombatLogMaxLines)
-            _combatLogLines.Dequeue();
-        if (_combatLogText != null)
-            _combatLogText.Text = string.Join("\n", _combatLogLines);
+        _combatLogText?.AddLine($"[color=#{color}]{BbCode.Esc(message)}[/color]");
     }
 
     private void CombatNotice(string message)

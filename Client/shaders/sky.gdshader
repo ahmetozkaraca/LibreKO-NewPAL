@@ -19,7 +19,8 @@ uniform float cloud_curve = 8.0;                 // fake planet radius, in deck 
 uniform float cloud_density : hint_range(0.0, 1.0) = 1.0;
 uniform vec3 cloud_lit : source_color = vec3(1.0, 0.99, 0.96);
 uniform vec3 cloud_dark : source_color = vec3(0.42, 0.45, 0.52);
-uniform vec2 cirrus_pan = vec2(0.0);
+global uniform vec2 sky_cirrus_pan;
+global uniform vec2 sky_eye;
 uniform float cirrus_amount : hint_range(0.0, 1.0) = 0.3;
 
 // ---- moon ----
@@ -52,11 +53,14 @@ float deck_t(float up, float h) {
 }
 
 // Cumulus deck + cirrus veil in the view direction, as (rgb, alpha) to composite over the sky.
-vec4 clouds(vec3 dir, vec3 campos) {
+vec4 clouds(vec3 dir, vec2 eye) {
+    if (cloud_density <= 0.0 && cirrus_amount <= 0.001) {
+        return vec4(0.0);
+    }
     float up = max(dir.y, 0.0);
     float t = deck_t(up, cloud_height);
     float dist = t / deck_t(0.0, cloud_height);   // 0 straight overhead .. 1 at the horizon
-    vec2 w = campos.xz + dir.xz * t;
+    vec2 w = eye + dir.xz * t;
     float horizon = smoothstep(-0.03, 0.05, dir.y);   // the deck stops at eye level
 
     float cov = cloud_cover_at(w, 0.0);
@@ -84,8 +88,8 @@ vec4 clouds(vec3 dir, vec3 campos) {
     if (cirrus_amount > 0.001) {
         float ch = cloud_height * 1.6;
         float ct = deck_t(up, ch);
-        vec2 cw = campos.xz + dir.xz * ct;
-        float ci = texture(cloud_tex, (cw - cirrus_pan) * (cloud_scale * 0.4)).b;
+        vec2 cw = eye + dir.xz * ct;
+        float ci = texture(cloud_tex, (cw - sky_cirrus_pan) * (cloud_scale * 0.4)).b;
         ci_a = smoothstep(0.58, 0.95, ci) * cirrus_amount * horizon
              * (1.0 - smoothstep(0.45, 0.95, ct / deck_t(0.0, ch)));
     }
@@ -138,30 +142,32 @@ void sky() {
         col += moon_tint * moon_halo * moon_disc * halo;
     }
 
-    // Stars: a hashed 3D lattice along the view ray. star_amount is 0 by day, so the branch is
-    // uniform across the frame and costs nothing until dusk.
-    vec3 stars = vec3(0.0);
-    if (star_amount > 0.001 && up > -0.03) {
-        vec3 sp = dir * 260.0;
-        vec3 cell = floor(sp);
-        float r = hash13(cell);
-        float bright = smoothstep(0.972, 1.0, r);
-        if (bright > 0.0) {
-            vec3 off = vec3(hash13(cell + 11.3), hash13(cell + 27.7), hash13(cell + 43.1)) - 0.5;
-            float d = length(fract(sp) - 0.5 - off * 0.55);
-            stars = vec3(0.86, 0.90, 1.0) * smoothstep(0.20, 0.0, d) * bright
-                  * star_amount * (0.35 + 0.65 * hash13(cell + 5.0))
-                  * smoothstep(-0.02, 0.18, up);          // haze swallows them near the horizon
-        }
-    }
-
-    vec4 cl = clouds(dir, POSITION);
+    // The deck stays in the radiance cubemap: it tints the ambient light and the water's reflection.
+    vec4 cl = clouds(dir, sky_eye);
     col = mix(col, cl.rgb, cl.a);
-    col += stars * (1.0 - cl.a);                          // stars only shine through the gaps
 
-    // Ordered-ish dither. A two-colour sky gradient across 1080p lands squarely in 8-bit banding
-    // territory; one hashed LSB of noise removes it for free. Meaningless in the cubemap pass.
+    // Screen pass only: stars and the dither are too fine to show in the radiance cubemap.
     if (!AT_CUBEMAP_PASS) {
+        // Stars: a hashed 3D lattice along the view ray. star_amount is 0 by day, so the branch is
+        // uniform across the frame and costs nothing until dusk.
+        vec3 stars = vec3(0.0);
+        if (star_amount > 0.001 && up > -0.03) {
+            vec3 sp = dir * 260.0;
+            vec3 cell = floor(sp);
+            float r = hash13(cell);
+            float bright = smoothstep(0.972, 1.0, r);
+            if (bright > 0.0) {
+                vec3 off = vec3(hash13(cell + 11.3), hash13(cell + 27.7), hash13(cell + 43.1)) - 0.5;
+                float d = length(fract(sp) - 0.5 - off * 0.55);
+                stars = vec3(0.86, 0.90, 1.0) * smoothstep(0.20, 0.0, d) * bright
+                      * star_amount * (0.35 + 0.65 * hash13(cell + 5.0))
+                      * smoothstep(-0.02, 0.18, up);          // haze swallows them near the horizon
+            }
+        }
+        col += stars * (1.0 - cl.a);                          // stars only shine through the gaps
+
+        // Ordered-ish dither. A two-colour sky gradient across 1080p lands squarely in 8-bit banding
+        // territory; one hashed LSB of noise removes it for free.
         float dth = fract(sin(dot(SCREEN_UV, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
         col += dth * (1.5 / 255.0);
     }

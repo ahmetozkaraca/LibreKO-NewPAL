@@ -50,16 +50,16 @@ public class WorldMovementService(
     TimeProvider time,
     ILogger<WorldMovementService> logger) : IWorldMovementService
 {
-    private const byte MoveEchoFinish = 0;
-    private const byte MoveEchoStart = 1;
-    private const byte MoveEchoMove = 3;
+    public const byte MoveEchoFinish = 0;
+    public const byte MoveEchoStart = 1;
+    public const byte MoveEchoMove = 3;
 
     private const int MoveBodySize = 9;
     private const int MoveOriginSize = 6;
     private const short MaxMoveSpeed = 90;
 
     private const float MoveSpeedScale = 100f;
-    private const float PositionScale = 10f;
+    public const float PositionScale = 10f;
 
     private const byte ZoneChangeEvent = 1;
     private const byte DamageEvent = 3;

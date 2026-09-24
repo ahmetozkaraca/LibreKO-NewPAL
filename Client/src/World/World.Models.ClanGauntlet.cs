@@ -30,15 +30,8 @@ public partial class World
             if (old is BoneAttachment3D ba && ba.Name.ToString() == ClanGauntletNode)
             { skel.RemoveChild(ba); ba.QueueFree(); }
 
-        if (clanGrade is < ClanGradeBest or > ClanGradeWorst) return;
-
-        _clanGauntletIndex ??= LoadClanGauntletIndex();
-        if (!_clanGauntletIndex.TryGetValue($"{race}_{clanGrade}", out var g)) return;
-
-        string resPath = $"res://assets/items/clanaddon/{g.Stem}.glb";
-        if (!ResourceLoader.Exists(resPath) || ResourceLoader.Load(resPath) is not PackedScene scene)
+        if (ClanGauntletPath(race, clanGrade, out var g) is not { } resPath || SceneNow(resPath) is not { } scene)
             return;
-
         if (g.Joint < 0 || g.Joint >= skel.GetBoneCount()) return;
 
         var attach = new BoneAttachment3D { Name = ClanGauntletNode };
@@ -47,11 +40,21 @@ public partial class World
 
         var mesh = scene.Instantiate<Node3D>();
         mesh.Transform = new Transform3D(new Basis(g.Quat).Scaled(g.Scale), g.Pos);
-        ForceDoubleSided(mesh);
+        PrepareScene(scene, mesh);
         attach.AddChild(mesh);
 
         var glow = Fx.Spawn(ClanGauntletFx, attach, g.Pos, oneShot: false);
         if (glow != null) CullAttachedFx(glow);
+    }
+
+    private string? ClanGauntletPath(int race, int clanGrade, out ClanGauntlet gauntlet)
+    {
+        gauntlet = default;
+        if (clanGrade is < ClanGradeBest or > ClanGradeWorst) return null;
+        _clanGauntletIndex ??= LoadClanGauntletIndex();
+        return _clanGauntletIndex.TryGetValue($"{race}_{clanGrade}", out gauntlet)
+            ? $"res://assets/items/clanaddon/{gauntlet.Stem}.glb"
+            : null;
     }
 
     private static Dictionary<string, ClanGauntlet> LoadClanGauntletIndex()

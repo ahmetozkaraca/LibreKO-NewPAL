@@ -21,6 +21,7 @@ public class CombatPacketCoordinator(
     IMagicItemUsageService magicItemUsageService,
     ICombatLifecycleService combatLifecycleService,
     IStealthService stealthService,
+    InterestPolicy interestPolicy,
     TimeProvider timeProvider,
     ILogger<CombatPacketCoordinator> logger) : ICombatPacketCoordinator
 {
@@ -204,6 +205,7 @@ public class CombatPacketCoordinator(
             if (!Reach.Within(session, target, TargetHpPollRange) || !MayObserve(session, target))
                 return;
 
+            interestPolicy.NoteTarget(session, targetId);
             await client.SendPacket(BuildTargetHpPacket(targetId, echo, target.MaxHp, target.Hp, 0));
             return;
         }
@@ -212,6 +214,7 @@ public class CombatPacketCoordinator(
         if (npc == null || !npc.IsAlive || !Reach.Within(session, npc, TargetHpPollRange))
             return;
 
+        interestPolicy.NoteTarget(session, targetId);
         var npcResult = BuildTargetHpPacket(targetId, echo, npc.MaxHp, npc.Hp, 0);
         await client.SendPacket(npcResult);
     }
