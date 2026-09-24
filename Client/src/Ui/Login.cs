@@ -65,7 +65,13 @@ public partial class Login : Control
         Net.I.KickResultEvent += OnKickResult;
         Net.I.ErrorEvent += OnError;
 
-        if (StartAtServers)
+        if (BenchRunner.Active is { AutoLogin: true } bench && !StartAtServers)
+        {
+            _user.Text = bench.Account;
+            _pass.Text = bench.Password;
+            OnLoginPressed();
+        }
+        else if (StartAtServers)
         {
             StartAtServers = false;
             EnterServerMode("Loading servers…");
@@ -364,8 +370,11 @@ public partial class Login : Control
             Notice.Show(this, LoginResults.Describe(result));
             return;
         }
-        if (_remember.ButtonPressed) SavedAccount.Save(_user.Text.StripEdges(), _pass.Text);
-        else SavedAccount.Forget();
+        if (BenchRunner.Active is not { AutoLogin: true })
+        {
+            if (_remember.ButtonPressed) SavedAccount.Save(_user.Text.StripEdges(), _pass.Text);
+            else SavedAccount.Forget();
+        }
         EnterServerMode("Loading servers…");
         LoginNet.I.RequestServerList();
     }
@@ -465,6 +474,11 @@ public partial class Login : Control
         }
         foreach (var s in servers) _serverBox.AddChild(BuildServerCard(s));
         OnServerListShown();
+        if (BenchRunner.Active is { AutoLogin: true })
+        {
+            Pick(servers[0]);
+            return;
+        }
 
         if (!_session.Visible) return;
         _sessionStatus.Text = "Continue to server selection.";

@@ -1,0 +1,84 @@
+﻿using System;
+using System.Collections.Generic;
+
+namespace LibreKO.Domain;
+
+public readonly record struct FrameSummary(
+    int Frames,
+    double Seconds,
+    double AverageFps,
+    double MedianMs,
+    double P95Ms,
+    double P99Ms,
+    double WorstMs,
+    double OnePercentLowFps,
+    int FramesOverBudget);
+
+public sealed class FrameStats
+{
+    public const double BudgetMs = 1000.0 / 30.0;
+
+    private const double MsPerSecond = 1000.0;
+    private const double Median = 0.5;
+    private const double P95 = 0.95;
+    private const double P99 = 0.99;
+    private const double SlowestShare = 0.01;
+
+    private readonly List<double> _frameMs = new();
+
+    public int Count => _frameMs.Count;
+
+    public void Add(double frameMs) => _frameMs.Add(frameMs);
+
+    public void Clear() => _frameMs.Clear();
+
+    public FrameSummary Summarize()
+    {
+        if (_frameMs.Count == 0) return default;
+        var sorted = _frameMs.ToArray();
+        Array.Sort(sorted);
+        double total = 0;
+        int overBudget = 0;
+        foreach (double ms in sorted)
+        {
+            total += ms;
+            if (ms > BudgetMs) overBudget++;
+        }
+        int slowCount = Math.Max(1, (int)Math.Ceiling(sorted.Length * SlowestShare));
+        double slowTotal = 0;
+        for (int i = sorted.Length - slowCount; i < sorted.Length; i++)
+            slowTotal += sorted[i];
+        return new FrameSummary(
+            sorted.Length,
+            total / MsPerSecond,
+            sorted.Length * MsPerSecond / total,
+            Percentile(sorted, Median),
+            Percentile(sorted, P95),
+            Percentile(sorted, P99),
+            sorted[^1],
+            MsPerSecond * slowCount / slowTotal,
+            overBudget);
+    }
+
+    private static double Percentile(double[] sorted, double share)
+    {
+        int index = (int)Math.Ceiling(share * sorted.Length) - 1;
+        return sorted[Math.Clamp(index, 0, sorted.Length - 1)];
+    }
+}
+
+public sealed class Series
+{
+    private double _sum;
+
+    public int Count { get; private set; }
+    public double Max { get; private set; }
+    public double Average => Count == 0 ? 0 : _sum / Count;
+
+    public void Add(double value)
+    {
+        if (Count == 0 || value > Max) Max = value;
+        _sum += value;
+        Count++;
+    }
+}

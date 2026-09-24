@@ -173,6 +173,12 @@ public partial class CharSelect : Node3D
 
         _createButton.Disabled = _characters.Count >= MaxSlots;
         SelectCharacter(_characters[0]);
+        if (BenchRunner.Active is { AutoLogin: true } bench
+            && _characters.Find(c => c.Name == bench.Character) is { } chosen)
+        {
+            SelectCharacter(chosen);
+            EnterSelectedCharacter();
+        }
     }
 
     private void SelectCharacter(CharacterSummary character)
