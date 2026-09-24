@@ -142,6 +142,20 @@ public class CombatAuthorityTests : GameTestBase
     }
 
     [Fact]
+    public async Task AStunnedPlayerCannotSwing()
+    {
+        using var harness = CreateHarness();
+        var (attacker, client, sent) = Player(harness, 1, WarriorBeginner, AccountNation.Karus, Moradon, 100, 100);
+        attacker.IsStunned = true;
+        var worm = Monster(harness, Moradon, 101, 100);
+
+        await harness.Combat.HandleAttackAsync(client, Swing(worm.UniqueId));
+
+        Attacks(sent).Should().Be(0);
+        worm.Hp.Should().Be(worm.MaxHp);
+    }
+
+    [Fact]
     public async Task AStealthedEnemyCannotBeHitWithoutSight()
     {
         using var harness = CreateHarness();

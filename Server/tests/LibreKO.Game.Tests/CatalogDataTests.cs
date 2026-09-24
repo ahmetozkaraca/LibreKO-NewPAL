@@ -16,6 +16,12 @@ public sealed class CatalogDataTests
     private const string FromKey = "From";
     private const string ToKey = "To";
     private const string MoralKey = "Moral";
+    private const string WarriorBladeChain = "WarriorBlade";
+    private const short StrikeHitCap = 300;
+    private const short TrueDamageCap = 300;
+    private const short EarlyStrikeHitCap = 200;
+    private const byte LateStrikeLevel = 70;
+    private const byte TopLevel = 80;
     private const string MagicFile = "Magic.json";
     private const int FirstTier = 1;
     private const int LastTier = 6;
@@ -85,6 +91,26 @@ public sealed class CatalogDataTests
         skills.Should().NotBeEmpty();
         foreach (var skill in skills)
             morals[skill.Id].Should().BeOneOf([SkillMoral.Self, SkillMoral.Enemy], $"skill {skill.Id} must not reach a crowd");
+    }
+
+    [Fact]
+    public void AWarriorStrikeStaysWithinItsPowerCapsAndHellBladeHitsHardest()
+    {
+        var strikes = ContentCatalog.Load(CatalogDirectory()).Skills.Values
+            .Where(skill => skill.Class == CatalogClass.Warrior && skill.Strike != null)
+            .ToList();
+        var blade = strikes.Where(skill => skill.Chain == WarriorBladeChain).OrderBy(skill => skill.Requirement).ToList();
+
+        strikes.Should().OnlyContain(skill => skill.Strike!.Hit <= StrikeHitCap && skill.Strike.TrueDamage <= TrueDamageCap);
+        strikes.Where(skill => skill.Requirement < LateStrikeLevel)
+            .Should().OnlyContain(skill => skill.Strike!.Hit <= EarlyStrikeHitCap, "early strikes stay modest");
+        blade.Select(skill => skill.Strike!.Hit).Should().BeInAscendingOrder();
+        blade.Select(skill => skill.Strike!.TrueDamage).Should().BeInAscendingOrder();
+        var hellBlade = blade[^1];
+        hellBlade.Requirement.Should().Be(TopLevel);
+        strikes.Should().OnlyContain(skill =>
+            skill.Strike!.Hit * skill.Strike.Hits <= hellBlade.Strike!.Hit
+            && skill.Strike.TrueDamage * skill.Strike.Hits <= hellBlade.Strike!.TrueDamage);
     }
 
     [Theory]

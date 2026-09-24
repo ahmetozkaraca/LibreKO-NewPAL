@@ -1,4 +1,4 @@
-using LibreKO.Common.Enums;
+﻿using LibreKO.Common.Enums;
 using LibreKO.Game.Protocol.Writers;
 
 namespace LibreKO.Game.World;
@@ -16,6 +16,10 @@ public class NpcAiBehaviorService(
 {
     public async Task ProcessNpcAsync(NpcInstance npc, long nowTicks)
     {
+        npc.Ailments.Expire(nowTicks);
+        if (npc.Ailments.IsStunned(nowTicks))
+            return;
+
         switch (npc.State)
         {
             case NpcState.Standing:

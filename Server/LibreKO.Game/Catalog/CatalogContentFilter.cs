@@ -14,6 +14,8 @@ internal sealed class CatalogContentFilter(
     ILogger<CatalogContentFilter> logger) : IGameContentFilter, IContentCatalogSource, IItemRemap
 {
     private const short NeutralPercent = 100;
+    private const short StoppedSpeed = 0;
+    private const byte RolledHit = 0;
     private const int NoItem = 0;
 
     public ContentCatalog? Current { get; private set; }
@@ -79,11 +81,16 @@ internal sealed class CatalogContentFilter(
             copy.UseItem = NoItem;
             copy.Msp = skill.Msp ?? copy.Msp;
             copy.ReCastTime = skill.Cooldown ?? copy.ReCastTime;
-            if (skill.Buff != null)
+            if (skill.Buff != null || skill.Curse != null)
             {
                 copy.Type1 = (byte)MagicSkillType.Buff;
                 copy.Type2 = (byte)MagicSkillType.None;
             }
+
+            if (skill.Curse != null)
+                copy.Moral = (byte)SkillMoral.Enemy;
+            else if (skill.Strike != null)
+                copy.Type2 = (byte)MagicSkillType.None;
 
             tuned[skill.Id] = copy;
         }
@@ -97,6 +104,9 @@ internal sealed class CatalogContentFilter(
             return buffs;
 
         var tuned = new Dictionary<int, MagicType4Data>(buffs);
+        foreach (var skill in Current.Skills.Values.Where(skill => skill.Curse != null))
+            tuned[skill.Id] = CurseRow(skill.Id, skill.Curse!);
+
         foreach (var skill in Current.Skills.Values.Where(skill => skill.Buff != null))
         {
             var buff = skill.Buff!;
@@ -114,6 +124,54 @@ internal sealed class CatalogContentFilter(
         }
 
         return tuned;
+    }
+
+    public IReadOnlyDictionary<int, MagicType1Data> FilterStrikes(IReadOnlyDictionary<int, MagicType1Data> strikes)
+    {
+        if (Current == null)
+            return strikes;
+
+        var tuned = new Dictionary<int, MagicType1Data>(strikes);
+        foreach (var skill in Current.Skills.Values.Where(skill => skill.Strike != null))
+        {
+            if (!strikes.TryGetValue(skill.Id, out var retail))
+                throw new InvalidOperationException($"The content catalog gives skill {skill.Id} a strike, but it has no melee row.");
+
+            var row = ShallowCopy(retail);
+            row.HitType = RolledHit;
+            row.Hit = skill.Strike!.Hit;
+            row.AddDamage = skill.Strike.TrueDamage;
+            tuned[skill.Id] = row;
+        }
+
+        return tuned;
+    }
+
+    private static MagicType4Data CurseRow(int skillId, CatalogCurse curse)
+    {
+        var row = NeutralBuff(skillId);
+        row.Duration = curse.Duration;
+        var remaining = (short)(NeutralPercent - curse.Amount);
+        switch (curse.Kind)
+        {
+            case CatalogCurseKind.Slow:
+                row.BuffType = (byte)BuffType.Speed;
+                row.Speed = remaining;
+                break;
+            case CatalogCurseKind.Stun:
+                row.BuffType = (byte)BuffType.Stun;
+                row.Speed = StoppedSpeed;
+                break;
+            case CatalogCurseKind.Silence:
+                row.BuffType = (byte)BuffType.SilenceTarget;
+                break;
+            case CatalogCurseKind.ArmorBreak:
+                row.BuffType = (byte)BuffType.ReduceTarget;
+                row.AcPct = remaining;
+                break;
+        }
+
+        return row;
     }
 
     private static MagicType4Data NeutralBuff(int skillId) => new()

@@ -1,0 +1,138 @@
+﻿using LibreKO.Common.Domain.Entities.GameData;
+using LibreKO.Common.Enums;
+using LibreKO.Game.Catalog;
+using LibreKO.Game.Configuration;
+using LibreKO.Game.Protocol.Writers;
+using LibreKO.Game.World;
+using Microsoft.Extensions.Options;
+
+namespace LibreKO.Game.Protocol;
+
+public interface ICrowdControlService
+{
+    bool IsImmune(UserSession caster, UserSession target, MagicType4Data row);
+    short DurationAgainst(int skillId, short duration, UserSession target);
+    void GrantImmunity(UserSession caster, UserSession target, MagicType4Data row, short duration);
+    Task<bool> TryCurseNpcAsync(UserSession caster, int skillId, int targetId, MagicType4Data row, int[] data, MagicCharge charge);
+}
+
+public sealed class CrowdControlService(
+    SessionManager sessionManager,
+    ICombatLifecycleService combatLifecycleService,
+    IContentCatalogSource catalogSource,
+    IOptions<GameServerSettings> settings,
+    TimeProvider time) : ICrowdControlService
+{
+    private const short NeutralPercent = 100;
+    private const short ShortestEffectSeconds = 1;
+    private const int SkillSucceeded = 1;
+    private const ushort Standing = 0;
+
+    public bool IsImmune(UserSession caster, UserSession target, MagicType4Data row) =>
+        GroupOf(row) is { } group
+        && caster.CharacterId != target.CharacterId
+        && target.CrowdControlImmuneUntil.TryGetValue(group, out var until)
+        && Now() < until;
+
+    public short DurationAgainst(int skillId, short duration, UserSession target) =>
+        Scaled(skillId, duration, resist => resist switch
+        {
+            CatalogResist.Cold => target.Stats.ColdR,
+            CatalogResist.Lightning => target.Stats.LightningR,
+            CatalogResist.Magic => target.Stats.MagicR,
+            _ => 0,
+        });
+
+    public void GrantImmunity(UserSession caster, UserSession target, MagicType4Data row, short duration)
+    {
+        var immunity = settings.Value.PlayStyles.CrowdControlImmunitySeconds;
+        if (immunity <= 0 || caster.CharacterId == target.CharacterId || GroupOf(row) is not { } group)
+            return;
+
+        target.CrowdControlImmuneUntil[group] = Now() + TimeSpan.FromSeconds(duration + immunity).Ticks;
+    }
+
+    public async Task<bool> TryCurseNpcAsync(
+        UserSession caster, int skillId, int targetId, MagicType4Data row, int[] data, MagicCharge charge)
+    {
+        if (catalogSource.Current?.Skills.GetValueOrDefault(skillId)?.Curse == null
+            || sessionManager.Regions.GetNpc(targetId) is not { } npc)
+            return false;
+
+        if (!npc.IsAlive || npc.ZoneId != caster.ZoneId || !NpcHostility.IsAttackableBy(npc, caster)
+            || !await charge.TryPayAsync())
+        {
+            await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
+            return true;
+        }
+
+        var duration = Scaled(skillId, row.Duration, resist => resist switch
+        {
+            CatalogResist.Cold => npc.ColdR,
+            CatalogResist.Lightning => npc.LightningR,
+            CatalogResist.Magic => npc.MagicR,
+            _ => 0,
+        });
+        var until = Now() + TimeSpan.FromSeconds(duration).Ticks;
+        var stunned = npc.WithLock(target =>
+        {
+            switch ((BuffType)row.BuffType)
+            {
+                case BuffType.Speed:
+                    target.Ailments.Slow(row.Speed, until);
+                    break;
+                case BuffType.Stun:
+                    target.Ailments.Stun(until);
+                    target.IsMoving = false;
+                    return true;
+                case BuffType.SilenceTarget:
+                    target.Ailments.Silence(until);
+                    break;
+                case BuffType.ReduceTarget:
+                    target.Ailments.BreakArmor(row.AcPct, until);
+                    break;
+            }
+
+            return false;
+        });
+
+        combatLifecycleService.SetNpcAggro(npc, caster);
+        if (stunned)
+        {
+            await sessionManager.Regions.BroadcastFromNpc(
+                npc, NpcSpawnPacketWriter.Move(npc.UniqueId, npc.GetPosX, npc.GetPosZ, npc.GetPosY, Standing));
+        }
+
+        await sessionManager.Regions.SendToRegion(
+            caster,
+            MagicProcessPacketWriter.Create(
+                MagicProcessOpcode.Effecting,
+                skillId,
+                (short)caster.CharacterId,
+                targetId,
+                [data[0], SkillSucceeded, data[2], duration, data[4], row.Speed, data[6]]),
+            excludeSender: false);
+        return true;
+    }
+
+    private short Scaled(int skillId, short duration, Func<CatalogResist, int> resistOf)
+    {
+        if (catalogSource.Current?.Skills.GetValueOrDefault(skillId)?.Curse is not { } curse)
+            return duration;
+
+        var halving = settings.Value.PlayStyles.ResistHalvingPoint;
+        var resist = Math.Max(0, resistOf(curse.Resist));
+        return (short)Math.Max(ShortestEffectSeconds, duration * halving / (halving + resist));
+    }
+
+    private static BuffType? GroupOf(MagicType4Data row) => (BuffType)row.BuffType switch
+    {
+        BuffType.Speed when row.Speed < NeutralPercent => BuffType.Speed,
+        BuffType.Speed2 or BuffType.Freeze => BuffType.Speed,
+        BuffType.Stun or BuffType.Sleep => BuffType.Stun,
+        BuffType.SilenceTarget => BuffType.SilenceTarget,
+        _ => null,
+    };
+
+    private long Now() => time.GetUtcNow().UtcTicks;
+}

@@ -45,7 +45,7 @@ public class CombatPacketCoordinator(
         _ = packet.ReadByte();
         var targetId = packet.ReadInt();
 
-        if (session.WeaponsDisabled || session.IsBlinded
+        if (session.WeaponsDisabled || session.IsBlinded || session.IsStunned
             || UserSessionMagicState.DisguiseForbidsAttack(session, gameDataService))
             return;
 

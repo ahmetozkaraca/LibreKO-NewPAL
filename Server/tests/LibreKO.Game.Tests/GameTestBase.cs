@@ -158,6 +158,7 @@ public abstract class GameTestBase
         services.AddSingleton<IMagicTimingService, MagicTimingService>();
         services.AddSingleton<ISavedMagicService, SavedMagicService>();
         services.AddSingleton<IStealthService, StealthService>();
+        services.AddSingleton<ICrowdControlService, CrowdControlService>();
         services.AddSingleton<IQuestNpcInteractionService, QuestNpcInteractionService>();
         services.AddSingleton<IQuestProgressionService, QuestProgressionService>();
         services.AddSingleton<IRewardRandom, RewardRandom>();

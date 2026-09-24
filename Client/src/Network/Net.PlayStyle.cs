@@ -35,9 +35,10 @@ public partial class Net
             int recast = p.ReadShort();
             int duration = p.ReadShort();
             int buffType = p.ReadByte();
+            int speed = p.ReadShort();
             string title = p.ReadString();
             string description = p.ReadString();
-            SkillData.Get(entry.SkillId)?.ApplyServerValues(primaryType, msp, recast, duration, buffType, title, description);
+            SkillData.Get(entry.SkillId)?.ApplyServerValues(primaryType, msp, recast, duration, buffType, speed, title, description);
             entries.Add(entry);
         }
         PlayStyles.ApplyLayout(entries);

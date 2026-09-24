@@ -166,7 +166,7 @@ public partial class World
         if (_swingTarget < 0 || now < _swingCommitAt) return;
         int target = _swingTarget;
         _swingTarget = -1;
-        if (_selfDead) return;
+        if (_selfDead || SelfUnder(BuffKind.Stun)) return;
         if (!_ents.TryGetValue(target, out var t) || t.Dead || !t.Attackable) return;
         Net.I.SendAttack(target, SwingDelay());
     }

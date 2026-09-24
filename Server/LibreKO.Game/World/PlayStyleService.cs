@@ -28,6 +28,8 @@ public sealed class PlayStyleService(
     private const byte NoChain = 0;
     private const short NoDuration = 0;
     private const byte NoBuffType = 0;
+    private const short NeutralSpeed = 100;
+    private const byte ForeignPage = 3;
 
     public bool Enabled => settings.Value.PlayStyles.Enabled && catalogSource.Current != null;
 
@@ -86,8 +88,9 @@ public sealed class PlayStyleService(
             return [];
 
         var skills = catalogSource.Current!.Skills.Values
-            .Where(skill => skill.IsOpenTo(session.Class))
-            .OrderBy(skill => skill.Page)
+            .Where(skill => skill.IsOpenTo(session.Class) || skill.Curse != null)
+            .OrderBy(skill => !skill.IsOpenTo(session.Class))
+            .ThenBy(skill => skill.Page)
             .ThenBy(skill => skill.Style)
             .ThenBy(skill => skill.Requirement)
             .ThenBy(skill => skill.Id)
@@ -109,7 +112,7 @@ public sealed class PlayStyleService(
 
             layout.Add(new PlayStylePacketWriter.LayoutEntry(
                 skill.Id,
-                (byte)skill.Page,
+                skill.IsOpenTo(session.Class) ? (byte)skill.Page : ForeignPage,
                 (byte)skill.Style,
                 skill.Requirement,
                 skill.Chain is { } chain ? chains[chain] : NoChain,
@@ -118,6 +121,7 @@ public sealed class PlayStyleService(
                 magic.ReCastTime,
                 buff?.Duration ?? OverTimeDuration(skill.Id),
                 buff?.BuffType ?? NoBuffType,
+                buff?.Speed ?? NeutralSpeed,
                 skill.Title ?? string.Empty,
                 skill.Description ?? string.Empty));
         }
