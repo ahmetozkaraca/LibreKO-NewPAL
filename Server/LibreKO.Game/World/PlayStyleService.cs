@@ -39,10 +39,7 @@ public sealed class PlayStyleService(
             return WeaponStyle.None;
 
         var style = StyleIn(catalog, session, InventoryConstants.RightHand);
-        if (style == WeaponStyle.None)
-            style = StyleIn(catalog, session, InventoryConstants.LeftHand);
-
-        return style.BelongsTo(session.Class) ? style : WeaponStyle.None;
+        return style != WeaponStyle.None ? style : StyleIn(catalog, session, InventoryConstants.LeftHand);
     }
 
     public MagicAccess Access(UserSession session, MagicData magic)
@@ -171,7 +168,7 @@ public sealed class PlayStyleService(
 
     private static WeaponStyle StyleIn(ContentCatalog catalog, UserSession session, int slot)
     {
-        var item = session.Inventory[slot];
-        return item.IsEmpty ? WeaponStyle.None : catalog.StyleOf(item.ItemId);
+        var item = session.GetEquippedItem(slot);
+        return item.IsEmpty ? WeaponStyle.None : catalog.StyleFor(item.ItemId, session.Class);
     }
 }

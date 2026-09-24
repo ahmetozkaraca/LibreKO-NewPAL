@@ -103,7 +103,7 @@ public class PreGameService(
     public async Task<Packet> GetAllCharacterInfoAsync(int accountId)
     {
         var characters = (await characterRepository.GetCharactersByAccount(accountId)).ToList();
-        return CharacterPacketMapper.BuildAllCharacterInfo(characters);
+        return CharacterPacketMapper.BuildAllCharacterInfo(characters, gameData);
     }
 
     public async Task<Packet> ChangeSelectingCharacterNameAsync(int accountId, ushort charRanking, string oldCharacterName, string newCharacterName)
@@ -364,7 +364,7 @@ public class PreGameService(
                 packets.Add(BuildQuestClockPacket());
                 packets.Add(BuildQuestStatePacket(session));
                 if (settings.Value.WeaponRules.Enabled)
-                    packets.Add(ItemMovePacketMapper.BuildWeaponSetResponse(session, WeaponSetResult.State));
+                    packets.Add(ItemMovePacketMapper.BuildShieldStanceResponse(session, ShieldStanceResult.State));
                 packets.AddRange(playStyles.BuildLoginPackets(session));
             }
 
@@ -419,7 +419,8 @@ public class PreGameService(
             ? AbilityCalculator.Calculate(
                 character.Level, character.Strength, character.Stamina,
                 character.Dexterity, character.Intelligence,
-                character.Class, coefficient, ShieldRules.ForStats(inventory, gameData), gameData, null, null,
+                character.Class, coefficient,
+                HandLayout.ForStats(inventory, HandLayout.Resolve(inventory, false, gameData)), gameData, null, null,
                 new RebirthBonus(character.RebStr, character.RebSta, character.RebDex,
                     character.RebIntel, character.RebMagic))
             : new DerivedStats();

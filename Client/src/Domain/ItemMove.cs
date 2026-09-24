@@ -15,54 +15,53 @@ public static class ItemMove
     public const byte MagicBagToMagicBag = 11;
     public const byte InventoryToBagSlot = 12;
     public const byte BagSlotToInventory = 13;
-    public const byte InventoryToWeaponSet = 14;
-    public const byte WeaponSetToInventory = 15;
+    public const byte InventoryToShieldSlot = 14;
+    public const byte ShieldSlotToInventory = 15;
 
     public const byte MoveRequest = 1;
     public const byte ArrangeRequest = 2;
-    public const byte SwapWeaponSetRequest = 4;
+    public const byte ToggleShieldRequest = 4;
 
     public const byte MoveCommand = 1;
     public const byte ArrangeCommand = 2;
-    public const byte WeaponSetCommand = 3;
+    public const byte ShieldStanceCommand = 3;
 
-    public const int WeaponSetWireSlots = 4;
-    public const int WeaponSetEntryBytes = 9;
+    public const byte ShieldRaisedFlag = 1;
+    public const int HandEntryBytes = 9;
 
-    public static readonly int[] WeaponSetSlotOrder =
+    public static readonly int[] HandSlotOrder =
     {
-        InventoryConstants.RightHand, InventoryConstants.LeftHand,
-        InventoryConstants.WeaponSetRight, InventoryConstants.WeaponSetLeft,
+        InventoryConstants.RightHand, InventoryConstants.LeftHand, InventoryConstants.ShieldSlot,
     };
 
-    public enum WeaponSetResult : byte
+    public enum ShieldStanceResult : byte
     {
         Refused = 0,
-        Swapped = 1,
+        Changed = 1,
         State = 2,
         CoolingDown = 3,
         Busy = 4,
         Disabled = 5,
     }
 
-    public static string? WeaponSetRefusal(WeaponSetResult result) => result switch
+    public static string? ShieldStanceRefusal(ShieldStanceResult result) => result switch
     {
-        WeaponSetResult.Refused => "Those weapons cannot be wielded together.",
-        WeaponSetResult.CoolingDown => "You cannot switch weapons again so soon.",
-        WeaponSetResult.Busy => "You cannot switch weapons right now.",
-        WeaponSetResult.Disabled => "Weapon sets are not available on this server.",
+        ShieldStanceResult.Refused => "Put a shield in the shield slot first.",
+        ShieldStanceResult.CoolingDown => "You cannot switch your shield again so soon.",
+        ShieldStanceResult.Busy => "You cannot switch your shield right now.",
+        ShieldStanceResult.Disabled => "Shields cannot be switched on this server.",
         _ => null,
     };
 
     public const byte None = 0;
 
-    public enum Region { Equip, Grid, Cospre, BagSlot, MagicBag, WeaponSet }
+    public enum Region { Equip, Grid, Cospre, BagSlot, MagicBag, Shield }
 
     public static Region RegionOf(int abs)
     {
         if (abs < InventoryConstants.InventoryStart) return Region.Equip;
         if (abs < InventoryConstants.CospreStart) return Region.Grid;
-        if (InventoryConstants.IsWeaponSetSlot(abs)) return Region.WeaponSet;
+        if (InventoryConstants.IsShieldSlot(abs)) return Region.Shield;
         if (abs < InventoryConstants.BagSlotStart) return Region.Cospre;
         if (abs < InventoryConstants.MagicBagStart) return Region.BagSlot;
         return Region.MagicBag;
@@ -74,7 +73,7 @@ public static class ItemMove
         Region.Grid => abs - InventoryConstants.InventoryStart,
         Region.Cospre => abs - InventoryConstants.CospreStart,
         Region.BagSlot => abs - InventoryConstants.BagSlotStart,
-        Region.WeaponSet => abs - InventoryConstants.WeaponSetRight,
+        Region.Shield => abs - InventoryConstants.ShieldSlot,
         _ => abs - InventoryConstants.MagicBagStart,
     };
 
@@ -91,8 +90,8 @@ public static class ItemMove
         (Region.Grid, Region.MagicBag) => InventoryToMagicBag,
         (Region.MagicBag, Region.Grid) => MagicBagToInventory,
         (Region.MagicBag, Region.MagicBag) => MagicBagToMagicBag,
-        (Region.Grid, Region.WeaponSet) => InventoryToWeaponSet,
-        (Region.WeaponSet, Region.Grid) => WeaponSetToInventory,
+        (Region.Grid, Region.Shield) => InventoryToShieldSlot,
+        (Region.Shield, Region.Grid) => ShieldSlotToInventory,
         _ => None,
     };
 }

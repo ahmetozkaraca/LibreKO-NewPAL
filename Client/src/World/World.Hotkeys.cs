@@ -65,7 +65,7 @@ public partial class World : Node3D
         Bound(KeyAction.HotPageNext, () => ChangeHotPage(1));
 
         Bound(KeyAction.PotionHp, () => UsePotion(_hpPotion));
-        Bound(KeyAction.SwapWeaponSet, SwapWeaponSet);
+        Bound(KeyAction.ToggleShield, ToggleShield);
         Bound(KeyAction.PotionMp, () => UsePotion(_mpPotion));
         Bound(KeyAction.CameraTurn, StartCameraHalfTurn);
         Bound(KeyAction.GameMenu, HandleEscape);

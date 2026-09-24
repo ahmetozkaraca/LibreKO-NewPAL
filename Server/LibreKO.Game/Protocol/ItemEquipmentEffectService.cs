@@ -11,7 +11,7 @@ public interface IItemEquipmentEffectService
 {
     Task ApplyMoveEffectsAsync(UserSession session, ItemMoveDirection direction, int sourceItemIdBeforeMove, int destinationItemIdBeforeMove);
     Task ApplyRemovalEffectsAsync(UserSession session, int removedItemId);
-    Task ApplyWeaponSetSwapEffectsAsync(UserSession session, IReadOnlyList<int> removedItemIds, IReadOnlyList<int> equippedItemIds);
+    Task ApplyHandChangeEffectsAsync(UserSession session, IReadOnlyList<int> removedItemIds, IReadOnlyList<int> equippedItemIds);
 }
 
 public class ItemEquipmentEffectService(
@@ -41,7 +41,7 @@ public class ItemEquipmentEffectService(
         }
     }
 
-    public async Task ApplyWeaponSetSwapEffectsAsync(
+    public async Task ApplyHandChangeEffectsAsync(
         UserSession session, IReadOnlyList<int> removedItemIds, IReadOnlyList<int> equippedItemIds)
     {
         RecalculateStats(session);

@@ -164,8 +164,8 @@ internal static class MagicCombatHelper
         if (caster.WeaponsDisabled)
             return (staffDamage, attributeDamage);
 
-        var rightSlot = caster.Inventory[InventoryConstants.RightHand];
-        var leftSlot = caster.Inventory[InventoryConstants.LeftHand];
+        var rightSlot = caster.GetEquippedItem(InventoryConstants.RightHand);
+        var leftSlot = caster.GetEquippedItem(InventoryConstants.LeftHand);
 
         if (!rightSlot.IsEmpty && leftSlot.IsEmpty)
         {

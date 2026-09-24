@@ -36,23 +36,22 @@ internal static class ItemMovePacketMapper
     public static Packet BuildArrangeRefusedResponse() =>
         ItemMovePacketWriter.ArrangeRefused().Build();
 
-    public static Packet BuildWeaponSetResponse(UserSession session, WeaponSetResult result)
+    public static Packet BuildShieldStanceResponse(UserSession session, ShieldStanceResult result)
     {
-        var writer = ItemMovePacketWriter.WeaponSet(result);
+        var writer = ItemMovePacketWriter.ShieldStance(result, session.ShieldRaised);
         writer.Stats = BuildStatBlock(session);
-        foreach (var slot in WeaponSetWireSlots)
+        foreach (var slot in HandWireSlots)
         {
             var item = session.Inventory[slot];
-            writer.AddWeaponSetSlot(item.ItemId, item.Durability, item.Count, item.Flag);
+            writer.AddHandSlot(item.ItemId, item.Durability, item.Count, item.Flag);
         }
 
         return writer.Build();
     }
 
-    private static readonly int[] WeaponSetWireSlots =
+    private static readonly int[] HandWireSlots =
     [
-        InventoryConstants.RightHand, InventoryConstants.LeftHand,
-        InventoryConstants.WeaponSetRight, InventoryConstants.WeaponSetLeft,
+        InventoryConstants.RightHand, InventoryConstants.LeftHand, InventoryConstants.ShieldSlot,
     ];
 
     private static ItemMovePacketWriter.StatBlock BuildStatBlock(UserSession session)

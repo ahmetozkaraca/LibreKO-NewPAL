@@ -9,6 +9,13 @@ namespace LibreKO.Game.Tests;
 public class ShippedCatalogTests
 {
     private const byte FirstTier = 1;
+    private const byte TopTier = 6;
+    private const int Raptor = 156210000;
+    private const int IronImpact = 146210000;
+    private const int LongSword = 120310000;
+    private const short Warrior = 101;
+    private const short Rogue = 102;
+    private const short Priest = 104;
 
     private static readonly int[] BasicSkills = [101001, 101002, 107705, 109015];
 
@@ -56,6 +63,29 @@ public class ShippedCatalogTests
             .Where(skill => skill.Page == CatalogSkillPage.Basic)
             .Select(skill => skill.Id)
             .Should().BeEquivalentTo(BasicSkills);
+    }
+
+    [Fact]
+    public void TheRaptorIsATopTierWarriorWeapon()
+    {
+        Catalog.StyleFor(Raptor, Warrior).Should().Be(WeaponStyle.WarriorAttack);
+        Catalog.StyleFor(Raptor, Priest).Should().Be(WeaponStyle.None);
+        Catalog.TierOf(Raptor).Should().Be(TopTier);
+    }
+
+    [Fact]
+    public void ClubsServeWarriorsAndPriestsInTheirOwnStyles()
+    {
+        Catalog.StyleFor(IronImpact, Warrior).Should().Be(WeaponStyle.WarriorAttack);
+        Catalog.StyleFor(IronImpact, Priest).Should().Be(WeaponStyle.PriestBattle);
+        Catalog.StyleFor(IronImpact, Rogue).Should().Be(WeaponStyle.None);
+    }
+
+    [Fact]
+    public void LongSwordsStayWithWarriors()
+    {
+        Catalog.StyleFor(LongSword, Warrior).Should().Be(WeaponStyle.WarriorDefence);
+        Catalog.StyleFor(LongSword, Priest).Should().Be(WeaponStyle.None);
     }
 
     private sealed class CatalogRemap(ContentCatalog catalog) : LibreKO.Common.Domain.Services.IItemRemap

@@ -15,6 +15,6 @@ public enum ItemMoveDirection : byte
     MagicBagToMagicBag = 11,
     InventoryToBagSlot = 12,
     BagSlotToInventory = 13,
-    InventoryToWeaponSet = 14,
-    WeaponSetToInventory = 15,
+    InventoryToShieldSlot = 14,
+    ShieldSlotToInventory = 15,
 }

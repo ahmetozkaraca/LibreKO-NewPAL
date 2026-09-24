@@ -50,18 +50,19 @@ public partial class Net
             ApplyLastInventoryGridRefresh(items);
             InventoryGridRefreshEvent?.Invoke(items);
         }
-        else if (command == ItemMove.WeaponSetCommand)
+        else if (command == ItemMove.ShieldStanceCommand)
         {
-            HandleWeaponSet(p);
+            HandleShieldStance(p);
         }
     }
 
-    private void HandleWeaponSet(Packet p)
+    private void HandleShieldStance(Packet p)
     {
-        if (p.RemainingBytes < 1 + ItemMove.WeaponSetWireSlots * ItemMove.WeaponSetEntryBytes) return;
-        var result = (ItemMove.WeaponSetResult)p.ReadByte();
-        WeaponRulesActive = result != ItemMove.WeaponSetResult.Disabled;
-        foreach (int abs in ItemMove.WeaponSetSlotOrder)
+        if (p.RemainingBytes < 2 + ItemMove.HandSlotOrder.Length * ItemMove.HandEntryBytes) return;
+        var result = (ItemMove.ShieldStanceResult)p.ReadByte();
+        WeaponRulesActive = result != ItemMove.ShieldStanceResult.Disabled;
+        ShieldRaised = p.ReadByte() == ItemMove.ShieldRaisedFlag;
+        foreach (int abs in ItemMove.HandSlotOrder)
         {
             var item = new ItemSlot
             {
@@ -73,12 +74,13 @@ public partial class Net
             SetLastInventorySlot(abs, item);
             InventorySlotEvent?.Invoke(abs, item);
         }
-        if (result == ItemMove.WeaponSetResult.Swapped && TryReadItemStats(p, out var stats))
+        if (result is ItemMove.ShieldStanceResult.Changed or ItemMove.ShieldStanceResult.State
+            && TryReadItemStats(p, out var stats))
         {
             ApplyLastStats(stats);
             ItemStatsEvent?.Invoke(stats);
         }
-        WeaponSetResultEvent?.Invoke(result);
+        ShieldStanceEvent?.Invoke(result);
     }
 
     private const int ItemCountChangeEntryBytes = 17;
@@ -272,12 +274,12 @@ public partial class Net
             case 2: from = src; to = InventoryConstants.InventoryStart + dst; return src < InventoryConstants.SlotMax && dst < InventoryConstants.HaveMax;
             case 3: from = InventoryConstants.InventoryStart + src; to = InventoryConstants.InventoryStart + dst; return src < InventoryConstants.HaveMax && dst < InventoryConstants.HaveMax;
             case 4: from = src; to = dst; return src < InventoryConstants.SlotMax && dst < InventoryConstants.SlotMax;
-            case ItemMove.InventoryToWeaponSet:
-                from = InventoryConstants.InventoryStart + src; to = InventoryConstants.WeaponSetRight + dst;
-                return src < InventoryConstants.HaveMax && InventoryConstants.IsWeaponSetSlot(to);
-            case ItemMove.WeaponSetToInventory:
-                from = InventoryConstants.WeaponSetRight + src; to = InventoryConstants.InventoryStart + dst;
-                return InventoryConstants.IsWeaponSetSlot(from) && dst < InventoryConstants.HaveMax;
+            case ItemMove.InventoryToShieldSlot:
+                from = InventoryConstants.InventoryStart + src; to = InventoryConstants.ShieldSlot + dst;
+                return src < InventoryConstants.HaveMax && InventoryConstants.IsShieldSlot(to);
+            case ItemMove.ShieldSlotToInventory:
+                from = InventoryConstants.ShieldSlot + src; to = InventoryConstants.InventoryStart + dst;
+                return InventoryConstants.IsShieldSlot(from) && dst < InventoryConstants.HaveMax;
             default: return false;
         }
     }

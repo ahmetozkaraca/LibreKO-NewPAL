@@ -24,7 +24,6 @@ public interface IItemInventoryRuleService
     int GetItemLeavingEquipment(ItemMoveDirection direction, int sourceItemId, int destinationItemId);
     int GetItemEnteringEquipment(ItemMoveDirection direction, int sourceItemId, int destinationItemId);
     bool TryGetCospreVisualSlot(byte cosprePosition, out byte visualSlot);
-    bool IsValidHandPair(UserSession session, ItemData? right, ItemData? left);
 }
 
 public class ItemInventoryRuleService(
@@ -67,7 +66,7 @@ public class ItemInventoryRuleService(
     private const int ClassDecade = 10;
     private const byte NoLevelCeiling = 0;
     private const byte HighestHandSlot = ItemSlot2HLeftHand;
-    private const byte WeaponSetRightPosition = 0;
+    private const byte ShieldPosition = 0;
 
     private bool WeaponRulesOn => settings.Value.WeaponRules.Enabled;
 
@@ -221,48 +220,34 @@ public class ItemInventoryRuleService(
                 destinationIndex = InventoryConstants.MagicBagStart + destinationPosition;
                 return true;
 
-            case ItemMoveDirection.InventoryToWeaponSet:
+            case ItemMoveDirection.InventoryToShieldSlot:
                 if (!WeaponRulesOn
-                    || destinationPosition >= InventoryConstants.WeaponSetMax
+                    || destinationPosition != ShieldPosition
                     || sourcePosition >= InventoryConstants.HaveMax
-                    || !FitsWeaponSet(session, itemData, destinationPosition))
+                    || !HandRules.FitsShield(itemData)
+                    || !MeetsEquipRequirements(session, itemData))
                 {
                     return false;
                 }
 
                 sourceIndex = InventoryConstants.InventoryStart + sourcePosition;
-                destinationIndex = WeaponSetSlotFor(destinationPosition);
+                destinationIndex = InventoryConstants.ShieldSlot;
                 return true;
 
-            case ItemMoveDirection.WeaponSetToInventory:
+            case ItemMoveDirection.ShieldSlotToInventory:
                 if (!WeaponRulesOn
                     || destinationPosition >= InventoryConstants.HaveMax
-                    || sourcePosition >= InventoryConstants.WeaponSetMax)
+                    || sourcePosition != ShieldPosition)
                 {
                     return false;
                 }
 
-                sourceIndex = WeaponSetSlotFor(sourcePosition);
+                sourceIndex = InventoryConstants.ShieldSlot;
                 destinationIndex = InventoryConstants.InventoryStart + destinationPosition;
-                return FitsWeaponSetInstead(session, session.Inventory[destinationIndex], sourcePosition);
+                return FitsShieldInstead(session, session.Inventory[destinationIndex]);
         }
 
         return false;
-    }
-
-    public bool IsValidHandPair(UserSession session, ItemData? right, ItemData? left)
-    {
-        if (right != null && (!IsRightHandSlot(right.Slot) || !MeetsEquipRequirements(session, right)))
-            return false;
-
-        if (left != null && (!IsLeftHandSlot(left.Slot) || !MeetsEquipRequirements(session, left)
-                || !AllowsLeftHand(session.Class, left)))
-            return false;
-
-        if (right?.Slot == ItemSlot2HRightHand && left != null && !left.IsShield())
-            return false;
-
-        return left?.Slot != ItemSlot2HLeftHand || right == null;
     }
 
     public bool TryResolveRemoveIndex(byte type, byte position, out int absoluteIndex, out bool affectsEquipment)
@@ -337,6 +322,9 @@ public class ItemInventoryRuleService(
 
     private bool IsValidEquipmentDestination(UserSession session, ItemData itemData, byte destinationPosition)
     {
+        if (WeaponRulesOn && HandRules.IsHandItem(itemData))
+            return FitsHand(session, itemData, destinationPosition);
+
         var isOneHandedItem = false;
         switch (itemData.Slot)
         {
@@ -354,7 +342,7 @@ public class ItemInventoryRuleService(
 
             case ItemSlot2HRightHand:
                 if (destinationPosition != InventoryConstants.RightHand
-                    || !CanStayBesideTwoHanded(session.Inventory[InventoryConstants.LeftHand]))
+                    || !session.Inventory[InventoryConstants.LeftHand].IsEmpty)
                 {
                     return false;
                 }
@@ -430,9 +418,6 @@ public class ItemInventoryRuleService(
                 return false;
         }
 
-        if (WeaponRulesOn && destinationPosition == InventoryConstants.LeftHand && !AllowsLeftHand(session.Class, itemData))
-            return false;
-
         if (!isOneHandedItem)
             return true;
 
@@ -444,52 +429,27 @@ public class ItemInventoryRuleService(
             return true;
 
         var otherHandData = gameDataService.GetItem(otherHandItem.ItemId);
-        if (WeaponRulesOn && otherHandData?.Slot == ItemSlot2HRightHand && itemData.IsShield())
-            return true;
-
         return otherHandData?.Slot is not (ItemSlot2HRightHand or ItemSlot2HLeftHand);
     }
 
-    private bool CanStayBesideTwoHanded(ItemSlot leftHand)
+    private bool FitsHand(UserSession session, ItemData itemData, byte destinationPosition)
     {
-        if (leftHand.IsEmpty)
-            return true;
-
-        return WeaponRulesOn && gameDataService.GetItem(leftHand.ItemId)?.IsShield() == true;
+        var catalog = catalogSource.Current;
+        return destinationPosition switch
+        {
+            InventoryConstants.RightHand => HandRules.FitsMain(itemData, catalog, session.Class),
+            InventoryConstants.LeftHand => HandRules.FitsOffHand(itemData, catalog, session.Class),
+            _ => false,
+        };
     }
 
-    private static bool IsRightHandSlot(byte slot) =>
-        slot is ItemSlot1HEitherHand or ItemSlot1HRightHand or ItemSlot2HRightHand;
-
-    private static bool IsLeftHandSlot(byte slot) =>
-        slot is ItemSlot1HEitherHand or ItemSlot1HLeftHand or ItemSlot2HLeftHand;
-
-    private static bool AllowsLeftHand(short classId, ItemData itemData)
-    {
-        if (ClassIdHelper.IsWarrior(classId) || ClassIdHelper.IsPriest(classId))
-            return itemData.IsShield();
-
-        if (ClassIdHelper.IsRogue(classId))
-            return itemData.Category == ItemKind.Dagger || itemData.IsBow();
-
-        return !ClassIdHelper.IsMage(classId);
-    }
-
-    private static int WeaponSetSlotFor(byte position) =>
-        position == WeaponSetRightPosition ? InventoryConstants.WeaponSetRight : InventoryConstants.WeaponSetLeft;
-
-    private bool FitsWeaponSet(UserSession session, ItemData itemData, byte position) =>
-        position == WeaponSetRightPosition
-            ? IsValidHandPair(session, itemData, null)
-            : IsValidHandPair(session, null, itemData);
-
-    private bool FitsWeaponSetInstead(UserSession session, ItemSlot incoming, byte position)
+    private bool FitsShieldInstead(UserSession session, ItemSlot incoming)
     {
         if (incoming.IsEmpty)
             return true;
 
         var incomingData = gameDataService.GetItem(incoming.ItemId);
-        return incomingData != null && FitsWeaponSet(session, incomingData, position);
+        return incomingData != null && HandRules.FitsShield(incomingData) && MeetsEquipRequirements(session, incomingData);
     }
 
     private static bool IsValidCospreDestination(ItemData itemData, byte destinationPosition)
@@ -568,8 +528,7 @@ public class ItemInventoryRuleService(
             || FailsClassRequirement(itemData.Class, session.Class))
             return false;
 
-        var style = catalog?.StyleOf(itemData.Num) ?? WeaponStyle.None;
-        if (style != WeaponStyle.None && !style.BelongsTo(session.Class))
+        if (!HandRules.FitsClass(itemData, catalog, session.Class))
             return false;
 
         return itemData.Slot <= HighestHandSlot || MeetsStatRequirements(session, itemData);

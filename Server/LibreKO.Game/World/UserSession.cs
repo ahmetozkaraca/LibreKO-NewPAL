@@ -328,7 +328,9 @@ public class UserSession
 
     public ConcurrentDictionary<int, long> SkillCooldowns { get; } = new();
     public int CastingSkillId { get; set; }
-    public DateTimeOffset WeaponSetSwappedAt { get; set; }
+    public DateTimeOffset ShieldToggledAt { get; set; }
+    public bool ShieldRaised { get; set; }
+    public HandSlots Hands { get; private set; } = HandSlots.Retail;
     public StyleProgress Styles { get; } = new();
     public WeaponStyle ReportedStyle { get; set; }
     public long CastReadyTicks { get; set; }
@@ -429,9 +431,10 @@ public class UserSession
 
     public void RecalculateStats(CoefficientData coefficient, IGameDataService gameData)
     {
+        Hands = HandLayout.Resolve(Inventory, ShieldRaised, gameData);
         Stats = AbilityCalculator.Calculate(
             Level, Strength, Stamina, Dexterity, Intelligence,
-            Class, coefficient, ShieldRules.ForStats(Inventory, gameData), gameData, SkillPoints, TitleBonuses(gameData),
+            Class, coefficient, HandLayout.ForStats(Inventory, Hands), gameData, SkillPoints, TitleBonuses(gameData),
             new RebirthBonus(RebStr, RebSta, RebDex, RebIntel, RebMagic));
         UserSessionMagicState.ApplyBuffBonuses(this, gameData, coefficient);
         MaxHp = Stats.MaxHp;
@@ -538,7 +541,12 @@ public class UserSession
     {
         if (slot < 0 || slot >= Inventory.Length)
             return new ItemSlot();
-        return Inventory[slot];
+        return slot switch
+        {
+            InventoryConstants.RightHand => HandLayout.ItemAt(Inventory, Hands.Right),
+            InventoryConstants.LeftHand => HandLayout.ItemAt(Inventory, Hands.Left),
+            _ => Inventory[slot],
+        };
     }
 
     public int FindSlotForItem(int itemId, IGameDataService gameData, ushort count = 1)

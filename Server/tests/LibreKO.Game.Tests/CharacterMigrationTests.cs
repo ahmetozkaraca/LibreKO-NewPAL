@@ -1,11 +1,13 @@
 ﻿using FluentAssertions;
 using LibreKO.Common.Domain.Entities;
 using LibreKO.Common.Domain.Entities.GameData;
+using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Game.Catalog;
 using LibreKO.Game.Configuration;
 using LibreKO.Game.World;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace LibreKO.Game.Tests;
 
@@ -15,6 +17,8 @@ public sealed class CharacterMigrationTests : GameTestBase, IDisposable
     private const int RetiredSword = 120010000;
     private const int RetiredCostume = 505010000;
     private const int KeptPotion = 389011000;
+    private const int KeptShield = 170110000;
+    private const int KeptBow = 160210000;
     private const int KeptSkill = 105500;
     private const int RetiredSkill = 105515;
 
@@ -22,6 +26,10 @@ public sealed class CharacterMigrationTests : GameTestBase, IDisposable
     private const short KarusMasterWarrior = 106;
     private const short ElMoradKurian = 213;
     private const short ElMoradWarrior = 201;
+    private const short KarusRogue = 102;
+    private const byte SlotEitherHand = 0;
+    private const byte SlotLeftHandOnly = 2;
+    private const byte SlotTwoHandLeft = 4;
     private const int BagSlot = InventoryConstants.InventoryStart;
 
     private readonly string _catalogRoot = Path.Combine(Path.GetTempPath(), "libreko-migration-" + Guid.NewGuid().ToString("N"));
@@ -118,16 +126,124 @@ public sealed class CharacterMigrationTests : GameTestBase, IDisposable
         inventory.Should().NotContain(slot => slot.ItemId == RetiredSword);
     }
 
-    private ServiceProvider Provider(bool catalogOn, bool kurianEnabled)
+    [Fact]
+    public void AShieldInTheLeftHandMovesIntoTheShieldSlot()
+    {
+        using var provider = Provider(catalogOn: true, kurianEnabled: true, weaponRules: true);
+        var character = new Character
+        {
+            Class = KarusMasterWarrior,
+            Items = Items(InventoryConstants.InventoryTotal,
+                (InventoryConstants.RightHand, KeptSword), (InventoryConstants.LeftHand, KeptShield)),
+        };
+
+        var migration = Migrate(provider, character, new Warehouse(), new Account());
+
+        migration.CharacterChanged.Should().BeTrue();
+        var slots = Slots(character.Items, InventoryConstants.InventoryTotal);
+        slots[InventoryConstants.RightHand].ItemId.Should().Be(KeptSword);
+        slots[InventoryConstants.LeftHand].IsEmpty.Should().BeTrue();
+        slots[InventoryConstants.ShieldSlot].ItemId.Should().Be(KeptShield);
+    }
+
+    [Fact]
+    public void TheOldSpareWeaponsReturnToTheBag()
+    {
+        using var provider = Provider(catalogOn: true, kurianEnabled: true, weaponRules: true);
+        var character = new Character
+        {
+            Class = KarusMasterWarrior,
+            Items = Items(InventoryConstants.InventoryTotal,
+                (InventoryConstants.RightHand, KeptSword),
+                (InventoryConstants.ShieldSlot, KeptSword),
+                (InventoryConstants.LegacySpareSlot, KeptShield)),
+        };
+
+        Migrate(provider, character, new Warehouse(), new Account());
+
+        var slots = Slots(character.Items, InventoryConstants.InventoryTotal);
+        slots[InventoryConstants.ShieldSlot].ItemId.Should().Be(KeptShield);
+        slots[InventoryConstants.LegacySpareSlot].IsEmpty.Should().BeTrue();
+        slots[BagSlot].ItemId.Should().Be(KeptSword);
+        slots[InventoryConstants.RightHand].ItemId.Should().Be(KeptSword);
+    }
+
+    [Fact]
+    public void ARetailBowInTheLeftHandMovesIntoTheMainHand()
+    {
+        using var provider = Provider(catalogOn: true, kurianEnabled: true, weaponRules: true);
+        var character = new Character
+        {
+            Class = KarusRogue,
+            Items = Items(InventoryConstants.InventoryTotal, (InventoryConstants.LeftHand, KeptBow)),
+        };
+
+        Migrate(provider, character, new Warehouse(), new Account());
+
+        var slots = Slots(character.Items, InventoryConstants.InventoryTotal);
+        slots[InventoryConstants.RightHand].ItemId.Should().Be(KeptBow);
+        slots[InventoryConstants.LeftHand].IsEmpty.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ALooseWeaponGoesToTheWarehouseWhenTheBagIsFull()
+    {
+        using var provider = Provider(catalogOn: true, kurianEnabled: true, weaponRules: true);
+        var worn = Enumerable.Range(BagSlot, InventoryConstants.HaveMax)
+            .Select(slot => (slot, KeptPotion))
+            .Append((InventoryConstants.RightHand, KeptSword))
+            .Append((InventoryConstants.LegacySpareSlot, KeptSword))
+            .ToArray();
+        var character = new Character { Class = KarusMasterWarrior, Items = Items(InventoryConstants.InventoryTotal, worn) };
+        var warehouse = new Warehouse();
+
+        var migration = Migrate(provider, character, warehouse, new Account());
+
+        migration.WarehouseChanged.Should().BeTrue();
+        Slots(warehouse.Items, UserSession.WarehouseMax)[0].ItemId.Should().Be(KeptSword);
+        Slots(character.Items, InventoryConstants.InventoryTotal)[InventoryConstants.LegacySpareSlot].IsEmpty.Should().BeTrue();
+    }
+
+    [Fact]
+    public void WithTheWeaponRulesOffTheHandsAreLeftAlone()
+    {
+        using var provider = Provider(catalogOn: true, kurianEnabled: true);
+        var items = Items(InventoryConstants.InventoryTotal,
+            (InventoryConstants.RightHand, KeptSword), (InventoryConstants.LeftHand, KeptShield));
+        var character = new Character { Class = KarusMasterWarrior, Items = items };
+
+        var migration = Migrate(provider, character, new Warehouse(), new Account());
+
+        migration.CharacterChanged.Should().BeFalse();
+        character.Items.Should().Equal(items);
+    }
+
+    private ServiceProvider Provider(bool catalogOn, bool kurianEnabled, bool weaponRules = false)
     {
         var provider = CreateProvider(
             _ => { },
-            configureSettings: settings =>
+            gameData =>
+            {
+                gameData.GetItem(KeptSword).Returns(new ItemData
+                {
+                    Num = KeptSword, Slot = SlotEitherHand, Kind = (byte)ItemKind.SwordOneHand,
+                });
+                gameData.GetItem(KeptShield).Returns(new ItemData
+                {
+                    Num = KeptShield, Slot = SlotLeftHandOnly, Kind = (byte)ItemKind.Shield,
+                });
+                gameData.GetItem(KeptBow).Returns(new ItemData
+                {
+                    Num = KeptBow, Slot = SlotTwoHandLeft, Kind = (byte)ItemKind.Bow,
+                });
+            },
+            settings =>
             {
                 settings.Player.KurianEnabled = kurianEnabled;
                 settings.Catalog.Enabled = catalogOn;
                 settings.Catalog.Directory = _catalogRoot;
                 settings.PlayStyles.Enabled = true;
+                settings.WeaponRules.Enabled = weaponRules;
             });
 
         if (!catalogOn)
@@ -136,7 +252,8 @@ public sealed class CharacterMigrationTests : GameTestBase, IDisposable
         var items = Path.Combine(_catalogRoot, ContentCatalog.ItemsFolder);
         Directory.CreateDirectory(items);
         File.WriteAllText(Path.Combine(items, "Items.json"),
-            $"[{{ \"Id\": {KeptSword}, \"Style\": \"WarriorDefence\", \"Tier\": 1 }}, {{ \"Id\": {KeptPotion} }}]");
+            $"[{{ \"Id\": {KeptSword}, \"Style\": \"WarriorDefence\", \"Tier\": 1 }}, {{ \"Id\": {KeptPotion} }}, " +
+            $"{{ \"Id\": {KeptShield}, \"Tier\": 1 }}, {{ \"Id\": {KeptBow}, \"Style\": \"RogueArcher\", \"Tier\": 1 }}]");
         File.WriteAllText(Path.Combine(_catalogRoot, ContentCatalog.RemapFile),
             $"[{{ \"From\": {RetiredSword}, \"To\": {KeptSword} }}, {{ \"From\": {RetiredCostume}, \"To\": 0 }}]");
         File.WriteAllText(Path.Combine(_catalogRoot, ContentCatalog.SkillsFile),
