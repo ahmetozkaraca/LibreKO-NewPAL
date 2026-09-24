@@ -190,7 +190,7 @@ public partial class World
         for (int i = 0; i < _skillCells.Length; i++)
         {
             var s = first + i < skills.Count ? skills[first + i] : null;
-            _skillCells[i].Bind(s, s != null && SkillRequirementMet(s), s != null && SupersedingRank(s) != null);
+            _skillCells[i].Bind(s, s != null && SkillRequirementMet(s));
             _skillCells[i].SetSelected(s != null && s.Id == _skillSelected);
         }
         int pages = CurrentTabPageCount();
@@ -223,9 +223,8 @@ public partial class World
         _skillMpLbl.Text = $"MP consumed : {s.Msp}";
         if (Net.I.PlayStyles.TryGet(s.Id, out var styled))
         {
-            _skillPointLbl.Visible = styled.Page == PlayStyles.Page.Style || SupersedingRank(s) != null;
-            _skillPointLbl.Text = SupersedingRank(s) is { } superseding ? $"Replaced by {superseding.Name}"
-                : Net.I.PlayStyles.IsUsable(styled) ? $"{PlayStyles.StyleName(styled.Style)} : ready"
+            _skillPointLbl.Visible = styled.Page == PlayStyles.Page.Style;
+            _skillPointLbl.Text = Net.I.PlayStyles.IsUsable(styled) ? $"{PlayStyles.StyleName(styled.Style)} : ready"
                 : $"{PlayStyles.StyleName(styled.Style)} : not in this stance";
             _skillLevelLbl.Text = styled.Page == PlayStyles.Page.Mastery
                 ? $"Required Level : {styled.Requirement} (master)"
@@ -379,11 +378,6 @@ public partial class World
         LoadAdminSkillSpins();
     }
 
-    private SkillData.Skill? SupersedingRank(SkillData.Skill s) =>
-        Net.I.PlayStyles.SupersededBy(s.Id, Sheet.Level, IsMasterClass) is { } current ? SkillData.Get(current) : null;
-
-    private static readonly Color SupersededTint = new(1f, 1f, 1f, 0.4f);
-
     private partial class SkillCell : PanelContainer
     {
         public SkillData.Skill? Skill { get; private set; }
@@ -425,15 +419,14 @@ public partial class World
             row.AddChild(_name);
         }
 
-        public void Bind(SkillData.Skill? skill, bool met, bool superseded)
+        public void Bind(SkillData.Skill? skill, bool met)
         {
             Skill = skill;
-            _met = met && !superseded;
+            _met = met;
             Visible = skill != null;
             if (skill == null) { TooltipText = ""; return; }
 
             _icon.Texture = met ? SkillData.Icon(skill.Id) ?? SkillData.EnigmaIcon() : SkillData.EnigmaIcon();
-            _icon.Modulate = superseded ? SupersededTint : Colors.White;
             _name.Text = skill.Name;
             _name.AddThemeColorOverride("font_color", _met ? UiTheme.TextHi : UiTheme.TextLo);
             TooltipText = SkillTooltip(skill);

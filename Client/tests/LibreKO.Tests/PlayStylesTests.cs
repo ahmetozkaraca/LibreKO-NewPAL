@@ -37,18 +37,14 @@ public class PlayStylesTests
         Assert.Equal(new[] { Slash, Hash }, pages[2].SkillIds);
     }
 
-    [Theory]
-    [InlineData(1, Slash)]
-    [InlineData(4, Slash)]
-    [InlineData(5, Hash)]
-    [InlineData(80, Hash)]
-    public void AChainShowsItsHighestOpenRank(int level, int shown)
+    [Fact]
+    public void TheRanksOfAChainShareTheirFirstRanksCooldown()
     {
         var styles = Warrior();
 
-        Assert.Equal(shown, styles.CurrentRank(Slash, level, mastered: false));
-        Assert.Equal(shown, styles.CurrentRank(Hash, level, mastered: false));
-        Assert.Equal(Defense, styles.CurrentRank(Defense, level, mastered: false));
+        Assert.Equal(Slash, styles.CooldownKey(Slash));
+        Assert.Equal(Slash, styles.CooldownKey(Hash));
+        Assert.Equal(Defense, styles.CooldownKey(Defense));
     }
 
     [Fact]
@@ -129,10 +125,6 @@ public class PlayStylesTests
         });
 
         Assert.Equal(new[] { Defense, Resist, Evading }, styles.Pages()[0].SkillIds);
-        Assert.Null(styles.SupersededBy(Defense, ResistLevel, mastered: false));
-        Assert.Equal(Evading, styles.SupersededBy(Defense, EvadingLevel, mastered: false));
-        Assert.Null(styles.SupersededBy(Evading, ResistLevel, mastered: false));
-        Assert.Null(styles.SupersededBy(Resist, EvadingLevel, mastered: false));
     }
 
     [Fact]

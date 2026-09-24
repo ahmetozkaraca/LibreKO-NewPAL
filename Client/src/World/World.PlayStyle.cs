@@ -1,4 +1,4 @@
-﻿﻿using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Godot;
 using LibreKO.Domain;
 
@@ -53,7 +53,6 @@ public partial class World
 
     private bool IsMasterClass => CharacterClassCatalog.Tier(_selfClass) == CharacterClassCatalog.TierMaster;
 
-    private int RankedSkill(int id) => Net.I.PlayStyles.CurrentRank(id, Sheet.Level, IsMasterClass);
 
     private bool SkillUsableNow(SkillData.Skill s) =>
         !Net.I.PlayStyles.TryGet(s.Id, out var styled) || Net.I.PlayStyles.IsUsable(styled);

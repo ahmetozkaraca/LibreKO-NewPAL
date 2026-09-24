@@ -57,26 +57,10 @@ public sealed class PlayStyles
         return slot >= 0 && (UsableStyles & (1 << slot)) != 0;
     }
 
-    public int CurrentRank(int skillId, int characterLevel, bool mastered)
+    public int CooldownKey(int skillId)
     {
         if (!_byId.TryGetValue(skillId, out var entry) || entry.Chain == NoChain) return skillId;
-        Entry? best = null, first = null;
-        foreach (var rank in _entries)
-        {
-            if (rank.Chain != entry.Chain) continue;
-            if (first == null || rank.Requirement < first.Value.Requirement) first = rank;
-            if (IsUnlocked(rank, characterLevel, mastered) && (best == null || rank.Requirement > best.Value.Requirement))
-                best = rank;
-        }
-        return (best ?? first ?? entry).SkillId;
-    }
-
-    public int? SupersededBy(int skillId, int characterLevel, bool mastered)
-    {
-        if (!_byId.TryGetValue(skillId, out var entry) || entry.Chain == NoChain || !IsUnlocked(entry, characterLevel, mastered))
-            return null;
-        int current = CurrentRank(skillId, characterLevel, mastered);
-        return current == skillId ? null : current;
+        return _entries.Where(rank => rank.Chain == entry.Chain).MinBy(rank => rank.Requirement).SkillId;
     }
 
     public List<(string Label, List<int> SkillIds)> Pages()

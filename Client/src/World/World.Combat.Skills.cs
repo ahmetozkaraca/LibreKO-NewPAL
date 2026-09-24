@@ -8,9 +8,8 @@ public partial class World
     private void CastSkill(int id)
     {
         if (_selfDead) return;
-        var s = SkillData.Get(RankedSkill(id));
+        var s = SkillData.Get(id);
         if (s == null) return;
-        id = s.Id;
 
         if (!SkillRequirementMet(s))
         {
@@ -222,7 +221,7 @@ public partial class World
             return;
         }
         if (s.Recast <= 0) return;
-        _skillReady[s.Id] = Now() + s.RecastSeconds;
+        _skillReady[CooldownKey(s)] = Now() + s.RecastSeconds;
     }
 
     private void EnsureSkillCooldown(SkillData.Skill s)
@@ -233,20 +232,22 @@ public partial class World
 
     private void CancelSkillCooldown(SkillData.Skill s)
     {
-        if (!s.IsPotion) _skillReady.Remove(s.Id);
+        if (!s.IsPotion) _skillReady.Remove(CooldownKey(s));
     }
 
     private bool SkillOnCooldown(SkillData.Skill s, double now) =>
         s.IsPotion
             ? now < Net.I.PotionReadyAt
-            : s.Recast > 0 && _skillReady.TryGetValue(s.Id, out double until) && now < until;
+            : s.Recast > 0 && _skillReady.TryGetValue(CooldownKey(s), out double until) && now < until;
+
+    private static int CooldownKey(SkillData.Skill s) => Net.I.PlayStyles.CooldownKey(s.Id);
 
     private SkillData.Skill? GroupCooldownBlocker(SkillData.Skill s, double now)
     {
         if (s.CooldownGroup == 0) return null;
         foreach (var (id, until) in _skillReady)
         {
-            if (id == s.Id || now >= until) continue;
+            if (id == CooldownKey(s) || now >= until) continue;
             var other = SkillData.Get(id);
             if (other != null && other.CooldownGroup == s.CooldownGroup) return other;
         }
@@ -266,7 +267,7 @@ public partial class World
     {
         if (s.IsPotion)
             return Mathf.Clamp((float)((Net.I.PotionReadyAt - now) / PotionCooldownSeconds), 0f, 1f);
-        if (s.Recast <= 0 || !_skillReady.TryGetValue(s.Id, out double until)) return 0f;
+        if (s.Recast <= 0 || !_skillReady.TryGetValue(CooldownKey(s), out double until)) return 0f;
         double left = until - now;
         if (left <= 0) return 0f;
         return Mathf.Clamp((float)(left / s.RecastSeconds), 0f, 1f);
