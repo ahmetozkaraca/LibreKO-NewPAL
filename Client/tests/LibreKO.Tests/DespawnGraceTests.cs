@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
 using LibreKO.Domain;
 using Xunit;
 
@@ -15,6 +16,20 @@ public class DespawnGraceTests
         Assert.True(grace.TryReclaim(4, out var body));
         Assert.Equal("body", body);
         Assert.Equal(0, grace.Count);
+    }
+
+    [Fact]
+    public void EveryParkedEntityCanBeVisited()
+    {
+        var grace = new DespawnGrace<string>();
+        grace.Park(4, "a", 10.0);
+        grace.Park(5, "b", 11.0);
+        var seen = new List<string>();
+
+        grace.ForEach(seen.Add);
+
+        Assert.Equal(new[] { "a", "b" }, seen.OrderBy(s => s));
+        Assert.Equal(2, grace.Count);
     }
 
     [Fact]

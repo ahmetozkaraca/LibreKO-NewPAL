@@ -13,6 +13,11 @@ public sealed class DespawnGrace<T>
 
     public void Park(int id, T item, double now) => _parked[id] = (item, now + Seconds);
 
+    public void ForEach(System.Action<T> action)
+    {
+        foreach (var (item, _) in _parked.Values) action(item);
+    }
+
     public bool TryReclaim(int id, out T item)
     {
         if (_parked.Remove(id, out var parked))

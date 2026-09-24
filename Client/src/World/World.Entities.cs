@@ -41,6 +41,7 @@ public partial class World
         public bool CombatStance;
         public bool Dead;
         public double CorpseRemoveAt;
+        public double LastMoveAt;
         public Vector3 Pos;
         public float Yaw;
         public Vector3 Target;
@@ -386,6 +387,7 @@ public partial class World
     private const float MovePlaybackSeconds = 1.5f;
     private const float MovePlaybackDamp = 0.85f;
     private const float NpcMovePlaybackSeconds = 0.3f;
+    private const float NpcMoveIntervalCap = 1.5f;
     private const float RelistGlideSeconds = 0.5f;
 
     private const float EntityTurnDegPerSec = 720f;
@@ -457,6 +459,10 @@ public partial class World
             RefreshEntityCollision(e);
         }
 
+        double now = Now();
+        float interval = Mathf.Clamp((float)(now - e.LastMoveAt), NpcMovePlaybackSeconds, NpcMoveIntervalCap);
+        e.LastMoveAt = now;
+
         var dest = GroundFor(x, z, y, e.Lift, out e.Grounded);
         float dxKo = x - e.KoX, dzKo = z - e.KoZ;
         float koMove2 = dxKo * dxKo + dzKo * dzKo;
@@ -498,7 +504,7 @@ public partial class World
         e.HasTarget = true;
         float playback = dist / MovePlaybackSeconds * MovePlaybackDamp;
         if (e.IsNpc && velHint > 0.01f)
-            playback = Mathf.Max(velHint, dist / NpcMovePlaybackSeconds);
+            playback = Mathf.Max(velHint, dist / interval);
         e.Speed = Mathf.Abs(velHint) > 0.01f ? playback : 0f;
     }
 
@@ -508,6 +514,12 @@ public partial class World
 
     private const float EntityRenderDist = 160f;
     private const float EntityRenderFade = 30f;
+
+    private void ReapplyEntityRanges()
+    {
+        foreach (var e in _ents.Values) ApplyEntityRenderCost(e.Body);
+        _parked.ForEach(e => ApplyEntityRenderCost(e.Body));
+    }
 
     private static void ApplyEntityRenderCost(Node3D body)
     {

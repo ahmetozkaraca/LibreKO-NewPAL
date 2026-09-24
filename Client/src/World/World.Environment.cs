@@ -157,6 +157,7 @@ public partial class World
         _scenery?.ApplyViewDistance(Config.ViewDistance);
         if (_terrain != null) _water?.ApplyRange(_terrain.RenderDistance);
         ApplyCameraRange();
+        ReapplyEntityRanges();
     }
 
     private void OnGraphicsChanged()
