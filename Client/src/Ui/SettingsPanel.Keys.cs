@@ -34,6 +34,7 @@ public partial class SettingsPanel : CanvasLayer
         BindGroup? section = null;
         foreach (var entry in KeyBinds.All)
         {
+            if (!KeyBinds.Allows(entry.Action, Net.I?.Features ?? FeatureSet.AllEnabled)) continue;
             if (section != entry.Group)
             {
                 section = entry.Group;

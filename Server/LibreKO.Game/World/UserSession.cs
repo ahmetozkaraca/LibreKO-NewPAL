@@ -240,6 +240,14 @@ public class UserSession
     public short PremiumTime => Account.RemainingHoursUntil(PremiumExpiry);
     public byte PremiumType => PremiumTime > 0 ? PremiumService : (byte)0;
 
+    public void ExtendPremium(byte premiumType, TimeSpan duration, DateTime now)
+    {
+        var standing = PremiumService == premiumType && PremiumExpiry > now ? PremiumExpiry!.Value : now;
+        PremiumService = premiumType;
+        PremiumExpiry = standing + duration;
+        AccountStatus = AccountStatusPremium;
+    }
+
     public const byte DrakiStageMin = 1;
     public const byte DrakiStageMax = 5;
     public const byte DrakiSubStageMin = 1;

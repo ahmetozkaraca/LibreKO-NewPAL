@@ -355,6 +355,7 @@ public class GamePacketHandler(
                 continue;
 
             await zoneTransitionService.SendZoneAbilityAsync(session);
+            await client.SendPacket(ClientSettingsPacketWriter.DisabledFeatures((uint)settings.Value.Features.Disabled));
             await adminPanelPacketCoordinator.SendGrantAsync(session);
             await worldPacketCoordinator.SendRegionUserListAsync(session);
             await worldPacketCoordinator.SendNpcRegionListAsync(session);

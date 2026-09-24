@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace LibreKO.Network;
 
@@ -6,13 +6,21 @@ public partial class Net
 {
     private const byte ClientSettingsSubGetLanguage = 1;
     private const byte ClientSettingsSubSetLanguage = 2;
+    private const byte ClientSettingsSubDisabledFeatures = 3;
 
     public event Action<bool, GameLanguage>? LanguageEvent;
+
+    public FeatureSet Features { get; private set; } = FeatureSet.AllEnabled;
 
     private void HandleClientSettings(Packet p)
     {
         if (p.RemainingBytes < 1) return;
         byte sub = p.ReadByte();
+        if (sub == ClientSettingsSubDisabledFeatures)
+        {
+            Features = FeatureSwitches.Read(p);
+            return;
+        }
         if (sub != ClientSettingsSubSetLanguage) return;
 
         bool accepted = (p.RemainingBytes >= 1 ? p.ReadByte() : 0) != 0;

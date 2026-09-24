@@ -236,6 +236,10 @@ public class PlayerProgressionService(
         if (session.PremiumType == 0)
             return 0;
 
+        var store = settings.Value.Store;
+        if (store.IsStorePremium(session.PremiumType))
+            return store.PremiumExpPercent;
+
         foreach (var entry in gameDataService.PremiumItemExpTable)
         {
             if (entry.Type == session.PremiumType

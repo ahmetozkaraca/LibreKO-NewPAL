@@ -1,4 +1,4 @@
-using System.Collections.Frozen;
+﻿using System.Collections.Frozen;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
@@ -16,7 +16,7 @@ public class GlobalMapPacketCoordinator(
     SessionManager sessionManager,
     ILogger<GlobalMapPacketCoordinator> logger) : IGlobalMapPacketCoordinator
 {
-    private const byte GlobalMapSubList = 1;
+    internal const byte GlobalMapSubList = 1;
     private const int PopulationCacheSeconds = 10;
 
     // ownerNation: 0 = neutral/contested, 1 = Karus, 2 = ElMorad (matches AccountNation).

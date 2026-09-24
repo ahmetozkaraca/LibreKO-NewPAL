@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Logging;
@@ -15,9 +15,9 @@ public class DisguisePacketCoordinator(
     SessionManager sessionManager,
     ILogger<DisguisePacketCoordinator> logger) : IDisguisePacketCoordinator
 {
-    private const byte DisguiseSubList = 1;
-    private const byte DisguiseSubApply = 2;
-    private const byte DisguiseSubRemove = 3;
+    internal const byte DisguiseSubList = 1;
+    internal const byte DisguiseSubApply = 2;
+    internal const byte DisguiseSubRemove = 3;
 
     // disguiseId -> display name. Static catalog of available costumes.
     private static readonly (int Id, string Name)[] DisguiseCatalog =

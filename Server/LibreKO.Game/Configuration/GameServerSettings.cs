@@ -40,6 +40,11 @@ public class GameServerSettings : IConnectionLimitsOwner
 
     public PlayStyleSettings PlayStyles { get; set; } = new();
 
+    public FeatureSettings Features { get; set; } = new();
+
+    [ValidateObjectMembers]
+    public StoreSettings Store { get; set; } = new();
+
     public ConnectionLimitsSettings Connections { get; set; } = new();
 
     [ValidateObjectMembers]

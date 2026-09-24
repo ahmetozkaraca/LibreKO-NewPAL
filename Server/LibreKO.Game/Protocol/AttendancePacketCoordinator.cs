@@ -1,4 +1,4 @@
-using LibreKO.Common.Domain.Entities.GameData;
+﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
@@ -19,10 +19,10 @@ public class AttendancePacketCoordinator(
     ILogger<AttendancePacketCoordinator> logger) : IAttendancePacketCoordinator
 {
 
-    private const uint BoardChannel = 0;
+    internal const uint BoardChannel = 0;
 
     private const uint ResultOk = 1;
-    private const uint ResultFailed = 0;
+    internal const uint ResultFailed = 0;
     internal const uint ResultInventoryFull = 21;
     internal const uint ResultTooHeavy = 22;
 

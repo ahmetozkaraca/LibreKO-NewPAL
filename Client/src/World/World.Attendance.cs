@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 using LibreKO.Domain;
 using LibreKO.Network;
 
@@ -71,7 +71,9 @@ public partial class World
         BuildAttendancePanel();
         Net.I.AttendanceBoardEvent += OnAttendanceBoard;
         Net.I.AttendanceFailedEvent += OnAttendanceFailed;
-        Net.I.SendAttendanceBoardRequest();
+        bool enabled = Net.I.Features.IsEnabled(GameFeature.Attendance);
+        _attendanceGiftLayer.Visible = enabled;
+        if (enabled) Net.I.SendAttendanceBoardRequest();
     }
 
     private void BuildAttendanceGift()

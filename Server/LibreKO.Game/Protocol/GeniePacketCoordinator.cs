@@ -14,8 +14,8 @@ public class GeniePacketCoordinator(
     SessionManager sessionManager,
     IRewardDrawService rewardDraws) : IGeniePacketCoordinator
 {
-    private const byte GenieSubStatus = 1;
-    private const byte GenieSubClaim = 2;
+    internal const byte GenieSubStatus = 1;
+    internal const byte GenieSubClaim = 2;
 
     private static readonly (int MinLevel, string Tip)[] GenieTips =
     {

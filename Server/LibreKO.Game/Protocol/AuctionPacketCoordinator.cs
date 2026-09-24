@@ -15,11 +15,11 @@ public class AuctionPacketCoordinator(
     SessionManager sessionManager,
     ILogger<AuctionPacketCoordinator> logger) : IAuctionPacketCoordinator
 {
-    private const byte AuctionSubList = 1;
-    private const byte AuctionSubRegister = 2;
-    private const byte AuctionSubBid = 3;
-    private const byte AuctionSubBuyout = 4;
-    private const byte AuctionSubCancel = 5;
+    internal const byte AuctionSubList = 1;
+    internal const byte AuctionSubRegister = 2;
+    internal const byte AuctionSubBid = 3;
+    internal const byte AuctionSubBuyout = 4;
+    internal const byte AuctionSubCancel = 5;
 
     public const int MaxLotsPerSeller = 10;
     public const int MaxLots = 500;

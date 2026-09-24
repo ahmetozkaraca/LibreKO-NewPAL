@@ -14,8 +14,8 @@ public class FortunePacketCoordinator(
     SessionManager sessionManager,
     IRewardDrawService rewardDraws) : IFortunePacketCoordinator
 {
-    private const byte FortuneSubStatus = 1;
-    private const byte FortuneSubDraw = 2;
+    internal const byte FortuneSubStatus = 1;
+    internal const byte FortuneSubDraw = 2;
 
     public async Task HandleAsync(IClient client, Packet packet)
     {

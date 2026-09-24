@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
@@ -16,7 +16,7 @@ public class FishingHallPacketCoordinator(
     SessionManager sessionManager,
     ILogger<FishingHallPacketCoordinator> logger) : IFishingHallPacketCoordinator
 {
-    private const byte FishingHallSubList = 1;
+    internal const byte FishingHallSubList = 1;
 
     // How many top anglers the leaderboard reports.
     private const int FishingHallTopCount = 10;

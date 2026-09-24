@@ -1,10 +1,12 @@
 ﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Configuration;
 using LibreKO.Game.Scripting;
 using LibreKO.Quests.Runtime;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 using LibreKO.Game.Protocol.Writers;
 
@@ -23,6 +25,7 @@ public class QuestNpcInteractionService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
     IQuestDialogRunner dialogRunner,
+    IOptions<GameServerSettings> settings,
     ILogger<QuestNpcInteractionService> logger) : IQuestNpcInteractionService
 {
     private const byte WarehouseRequest = 0x10;
@@ -184,7 +187,10 @@ public class QuestNpcInteractionService(
 
     private async Task<bool> TryHandleNpcUiAsync(IClient client, NpcInstance npc, NpcData npcData)
     {
-        Packet? response = npc.NpcId == NpcData.MakeupArtist ? PreGamePacketWriter.ChangeHairShop() : npcData.NpcType switch
+        var features = settings.Value.Features;
+        Packet? response = npc.NpcId == NpcData.MakeupArtist && features.IsEnabled(GameFeature.BeautyShop)
+            ? PreGamePacketWriter.ChangeHairShop()
+            : npcData.NpcType switch
         {
             NpcData.TypeTradeMerchant => BuildTradeNpcPacket(npcData),
             NpcData.TypeRepairMerchant => BuildRepairNpcPacket(npcData),
@@ -192,7 +198,7 @@ public class QuestNpcInteractionService(
             NpcData.TypeClanCape => BuildClanCapePacket(),
             NpcData.TypeWarehouse => BuildWarehousePacket(),
             NpcData.TypeClassChange => BuildClassChangePacket(),
-            NpcData.TypeChaoticGenerator => BuildChaoticGeneratorPacket(npc),
+            NpcData.TypeChaoticGenerator when features.IsEnabled(GameFeature.ChaoticGenerator) => BuildChaoticGeneratorPacket(npc),
             _ => null
         };
 

@@ -108,7 +108,8 @@ public partial class World
         AddAdminTab(tabBar, "Class", BuildAdminClassTab());
         AddAdminTab(tabBar, "Skills", BuildAdminSkillsTab());
         AddAdminTab(tabBar, "Zones", BuildAdminZonesTab());
-        AddAdminTab(tabBar, "Races", BuildAdminCollectionRaceTab());
+        if (Net.I.Features.IsEnabled(GameFeature.CollectionRace))
+            AddAdminTab(tabBar, "Races", BuildAdminCollectionRaceTab());
 
         root.AddChild(new HSeparator());
         _admStatusLbl = UiTheme.Text("", 12, UiTheme.TextLo);

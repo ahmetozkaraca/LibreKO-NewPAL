@@ -42,7 +42,7 @@ public partial class World
         Net.I.CollectionRaceCompletedEvent += OnCollectionRaceCompleted;
         Net.I.CollectionRaceCloseEvent += OnCollectionRaceClose;
 
-        Net.I.SendCollectionRaceRequest();
+        if (Net.I.Features.IsEnabled(GameFeature.CollectionRace)) Net.I.SendCollectionRaceRequest();
     }
 
     private void BuildCollectionRaceWindow()

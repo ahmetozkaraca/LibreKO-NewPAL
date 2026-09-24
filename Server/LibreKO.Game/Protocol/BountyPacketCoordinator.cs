@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using LibreKO.Common.Infrastructure.Network;
@@ -18,9 +18,9 @@ public class BountyPacketCoordinator(
     IUserNotificationService userNotification,
     ILogger<BountyPacketCoordinator> logger) : IBountyPacketCoordinator
 {
-    private const byte BountySubList = 1;
-    private const byte BountySubPost = 2;
-    private const byte BountySubClaim = 3;
+    internal const byte BountySubList = 1;
+    internal const byte BountySubPost = 2;
+    internal const byte BountySubClaim = 3;
 
     private const int BountyMinReward = 1;
     private const int BountyMaxReward = 100_000_000;

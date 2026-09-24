@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Logging;
@@ -15,9 +15,9 @@ public class ForcesPacketCoordinator(
     SessionManager sessionManager,
     ILogger<ForcesPacketCoordinator> logger) : IForcesPacketCoordinator
 {
-    private const byte ForcesSubStatus = 1;
-    private const byte ForcesSubJoin = 2;
-    private const byte ForcesSubLeave = 3;
+    internal const byte ForcesSubStatus = 1;
+    internal const byte ForcesSubJoin = 2;
+    internal const byte ForcesSubLeave = 3;
 
     // Rank thresholds (force points needed to reach each rank). Rank 0 = "Recruit" / not yet ranked.
     private static readonly int[] ForcesRankPoints = { 0, 100, 300, 700, 1500, 3000 };
