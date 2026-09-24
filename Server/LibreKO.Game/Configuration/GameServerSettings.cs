@@ -1,6 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using LibreKO.Common.Gameplay;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.World;
 using Microsoft.Extensions.Options;
 
 namespace LibreKO.Game.Configuration;
@@ -142,6 +143,8 @@ public class PlayerSettings
     [Range(1, 83)]
     public int MaxLevel { get; set; } = 83;
 
+    public bool KurianEnabled { get; set; } = true;
+
     [Range(1, int.MaxValue)]
     public int AutoSaveDelaySeconds { get; set; } = DefaultAutoSaveDelaySeconds;
 
@@ -153,6 +156,8 @@ public class PlayerSettings
 
     [Range(1, int.MaxValue)]
     public int MpGainDelaySeconds { get; set; } = 5;
+
+    public bool AllowsClass(short classId) => KurianEnabled || !ClassIdHelper.IsPortuKurian(classId);
 }
 
 public class GlobalSettings
