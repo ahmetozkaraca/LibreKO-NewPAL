@@ -6,6 +6,7 @@ using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Common.Tests;
 using LibreKO.Game.Catalog;
 using LibreKO.Game.Protocol;
+using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -329,6 +330,28 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
     }
 
     [Fact]
+    public async Task CastingABuffObeysItsSlotAndTellsTheClientWhatItReplaced()
+    {
+        using var provider = Provider();
+        var buffs = provider.GetRequiredService<CatalogContentFilter>().FilterBuffs(new Dictionary<int, MagicType4Data>());
+        provider.GetRequiredService<IGameDataService>().MagicType4Table.Returns(buffs);
+        var player = Player(provider, 9518, out var sent);
+        player.Class = 101;
+
+        await CastOnSelf(provider, player, Guard);
+        await CastOnSelf(provider, player, GuardPlus);
+
+        player.ActiveBuffs.Keys.Should().Equal(GuardPlus);
+        sent.Should().Contain(packet => IsExpiryOf(packet, BuffType.Ac), "the replaced Guard leaves the buff bar");
+
+        await CastOnSelf(provider, player, Guard);
+        await CastOnSelf(provider, player, GuardPlus);
+
+        player.ActiveBuffs.Keys.Should().Equal(GuardPlus);
+        player.ActiveBuffs[GuardPlus].BonusAcPct.Should().Be(GuardPlusPct, "neither a weaker buff nor a recast gets through");
+    }
+
+    [Fact]
     public void APartyBuffReachesTheNearbyParty()
     {
         using var provider = Provider();
@@ -467,6 +490,19 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
         monster.Hp = MonsterHp;
         monster.EvadeRate = 1;
         return monster;
+    }
+
+    private static Task CastOnSelf(ServiceProvider provider, UserSession player, int skillId) =>
+        provider.GetRequiredService<IMagicStatusEffectService>().ExecuteAsync(
+            player, new MagicData { Id = skillId, Type1 = (byte)MagicSkillType.Buff, Moral = (byte)SkillMoral.Self },
+            MagicSkillType.Buff, skillId, player.CharacterId, new int[EffectData], MagicCharge.Prepaid);
+
+    private static bool IsExpiryOf(Packet packet, BuffType buffType)
+    {
+        packet.ResetOffset();
+        return packet.GetOpcode() == (byte)GameOpcodes.GS_MAGIC_PROCESS
+            && packet.ReadByte() == (byte)MagicProcessOpcode.DurationExpired
+            && packet.ReadByte() == (byte)buffType;
     }
 
     private static void Hold(UserSession player, int skillId, BuffType buffType, int casterId) =>

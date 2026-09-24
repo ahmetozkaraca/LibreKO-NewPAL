@@ -180,8 +180,11 @@ public class MagicStatusEffectService(
         foreach (var recipient in buffRules.Recipients(caster, target, magic, type4Data))
         {
             var duration = cursesAnother ? crowdControl.DurationAgainst(skillId, type4Data.Duration, recipient) : type4Data.Duration;
-            if (!ApplyBuff(caster, recipient, skillId, type4Data, isDebuff, duration))
+            if (ApplyBuff(caster, recipient, skillId, type4Data, isDebuff, duration) is not { } replaced)
                 continue;
+
+            if (replaced)
+                await recipient.Client.SendPacket(MagicProcessPacketWriter.CreateDurationExpired((byte)buffType));
 
             landed = true;
             logger.LogDebug("Buff {SkillId} applied to {Name} type={BuffType} duration={Duration}s",
@@ -208,7 +211,7 @@ public class MagicStatusEffectService(
             await SendMagicFailAsync(caster, skillId);
     }
 
-    private bool ApplyBuff(
+    private bool? ApplyBuff(
         UserSession caster, UserSession target, int skillId, MagicType4Data type4Data, bool isDebuff, short duration)
     {
         var buffType = (BuffType)type4Data.BuffType;
@@ -245,12 +248,13 @@ public class MagicStatusEffectService(
             BonusAttackSpeed = type4Data.AttackSpeed
         };
 
-        return target.WithLock(recipient =>
+        return target.WithLock<bool?>(recipient =>
         {
             if (recipient.Hp <= 0 || (!isDebuff && buffRules.Blocks(recipient, skillId, type4Data))
                 || crowdControl.IsImmune(caster, recipient, type4Data))
-                return false;
+                return null;
 
+            var replaced = false;
             if (buffType != BuffType.None)
             {
                 foreach (var existing in recipient.ActiveBuffs
@@ -258,14 +262,14 @@ public class MagicStatusEffectService(
                     .Select(entry => entry.Key)
                     .ToList())
                 {
-                    recipient.ActiveBuffs.TryRemove(existing, out _);
+                    replaced |= recipient.ActiveBuffs.TryRemove(existing, out _);
                 }
             }
 
             recipient.ActiveBuffs[skillId] = buff;
             recipient.RecalculateStatsWithBuffs(gameDataService);
             crowdControl.GrantImmunity(caster, recipient, type4Data, duration);
-            return true;
+            return replaced;
         });
     }
 

@@ -124,8 +124,8 @@ public sealed class CatalogDataTests
             .ToList();
         var attack = warrior.Where(skill => skill.Style == WeaponStyle.WarriorAttack).ToList();
 
-        attack.Count(skill => skill.Side == CatalogSide.Right && skill.Strike != null).Should().Be(AttackColumnSize);
-        attack.Count(skill => skill.Side == CatalogSide.Left).Should().Be(AttackColumnSize);
+        attack.Count(skill => skill.Side == CatalogSide.Left && skill.Strike != null).Should().Be(AttackColumnSize);
+        attack.Count(skill => skill.Side == CatalogSide.Right).Should().Be(AttackColumnSize);
         attack.Count(skill => skill.CooldownGroup == WarriorSupportGroup).Should().Be(AttackColumnSize - 1, "Binding stays out of the lock");
         warrior.Count(skill => skill.Style == WeaponStyle.WarriorDefence).Should().Be(DefenceSkills);
         warrior.Count(skill => skill.Page == CatalogSkillPage.Mastery).Should().Be(MasterySkills);
