@@ -169,6 +169,9 @@ public class MagicPacketCoordinator(
             return;
         }
 
+        if (!isVolley)
+            magicTimingService.OnFlightLaunched(session, magic);
+
         if (isVolley)
         {
             var arrows = VolleySize(magic);
@@ -249,7 +252,7 @@ public class MagicPacketCoordinator(
             session,
             magic,
             new MagicCastBinding(targetId, new int[MagicProcessPacketWriter.PayloadSlotCount]),
-            (float)(magicTimingService.CastDuration(session, magic) + MagicTimingService.ArrowFlightAllowance).TotalSeconds);
+            (float)(magicTimingService.CastDuration(session, magic) + MagicTimingService.ProjectileFlightAllowance).TotalSeconds);
         if (hit.Binding == null)
         {
             await SendMagicFailAsync(session, magic.Id);
@@ -264,7 +267,7 @@ public class MagicPacketCoordinator(
     private void Abort(UserSession session, MagicData magic)
     {
         session.CombatActions.CastBindings.TryGetValue(magic.Id, out var binding);
-        if (!AbandonCast(session, magic.Id))
+        if (binding is { HasFlown: true } || !AbandonCast(session, magic.Id))
             return;
 
         worldEvents.Magic(
@@ -349,8 +352,9 @@ public class MagicPacketCoordinator(
             || (bound.TargetId != targetId && (SkillMoral)magic.Moral != SkillMoral.Self))
             return null;
 
-        return magicTargetingService.CheckRelease(
-            session, magic, bound, (float)magicTimingService.CastDuration(session, magic).TotalSeconds).Binding;
+        var drift = magicTimingService.CastDuration(session, magic)
+            + (bound.HasFlown ? MagicTimingService.ProjectileFlightAllowance : TimeSpan.Zero);
+        return magicTargetingService.CheckRelease(session, magic, bound, (float)drift.TotalSeconds).Binding;
     }
 
     private MagicCost CastCost(MagicData magic) =>

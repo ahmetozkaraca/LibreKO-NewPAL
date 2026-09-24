@@ -175,19 +175,22 @@ public partial class World
     private static float ProjectileSpeedFor(string? fxName) =>
         Mathf.Max(fxName != null ? Fx.AuthoredVelocity(fxName) : 0f, ProjectileFxSpeed);
 
-    private double ProjectileTravelTime(int casterId, int targetId, string? fxName)
+    private Vector3? AreaImpactPoint(short[] data) =>
+        data.Length > 2 ? GroundPos(data[0], data[2], 0f, 0f) : null;
+
+    private double ProjectileTravelTime(int casterId, int targetId, string? fxName, Vector3? impact = null)
     {
         var from = WorldPosOf(casterId);
-        var to = WorldPosOf(targetId);
+        var to = impact ?? WorldPosOf(targetId);
         if (from == null || to == null) return FallbackTravelSeconds;
         return Mathf.Clamp(from.Value.DistanceTo(to.Value) / ProjectileSpeedFor(fxName), MinTravelSeconds, MaxTravelSeconds);
     }
 
-    private void SpawnFxProjectile(FxCast cast, int targetId, string fxName, float lateral = 0f)
+    private void SpawnFxProjectile(FxCast cast, int targetId, string fxName, float lateral = 0f, Vector3? impact = null)
     {
         var lift = new Vector3(0f, ProjectileFxHeight, 0f);
         var from = WorldPosOf(cast.Caster);
-        var to = WorldPosOf(targetId);
+        var to = impact ?? WorldPosOf(targetId);
         if (from == null || to == null)
         {
             int anchorId = targetId == 0 ? cast.Caster : targetId;
@@ -227,8 +230,8 @@ public partial class World
             case ImpactFxPlacement.OnEntity:
                 SpawnOwnedFx(entityId, SkillFxImpactPhase, fxName, targetPart, cast, oneShot: true);
                 return true;
-            case ImpactFxPlacement.AtImpactPoint when data.Length > 2:
-                EmitGroundFx(cast, fxName, GroundPos(data[0], data[2], 0f, 0f));
+            case ImpactFxPlacement.AtImpactPoint when AreaImpactPoint(data) is { } point:
+                EmitGroundFx(cast, fxName, point);
                 return true;
             default:
                 return false;
