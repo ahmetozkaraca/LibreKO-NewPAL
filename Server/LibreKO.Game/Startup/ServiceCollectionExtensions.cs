@@ -3,6 +3,7 @@ using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Common.Infrastructure.Persistence;
 using LibreKO.Common.Infrastructure.Persistence.Seed;
 using LibreKO.Common.Gameplay;
+using LibreKO.Game.Catalog;
 using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.Scripting;
@@ -31,6 +32,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<GameDataSeedRunner>();
         services.AddSingleton<IPatchRepository, PatchRepository>();
         services.AddSingleton<IServerRepository, ServerRepository>();
+        services.AddSingleton<IGameContentFilter, CatalogContentFilter>();
         services.AddSingleton<IGameDataService, GameDataService>();
         return services;
     }

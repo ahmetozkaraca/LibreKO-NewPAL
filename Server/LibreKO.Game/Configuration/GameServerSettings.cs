@@ -32,6 +32,8 @@ public class GameServerSettings : IConnectionLimitsOwner
 
     public SeedingSettings Seeding { get; set; } = new();
 
+    public ContentCatalogSettings Catalog { get; set; } = new();
+
     public ConnectionLimitsSettings Connections { get; set; } = new();
 
     [ValidateObjectMembers]
