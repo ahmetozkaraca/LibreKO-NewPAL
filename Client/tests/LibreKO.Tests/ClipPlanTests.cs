@@ -93,4 +93,23 @@ public class ClipPlanTests
         Assert.Empty(plan.Looping);
         Assert.Empty(plan.OnceTwins);
     }
+
+    [Fact]
+    public void AnActionFromALoopReturnsToThatLoop()
+    {
+        Assert.Equal("run", ClipPlan.ReturnTo("run", currentLoops: true, lastLoop: "basic"));
+    }
+
+    [Fact]
+    public void AnActionThatInterruptsAnotherReturnsToTheLastLoop()
+    {
+        Assert.Equal("basic", ClipPlan.ReturnTo("attack_sword0_A@once", currentLoops: false, lastLoop: "basic"));
+    }
+
+    [Fact]
+    public void NothingIsQueuedWithoutAnyLoopToReturnTo()
+    {
+        Assert.Null(ClipPlan.ReturnTo("", currentLoops: false, lastLoop: ""));
+        Assert.Null(ClipPlan.ReturnTo("dead0", currentLoops: false, lastLoop: ""));
+    }
 }

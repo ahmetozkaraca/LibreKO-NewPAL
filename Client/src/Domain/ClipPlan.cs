@@ -35,6 +35,11 @@ public sealed class ClipPlan
         return plan;
     }
 
+    public static string? ReturnTo(string current, bool currentLoops, string lastLoop) =>
+        current.Length > 0 && currentLoops ? current
+        : lastLoop.Length > 0 ? lastLoop
+        : null;
+
     private static void Collect(IReadOnlyCollection<int> slots, IReadOnlyCollection<string> names,
         IReadOnlySet<string> clips, IReadOnlyDictionary<int, string> byIndex, HashSet<string> into)
     {

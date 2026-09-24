@@ -14,8 +14,8 @@ public class CapeBudgetTests
         return simulate;
     }
 
-    private static ClothCandidate At(float distance, bool eligible = true, bool active = false) =>
-        new(distance * distance, eligible, active);
+    private static ClothCandidate At(float distance, bool eligible = true, bool active = false, bool priority = false) =>
+        new(distance * distance, eligible, active, priority);
 
     [Fact]
     public void OnlyTheNearestCapesAreSimulated()
@@ -69,5 +69,25 @@ public class CapeBudgetTests
 
         Assert.True(simulate[^2]);
         Assert.False(simulate[^1]);
+    }
+
+    [Fact]
+    public void TheLocalCapeKeepsSimulatingInACrowd()
+    {
+        var candidates = Enumerable.Range(1, CapeBudget.MaxSimulated + 5).Select(i => At(i * 0.5f)).ToList();
+        candidates.Add(At(CapeBudget.Range * 0.5f, priority: true));
+
+        var simulate = Choose(candidates.ToArray());
+
+        Assert.True(simulate[^1]);
+        Assert.Equal(CapeBudget.MaxSimulated, simulate.Count(s => s));
+    }
+
+    [Fact]
+    public void AHiddenLocalCapeStillFreezes()
+    {
+        var simulate = Choose(At(3f, eligible: false, priority: true), At(5f));
+
+        Assert.Equal(new[] { false, true }, simulate);
     }
 }

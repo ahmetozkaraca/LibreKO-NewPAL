@@ -39,7 +39,7 @@ public partial class Cape : MeshInstance3D
         {
             bool eligible = cape.Schedulable();
             float distanceSq = eligible ? cape._bodyRoot.GlobalPosition.DistanceSquaredTo(camera) : float.MaxValue;
-            Candidates.Add(new ClothCandidate(distanceSq, eligible, cape._simulating));
+            Candidates.Add(new ClothCandidate(distanceSq, eligible, cape._simulating, cape._highDetail));
         }
         if (_chosen.Length < Candidates.Count) _chosen = new bool[Candidates.Count];
         CapeBudget.Choose(Candidates, _chosen, Ranked);

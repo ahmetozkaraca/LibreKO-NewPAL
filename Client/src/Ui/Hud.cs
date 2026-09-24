@@ -54,13 +54,15 @@ public partial class StatBar : Control
         _text.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(_text);
         Resized += QueueRedraw;
-        VisibilityChanged += () => SetProcess(_ribbon != RibbonKind.None && IsVisibleInTree());
-        SetProcess(_ribbon != RibbonKind.None);
+        VisibilityChanged += RefreshFlow;
     }
+
+    public override void _Ready() => RefreshFlow();
+
+    private void RefreshFlow() => SetProcess(_ribbon != RibbonKind.None && IsVisibleInTree());
 
     public override void _Process(double delta)
     {
-        if (_ribbon == RibbonKind.None) return;
         _flowTime = Mathf.PosMod(_flowTime + (float)delta, FlowWrapSeconds);
         int frame = (int)(_flowTime * RibbonRedrawsPerSecond);
         if (frame == _flowFrame) return;

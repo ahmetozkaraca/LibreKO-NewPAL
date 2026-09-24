@@ -2,7 +2,7 @@
 
 namespace LibreKO.Domain;
 
-public readonly record struct ClothCandidate(float DistanceSq, bool Eligible, bool Active);
+public readonly record struct ClothCandidate(float DistanceSq, bool Eligible, bool Active, bool Priority);
 
 public static class CapeBudget
 {
@@ -11,6 +11,8 @@ public static class CapeBudget
     public const float RangeHysteresis = 2f;
     public const float ActiveBias = 0.8f;
     public const double PassInterval = 0.2;
+
+    private const float PriorityRank = -1f;
 
     public static void Choose(IReadOnlyList<ClothCandidate> candidates, bool[] simulate, List<int> ranked)
     {
@@ -27,5 +29,7 @@ public static class CapeBudget
     }
 
     private static float Rank(ClothCandidate candidate) =>
-        candidate.Active ? candidate.DistanceSq * ActiveBias : candidate.DistanceSq;
+        candidate.Priority ? PriorityRank
+        : candidate.Active ? candidate.DistanceSq * ActiveBias
+        : candidate.DistanceSq;
 }

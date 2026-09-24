@@ -591,7 +591,7 @@ public partial class World
         if (_capeMyClan.InClan && _capeMyClan.ClanId == clanId && clanId != 0)
         {
             var me = Net.I.LastEnter;
-            DressCape(_selfVisual, capeId, r, g, b, me.Authority == 0, me.Race);
+            DressCape(_selfVisual, capeId, r, g, b, me.Authority == 0, me.Race, highDetail: true);
         }
     }
 }

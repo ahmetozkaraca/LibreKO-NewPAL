@@ -36,6 +36,7 @@ public partial class World
 
         public AnimClips Clips { get; }
         public string Playing = "";
+        public string Loop = "";
         public int Plays;
     }
 
@@ -247,6 +248,7 @@ public partial class World
         {
             track.Playing = play;
             track.Plays++;
+            if (loop) track.Loop = play;
         }
         return play;
     }

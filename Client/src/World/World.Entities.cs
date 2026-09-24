@@ -724,7 +724,7 @@ public partial class World
     private void OnOut(int id)
     {
         _spawnQueue.Remove(id);
-        _pendingRedress.Remove(id);
+        bool redressPending = _pendingRedress.Remove(id);
         if (!_ents.Remove(id, out var e)) return;
         StateVisualForgetEntity(id);
         StealthForgetEntity(id);
@@ -732,7 +732,7 @@ public partial class World
         bool hasStall = _stalls.ContainsKey(id);
         ForgetStall(id);
         EndRemoteGather(id);
-        if (hasStall || e.RigAnim != null)
+        if (hasStall || redressPending || e.RigAnim != null)
         {
             DisposeEntity(e);
             return;
@@ -782,6 +782,7 @@ public partial class World
         e.HasTarget = true;
         e.Speed = 0f;
         e.KoX = info.X; e.KoZ = info.Z; e.KoY = info.Y;
+        e.SpawnX = info.X; e.SpawnZ = info.Z; e.SpawnY = info.Y; e.SpawnDir = info.Dir;
         e.Attackable = info.Attackable;
         e.Level = info.Level;
         e.Nation = info.Nation;

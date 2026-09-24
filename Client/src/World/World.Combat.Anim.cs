@@ -216,8 +216,10 @@ public partial class World
     private static string? ReturnClip(AnimationPlayer anim)
     {
         string current = anim.CurrentAnimation;
-        return current.Length > 0 && anim.GetAnimation(current) is { LoopMode: not Animation.LoopModeEnum.None }
-            ? current : null;
+        bool loops = current.Length > 0
+                     && anim.GetAnimation(current) is { LoopMode: not Animation.LoopModeEnum.None };
+        string? clip = ClipPlan.ReturnTo(current, loops, TrackOf(anim)?.Loop ?? "");
+        return clip != null && anim.HasAnimation(clip) ? clip : null;
     }
 
     private static void QueueReturn(AnimationPlayer anim, string? clip, int rank)

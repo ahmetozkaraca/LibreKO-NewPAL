@@ -1,11 +1,8 @@
-﻿using System;
-
-namespace LibreKO.Network;
+﻿namespace LibreKO.Network;
 
 public partial class Net
 {
     private const byte ClientSettingsSubCapabilities = 4;
-    private const int MoveBatchCountBytes = sizeof(short);
     private const int PlayerMoveEntryBytes =
         sizeof(int) + sizeof(ushort) + sizeof(ushort) + sizeof(ushort) + sizeof(short) + sizeof(byte);
     private const int NpcMoveEntryBytes =
@@ -13,20 +10,8 @@ public partial class Net
 
     private void HandleMoveBatch(Packet p)
     {
-        HandleMoveBatchEntries(p, GameOpcodes.GS_MOVE, PlayerMoveEntryBytes, HandleMove);
-        HandleMoveBatchEntries(p, GameOpcodes.GS_NPC_MOVE, NpcMoveEntryBytes, HandleNpcMove);
-    }
-
-    private static void HandleMoveBatchEntries(Packet p, GameOpcodes opcode, int entryBytes, Action<Packet> handle)
-    {
-        if (p.RemainingBytes < MoveBatchCountBytes) return;
-        int count = p.ReadShort();
-        for (int i = 0; i < count && p.RemainingBytes >= entryBytes; i++)
-        {
-            var entry = new Packet(opcode);
-            entry.WriteBytes(p.ReadBytes(entryBytes));
-            handle(entry);
-        }
+        MoveBatchReader.ForEachEntry(p, PlayerMoveEntryBytes, HandleMove);
+        MoveBatchReader.ForEachEntry(p, NpcMoveEntryBytes, HandleNpcMove);
     }
 
     public void SendMoveBatchSupport()
