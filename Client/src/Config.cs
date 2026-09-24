@@ -103,6 +103,10 @@ public static class Config
     public static bool FxAmbient { get; private set; } = true;
     public static int FxDistance { get; private set; } = 180;
     public static bool DamageNumbers { get; private set; } = true;
+
+    public enum OthersFxLevel { Full, Reduced, Off }
+
+    public static OthersFxLevel OthersFx { get; private set; } = OthersFxLevel.Full;
     public static bool CombatLog { get; private set; } = false;
 
     public static bool AudioEnabled { get; private set; } = true;
@@ -242,6 +246,7 @@ public static class Config
             Platform.TouchUi ? ViewDistanceMobileDefault : ViewDistance).AsDouble(),
             ViewDistanceMin, ViewDistanceMax);
         DamageNumbers = cfg.GetValue("effects", "damage_numbers", DamageNumbers).AsBool();
+        OthersFx = ReadEnum(cfg, "effects", "others", OthersFx);
         CombatLog = cfg.GetValue("hud", "combat_log", CombatLog).AsBool();
         AudioEnabled = cfg.GetValue("audio", "enabled", AudioEnabled).AsBool();
         AudioMuted = cfg.GetValue("audio", "muted", AudioMuted).AsBool();
@@ -301,6 +306,7 @@ public static class Config
         cfg.SetValue("effects", "distance", FxDistance);
         cfg.SetValue("graphics", "view_distance", ViewDistance);
         cfg.SetValue("effects", "damage_numbers", DamageNumbers);
+        cfg.SetValue("effects", "others", (int)OthersFx);
         cfg.SetValue("hud", "combat_log", CombatLog);
         cfg.SetValue("audio", "enabled", AudioEnabled);
         cfg.SetValue("audio", "muted", AudioMuted);
@@ -372,6 +378,14 @@ public static class Config
         FxDistance = Mathf.Clamp(distance, 40, 400);
         DamageNumbers = damageNumbers;
         CombatLog = combatLog;
+        Save();
+        EffectsChanged?.Invoke();
+    }
+
+    public static void SetOthersFx(OthersFxLevel level)
+    {
+        if (OthersFx == level) return;
+        OthersFx = level;
         Save();
         EffectsChanged?.Invoke();
     }
