@@ -23,6 +23,7 @@ public class ItemMoveService(
     IItemEquipmentEffectService itemEquipmentEffectService,
     IUserNotificationService userNotificationService,
     IOptions<GameServerSettings> settings,
+    IPlayStyleService playStyles,
     TimeProvider clock,
     ILogger<ItemMoveService> logger) : IItemMoveService
 {
@@ -202,6 +203,8 @@ public class ItemMoveService(
         if (!itemInventoryRuleService.IsEquipmentChange(direction))
             return;
 
+        await playStyles.RefreshActiveStyleAsync(session);
+
         switch (direction)
         {
             case ItemMoveDirection.InventoryToSlot:
@@ -275,6 +278,7 @@ public class ItemMoveService(
 
         await itemEquipmentEffectService.ApplyWeaponSetSwapEffectsAsync(session, swap.RemovedItemIds, swap.EquippedItemIds);
         await session.Client.SendPacket(ItemMovePacketMapper.BuildWeaponSetResponse(session, WeaponSetResult.Swapped));
+        await playStyles.RefreshActiveStyleAsync(session);
         await BroadcastEquipmentLookAsync(session, InventoryConstants.RightHand);
     }
 

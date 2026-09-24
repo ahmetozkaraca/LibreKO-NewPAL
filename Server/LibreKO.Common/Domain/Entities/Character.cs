@@ -90,6 +90,8 @@ public class Character : Entity
 
     public byte[] GenieOptions { get; set; } = [];
 
+    public byte[] StyleData { get; set; } = [];
+
     public ushort GenieMinutes => RemainingGenieMinutes(GenieExpiry);
 
     public static ushort RemainingGenieMinutes(DateTime? expiry)
@@ -172,6 +174,7 @@ public class Character : Entity
             builder.Property(p => p.AttendanceCheckedOn);
             builder.Property(p => p.QuestData);
             builder.Property(p => p.SavedMagic);
+            builder.Property(p => p.StyleData);
             builder.Property(p => p.MapId).IsRequired();
             builder.Property(p => p.X).IsRequired();
             builder.Property(p => p.Y).IsRequired();

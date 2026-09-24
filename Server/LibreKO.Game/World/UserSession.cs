@@ -321,6 +321,8 @@ public class UserSession
     public ConcurrentDictionary<int, long> SkillCooldowns { get; } = new();
     public int CastingSkillId { get; set; }
     public DateTimeOffset WeaponSetSwappedAt { get; set; }
+    public StyleProgress Styles { get; } = new();
+    public WeaponStyle ReportedStyle { get; set; }
     public long CastReadyTicks { get; set; }
     public long CastCommitTicks { get; set; }
     public long CastExpireTicks { get; set; }

@@ -302,6 +302,10 @@ namespace LibreKO.Common.Migrations
                     b.Property<byte>("Strength")
                         .HasColumnType("tinyint unsigned");
 
+                    b.Property<byte[]>("StyleData")
+                        .IsRequired()
+                        .HasColumnType("longblob");
+
                     b.Property<DateOnly?>("UpdatedAt")
                         .HasColumnType("date");
 

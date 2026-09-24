@@ -44,6 +44,7 @@ public class PreGameService(
     SessionManager sessionManager,
     TimeWeatherBroadcastService timeWeather,
     IOptions<GameServerSettings> settings,
+    IPlayStyleService playStyles,
     ILogger<PreGameService> logger) : IPreGameService
 {
     private const byte NewCharacterStartZone = (byte)ZoneId.Moradon;
@@ -363,6 +364,7 @@ public class PreGameService(
                 packets.Add(BuildQuestStatePacket(session));
                 if (settings.Value.WeaponRules.Enabled)
                     packets.Add(ItemMovePacketMapper.BuildWeaponSetResponse(session, WeaponSetResult.State));
+                packets.AddRange(playStyles.BuildLoginPackets(session));
             }
 
             packets.Add(PreGamePacketWriter.GameStart());

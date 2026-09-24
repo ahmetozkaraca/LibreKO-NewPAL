@@ -41,6 +41,7 @@ public partial class World : Node3D
         Facet(ResetConfirmInit, ResetConfirmDispose);
         Facet(HotbarInit, HotbarDispose);
         Facet(SkillWindowInit, SkillWindowDispose);
+        Facet(PlayStyleInit, PlayStyleDispose);
         Facet(PartyInit, PartyDispose);
         Facet(LootInit, LootDispose);
         Facet(NpcInit, NpcDispose);

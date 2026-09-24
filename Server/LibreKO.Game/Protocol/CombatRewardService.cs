@@ -26,6 +26,7 @@ public class CombatRewardService(
     IAchievementProgressService achievementProgressService,
     IUserNotificationService userNotificationService,
     ICollectionRaceService collectionRaceService,
+    IPlayStyleService playStyles,
     ILogger<CombatRewardService> logger) : ICombatRewardService
 {
     public async Task AwardPlayerKillAsync(UserSession victim, UserSession? killer)
@@ -103,6 +104,7 @@ public class CombatRewardService(
             expGain = expGain * Math.Max(10, 100 - (levelDiff - 5) * 10) / 100;
 
         await playerProgressionService.AwardExperienceAsync(player, expGain);
+        await playStyles.CreditKillExperienceAsync(player, expGain);
     }
 
     private async Task AwardPartyExpAsync(UserSession killer, NpcInstance npc)
@@ -146,6 +148,7 @@ public class CombatRewardService(
                 memberExp = memberExp * Math.Max(10, 100 - (levelDiff - 5) * 10) / 100;
 
             await playerProgressionService.AwardExperienceAsync(member, memberExp);
+            await playStyles.CreditKillExperienceAsync(member, memberExp);
         }
     }
 

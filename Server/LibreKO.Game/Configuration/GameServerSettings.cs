@@ -38,6 +38,8 @@ public class GameServerSettings : IConnectionLimitsOwner
     [ValidateObjectMembers]
     public WeaponRulesSettings WeaponRules { get; set; } = new();
 
+    public PlayStyleSettings PlayStyles { get; set; } = new();
+
     public ConnectionLimitsSettings Connections { get; set; } = new();
 
     [ValidateObjectMembers]
