@@ -1,0 +1,7 @@
+[
+  {"Id": 379221000, "Name": "Upgrade Scroll (Low Class item) (+0)", "Class": "Upgrade scroll", "Use": "Low class"},
+  {"Id": 379205000, "Name": "Upgrade Scroll (Middle Class item) (+0)", "Class": "Upgrade scroll", "Use": "Middle class"},
+  {"Id": 379016000, "Name": "Upgrade Scroll (+0)", "Class": "Upgrade scroll", "Use": "High class, +1 to +5"},
+  {"Id": 379021000, "Name": "Blessed Upgrade Scroll (+0)", "Class": "Upgrade scroll", "Use": "High class, blessed"},
+  {"Id": 700002000, "Name": "Trina's Piece (+0)", "Class": "Upgrade protection", "Use": "Trina"}
+]
