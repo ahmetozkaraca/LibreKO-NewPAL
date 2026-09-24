@@ -10,6 +10,7 @@ internal static class UserSessionMagicState
     public const int SavedMagicIdMin = 500001;
 
     private const byte StatusBuffMagicType = 4;
+    private const byte StunnedSpeed = 1;
 
     private const byte HostileToMonsters = 0;
 
@@ -106,6 +107,9 @@ internal static class UserSessionMagicState
 
             ApplyBuffTypeFlags(session, buff);
         }
+
+        if (session.IsStunned)
+            session.SpeedAmount = StunnedSpeed;
 
         // Apply AC: percentage first, then flat
         if (acPct <= 0)
@@ -280,6 +284,7 @@ internal static class UserSessionMagicState
         session.ReflectCurses = false;
         session.InstantCast = false;
         session.CanUseSkills = true;
+        session.IsStunned = false;
         session.CanUsePotions = true;
         session.CanTeleport = true;
         session.StealthProhibited = false;
@@ -350,6 +355,10 @@ internal static class UserSessionMagicState
                 session.ReflectCurses = true;
                 break;
             case BuffType.SilenceTarget:
+                session.CanUseSkills = false;
+                break;
+            case BuffType.Stun:
+                session.IsStunned = true;
                 session.CanUseSkills = false;
                 break;
             case BuffType.NoPotions:

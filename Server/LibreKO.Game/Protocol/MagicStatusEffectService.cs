@@ -26,6 +26,7 @@ public class MagicStatusEffectService(
     IUserNotificationService userNotificationService,
     IPlayerProgressionService playerProgressionService,
     IStealthService stealthService,
+    ICrowdControlService crowdControl,
     ILogger<MagicStatusEffectService> logger) : IMagicStatusEffectService
 {
     private const int SkillSucceeded = 1;
@@ -134,6 +135,9 @@ public class MagicStatusEffectService(
         }
 
         var target = ResolveBuffTarget(caster, magic, targetId);
+        if (target == null && await crowdControl.TryCurseNpcAsync(caster, skillId, targetId, type4Data, data, charge))
+            return;
+
         var buffType = (BuffType)type4Data.BuffType;
         var isDebuff = !MagicBuffClassifier.IsBuff(type4Data);
         var cursesAnother = isDebuff && target != null && target.CharacterId != caster.CharacterId;
@@ -141,6 +145,7 @@ public class MagicStatusEffectService(
         if (target == null
             || (cursesAnother && (!PvpRules.CanAttackPlayer(caster, target) || !stealthService.CanTarget(caster, target)))
             || (!isDebuff && HoldsBuffOfType(target, buffType))
+            || (cursesAnother && crowdControl.IsImmune(caster, target, type4Data))
             || !await charge.TryPayAsync())
         {
             await SendMagicFailAsync(caster, skillId);
@@ -165,12 +170,13 @@ public class MagicStatusEffectService(
             }
         }
 
+        var duration = cursesAnother ? crowdControl.DurationAgainst(skillId, type4Data.Duration, target) : type4Data.Duration;
         var buff = new ActiveBuff
         {
             MagicId = skillId,
             CasterId = caster.CharacterId,
-            Duration = type4Data.Duration,
-            ExpireTicks = DateTime.UtcNow.AddSeconds(type4Data.Duration).Ticks,
+            Duration = duration,
+            ExpireTicks = DateTime.UtcNow.AddSeconds(duration).Ticks,
             BuffType = buffType,
             SpecialAmount = type4Data.SpecialAmount > 0 ? type4Data.SpecialAmount : type4Data.ExpPct,
             BonusAc = type4Data.Ac,
@@ -200,7 +206,8 @@ public class MagicStatusEffectService(
 
         var applied = target.WithLock(recipient =>
         {
-            if (recipient.Hp <= 0 || (!isDebuff && HoldsBuffOfType(recipient, buffType)))
+            if (recipient.Hp <= 0 || (!isDebuff && HoldsBuffOfType(recipient, buffType))
+                || crowdControl.IsImmune(caster, recipient, type4Data))
                 return false;
 
             if (isDebuff && buffType != BuffType.None)
@@ -216,6 +223,7 @@ public class MagicStatusEffectService(
 
             recipient.ActiveBuffs[skillId] = buff;
             recipient.RecalculateStatsWithBuffs(gameDataService);
+            crowdControl.GrantImmunity(caster, recipient, type4Data, duration);
             return true;
         });
 
@@ -226,7 +234,7 @@ public class MagicStatusEffectService(
         }
 
         logger.LogDebug("Buff {SkillId} applied to {Name} type={BuffType} duration={Duration}s",
-            skillId, target.Name, buffType, type4Data.Duration);
+            skillId, target.Name, buffType, duration);
 
         await userNotificationService.SendStatUpdateAsync(target);
 
@@ -241,7 +249,7 @@ public class MagicStatusEffectService(
                 skillId,
                 (short)caster.CharacterId,
                 (short)target.CharacterId,
-                [data[0], SkillSucceeded, data[2], type4Data.Duration, data[4], type4Data.Speed, data[6]]),
+                [data[0], SkillSucceeded, data[2], duration, data[4], type4Data.Speed, data[6]]),
             excludeSender: false);
     }
 

@@ -104,7 +104,7 @@ public class PlayStylesTests
     {
         var skill = new SkillData.Skill { Id = Hash, Name = "Hinder", Desc = "[Passive]", Msp = 0, Recast = 0, UseItem = 379059000, NeedItem = 379059000 };
 
-        skill.ApplyServerValues(4, 30, 300, 20, 2, "", "Raises your defense.");
+        skill.ApplyServerValues(4, 30, 300, 20, 2, 100, "", "Raises your defense.");
 
         Assert.Equal("Hinder", skill.Name);
         Assert.Equal("Raises your defense.", skill.Desc);
@@ -130,6 +130,26 @@ public class PlayStylesTests
 
         Assert.Equal(new[] { Defense, Resist }, styles.Pages(ResistLevel, mastered: false)[0].SkillIds);
         Assert.Equal(new[] { Resist, Evading }, styles.Pages(EvadingLevel, mastered: false)[0].SkillIds);
+    }
+
+    [Fact]
+    public void AnotherClasssCurseSlowsWithTheServersSpeedAndStaysOffThePages()
+    {
+        const int legCutting = 105520, slowed = 60;
+        var styles = Warrior();
+        var skill = new SkillData.Skill { Id = legCutting, Type1 = MagicType.Melee };
+        styles.ApplyLayout(new[] { new PlayStyles.Entry(legCutting, PlayStyles.Page.Foreign, 0, 1, PlayStyles.NoChain) });
+
+        skill.ApplyServerValues(MagicType.Buff, 0, 0, 6, BuffKind.Speed, slowed, "", "");
+
+        Assert.Equal(slowed, skill.MoveSpeedPercent);
+        Assert.Empty(styles.Pages(80, mastered: true));
+    }
+
+    [Fact]
+    public void AStunStopsMovement()
+    {
+        Assert.Equal(BuffKind.StoppedPercent, BuffKind.MoveSpeedPercent(MagicType.Buff, BuffKind.Stun, 0));
     }
 
     [Theory]

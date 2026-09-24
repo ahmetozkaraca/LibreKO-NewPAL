@@ -86,6 +86,14 @@ public partial class World
 
     private readonly List<int> _attackSpeedScratch = new();
 
+    private bool SelfUnder(int buffKind)
+    {
+        double now = Now();
+        foreach (var (skillId, end) in Net.I.BuffEnds)
+            if (end > now && SkillData.Get(skillId)?.BuffType == buffKind) return true;
+        return false;
+    }
+
     private void RegisterBuff(SkillData.Skill s, int targetId, int duration)
     {
         if (_buffPanel == null || targetId != _myId || duration <= 0) return;

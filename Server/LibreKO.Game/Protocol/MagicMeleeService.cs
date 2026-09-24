@@ -1,9 +1,12 @@
 ﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
+using LibreKO.Game.Catalog;
+using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace LibreKO.Game.Protocol;
 
@@ -11,8 +14,13 @@ public class MagicMeleeService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
     ICombatLifecycleService combatLifecycleService,
+    IContentCatalogSource catalogSource,
+    IOptions<GameServerSettings> settings,
     Microsoft.Extensions.Logging.ILogger<MagicMeleeService> logger)
 {
+    private const byte SingleHit = 1;
+    private const int WholePercent = 100;
+
     private const float AreaReach = 6f;
     private const short AreaStruckFlag = 1;
 
@@ -45,13 +53,17 @@ public class MagicMeleeService(
             var target = sessionManager.GetByCharacterId(targetId);
             if (target != null)
             {
-                if (!PvpRules.CanAttackPlayer(caster, target) || !await charge.TryPayAsync())
+                if (!PvpRules.CanAttackPlayer(caster, target)
+                    || !IsWeakEnough(skillId, target.Hp, target.MaxHp)
+                    || !await charge.TryPayAsync())
                 {
                     await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
                     return;
                 }
 
-                finalDamage = await StrikePlayerAsync(caster, type1Data, target);
+                finalDamage = 0;
+                for (var hit = 0; hit < HitsOf(skillId) && target.Hp > 0; hit++)
+                    finalDamage += await StrikePlayerAsync(caster, type1Data, target);
             }
             else
             {
@@ -66,13 +78,15 @@ public class MagicMeleeService(
                     return;
                 }
 
-                if (!await charge.TryPayAsync())
+                if (!IsWeakEnough(skillId, npcTarget.Hp, npcTarget.MaxHp) || !await charge.TryPayAsync())
                 {
                     await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
                     return;
                 }
 
-                finalDamage = await StrikeNpcAsync(caster, type1Data, npcTarget);
+                finalDamage = 0;
+                for (var hit = 0; hit < HitsOf(skillId) && npcTarget.IsAlive; hit++)
+                    finalDamage += await StrikeNpcAsync(caster, type1Data, npcTarget);
             }
         }
 
@@ -156,7 +170,7 @@ public class MagicMeleeService(
         var finalDamage = CalculateMeleeDamage(
             caster,
             type1Data,
-            npcTarget.Ac,
+            npcTarget.EffectiveAc,
             Math.Max(1f, npcTarget.EvadeRate),
             isPlayerTarget: false);
         finalDamage += type1Data.AddDamage;
@@ -177,10 +191,21 @@ public class MagicMeleeService(
     private const int WarZoneBonusDivisor = 2;
     private const int PeaceZoneBonusDivisor = 3;
 
-    private static int PlayerBonusDamage(short addDamage, byte zoneId) =>
-        addDamage / (BattleZoneManager.IsBattleZone(zoneId) || BattleZoneManager.IsPvpZone(zoneId)
-            ? WarZoneBonusDivisor
-            : PeaceZoneBonusDivisor);
+    private int PlayerBonusDamage(short addDamage, byte zoneId) =>
+        !settings.Value.PlayStyles.DividesTrueDamageAgainstPlayers
+            ? addDamage
+            : addDamage / (BattleZoneManager.IsBattleZone(zoneId) || BattleZoneManager.IsPvpZone(zoneId)
+                ? WarZoneBonusDivisor
+                : PeaceZoneBonusDivisor);
+
+    private CatalogStrike? StrikeOf(int skillId) =>
+        catalogSource.Current?.Skills.GetValueOrDefault(skillId)?.Strike;
+
+    private int HitsOf(int skillId) => StrikeOf(skillId)?.Hits ?? SingleHit;
+
+    private bool IsWeakEnough(int skillId, int hp, int maxHp) =>
+        StrikeOf(skillId)?.BelowHpPct is not { } below
+        || (long)hp * WholePercent < (long)below * Math.Max(1, maxHp);
 
     private static int CalculateMeleeDamage(
         UserSession caster,

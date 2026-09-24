@@ -96,7 +96,7 @@ public class NpcAiCombatService(
     {
         npc.LastAttackTicks = nowTicks;
 
-        if (npc.HasMagicAttack)
+        if (npc.HasMagicAttack && !npc.Ailments.IsSilenced(nowTicks))
         {
             var magicChance = Random.Shared.Next(1, 10001);
             if (magicChance <= 3000 && await npcAiMagicService.TryStartAttackCastAsync(npc, target, nowTicks))

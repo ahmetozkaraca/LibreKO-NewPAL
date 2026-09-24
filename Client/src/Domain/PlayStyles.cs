@@ -10,9 +10,9 @@ public sealed class PlayStyles
 
     public const byte LayoutSubOpcode = 1;
     public const byte StateSubOpcode = 2;
-    public const int LayoutFixedBytes = 16;
+    public const int LayoutFixedBytes = 18;
 
-    public enum Page : byte { Basic = 0, Style = 1, Mastery = 2 }
+    public enum Page : byte { Basic = 0, Style = 1, Mastery = 2, Foreign = 3 }
 
     public readonly record struct Entry(int SkillId, Page Page, int Style, int Requirement, byte Chain);
 

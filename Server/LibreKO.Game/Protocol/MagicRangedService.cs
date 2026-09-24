@@ -76,7 +76,7 @@ public class MagicRangedService(
             var damage = CalculateRangedDamage(
                 caster,
                 type2Data,
-                npcTarget.Ac,
+                npcTarget.EffectiveAc,
                 Math.Max(1f, npcTarget.EvadeRate),
                 isPlayerTarget: false);
             var outcome = npcTarget.ApplyDamage(

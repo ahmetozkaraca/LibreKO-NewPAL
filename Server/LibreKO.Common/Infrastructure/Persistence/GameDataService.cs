@@ -278,7 +278,8 @@ public class GameDataService(
             UpgradeSettings = await LoadListAsync(db.ItemUpgradeSettings, "item upgrade setting entries", cancellationToken);
             MagicTable = contentFilter.FilterMagic(
                 await LoadDictionaryAsync(db.Magic, x => x.Id, "magic entries", cancellationToken));
-            MagicType1Table = await LoadDictionaryAsync(db.MagicType1, x => x.Id, "magic type 1 entries", cancellationToken);
+            MagicType1Table = contentFilter.FilterStrikes(
+                await LoadDictionaryAsync(db.MagicType1, x => x.Id, "magic type 1 entries", cancellationToken));
             MagicType2Table = await LoadDictionaryAsync(db.MagicType2, x => x.Id, "magic type 2 entries", cancellationToken);
             MagicType3Table = await LoadDictionaryAsync(db.MagicType3, x => x.Id, "magic type 3 entries", cancellationToken);
             MagicType4Table = contentFilter.FilterBuffs(

@@ -139,6 +139,10 @@ public class NpcInstance
     public short PoisonR { get; set; }
     public short CurseR { get; set; }
 
+    public NpcAilments Ailments { get; } = new();
+
+    public short EffectiveAc => (short)(Ac * Ailments.ArmorPercent / NpcAilments.NeutralPercent);
+
     // Magic attack data (from K_NPC table)
     public byte DirectAttack { get; set; }   // 0=normal, 1=long range, 2=magic
     public byte MagicAttack { get; set; }    // 0=none, 1=enabled, 2=single, 4-5=area
@@ -362,6 +366,7 @@ public class NpcInstance
 
     public void Respawn()
     {
+        Ailments.Clear();
         Hp = MaxHp;
         Mp = MaxMp;
         X = SpawnX;

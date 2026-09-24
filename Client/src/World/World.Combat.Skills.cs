@@ -22,6 +22,11 @@ public partial class World
             CombatNotice($"{s.Name} cannot be used in your current stance.");
             return;
         }
+        if (SelfUnder(BuffKind.Stun) || SelfUnder(BuffKind.Silence))
+        {
+            CombatNotice(SelfUnder(BuffKind.Stun) ? "You are stunned." : "You are silenced.");
+            return;
+        }
 
         double now = Now();
         if (SkillOnCooldown(s, now)) return;

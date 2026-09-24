@@ -48,10 +48,13 @@ public static class BuffKind
     public const int Freeze = 22;
     public const int TripleAcHalfSpeed = 28;
     public const int Speed2 = 40;
+    public const int Stun = 47;
+    public const int Silence = 152;
 
     public const int NeutralPercent = 100;
     public const int Speed2Percent = 65;
     public const int HalfSpeedPercent = 50;
+    public const int StoppedPercent = 0;
     public const int SlowestAttackSpeedPercent = 25;
     public const int FastestAttackSpeedPercent = 200;
 
@@ -61,6 +64,7 @@ public static class BuffKind
             Speed or Freeze when speed is { } absolute => System.Math.Max(0, absolute),
             Speed2 => Speed2Percent,
             TripleAcHalfSpeed => HalfSpeedPercent,
+            Stun => StoppedPercent,
             _ => NeutralPercent,
         };
 

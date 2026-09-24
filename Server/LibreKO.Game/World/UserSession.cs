@@ -346,6 +346,8 @@ public class UserSession
     public bool ReflectCurses { get; set; }
     public bool InstantCast { get; set; }
     public bool CanUseSkills { get; set; } = true;
+    public bool IsStunned { get; set; }
+    public Dictionary<BuffType, long> CrowdControlImmuneUntil { get; } = new();
     public bool CanUsePotions { get; set; } = true;
     public bool CanTeleport { get; set; } = true;
     public bool StealthProhibited { get; set; }

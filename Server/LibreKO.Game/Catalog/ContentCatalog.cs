@@ -147,6 +147,10 @@ public sealed class ContentCatalog
                 || (skill.Page == CatalogSkillPage.Mastery && skill.Class == CatalogClass.All))
                 throw new InvalidOperationException(
                     $"Skill {skill.Id} in {SkillsFile} has page {skill.Page}, class {skill.Class} and style {skill.Style}, which do not fit together.");
+
+            if (!HasValidEffects(skill))
+                throw new InvalidOperationException(
+                    $"Skill {skill.Id} in {SkillsFile} mixes a buff with a strike or a curse, or gives one an impossible value.");
         }
 
         foreach (var chain in skills.Values.Where(skill => skill.Chain != null).GroupBy(skill => skill.Chain))
@@ -159,6 +163,20 @@ public sealed class ContentCatalog
         }
 
         return skills;
+    }
+
+    private static bool HasValidEffects(CatalogSkill skill)
+    {
+        if (skill.Buff != null && (skill.Strike != null || skill.Curse != null))
+            return false;
+
+        if (skill.Strike is { } strike
+            && (strike.Hit < 0 || strike.TrueDamage < 0 || strike.Hits < 1 || strike.BelowHpPct is < 1 or > 99))
+            return false;
+
+        return skill.Curse is not { } curse
+            || (curse.Duration > 0
+                && (curse.Kind is CatalogCurseKind.Stun or CatalogCurseKind.Silence || curse.Amount is > 0 and < 100));
     }
 
     private static Dictionary<int, int> LoadRemap(string directory, HashSet<int> itemIds)

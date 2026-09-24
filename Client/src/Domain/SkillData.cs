@@ -87,8 +87,10 @@ public static class SkillData
 
         public bool RootsCaster => HasCastPhase && !IsNonAction;
 
+        public int? ServerSpeed;
+
         public int MoveSpeedPercent =>
-            BuffKind.MoveSpeedPercent(Type1, BuffType, Effect.TryGetValue("Speed", out var v) ? (int)v : null);
+            BuffKind.MoveSpeedPercent(Type1, BuffType, ServerSpeed ?? (Effect.TryGetValue("Speed", out var v) ? (int)v : null));
 
         public int AttackSpeedPercent =>
             Type1 == MagicType.Buff && BuffType == BuffKind.AttackSpeed
@@ -112,8 +114,9 @@ public static class SkillData
         public float RecastSeconds => Recast / 10f;
 
         public void ApplyServerValues(
-            int primaryType, int msp, int recast, int duration, int buffType, string title, string description)
+            int primaryType, int msp, int recast, int duration, int buffType, int speed, string title, string description)
         {
+            ServerSpeed = speed;
             Type1 = primaryType;
             Msp = msp;
             Recast = recast;
