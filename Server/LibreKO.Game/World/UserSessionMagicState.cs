@@ -25,6 +25,17 @@ internal static class UserSessionMagicState
             && MagicTypeLookup.TryResolve(gameData.MagicType6Table, magic, magicId, out var type6Data)
             && type6Data.MonsterFriendly != HostileToMonsters);
 
+    public static BuffStatBonus BuffStats(UserSession session)
+    {
+        var active = session.ActiveBuffs.Values.Where(buff => !buff.IsExpired).ToList();
+        return new BuffStatBonus(
+            (short)active.Sum(buff => buff.BonusStr),
+            (short)active.Sum(buff => buff.BonusSta),
+            (short)active.Sum(buff => buff.BonusDex),
+            (short)active.Sum(buff => buff.BonusIntel),
+            (short)active.Sum(buff => buff.BonusCha));
+    }
+
     public static void ApplyBuffBonuses(UserSession session, IGameDataService gameData, CoefficientData coefficient)
     {
         ResetBuffFlags(session);

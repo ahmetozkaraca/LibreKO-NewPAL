@@ -436,7 +436,8 @@ public class UserSession
         Stats = AbilityCalculator.Calculate(
             Level, Strength, Stamina, Dexterity, Intelligence,
             Class, coefficient, HandLayout.ForStats(Inventory, Hands), gameData, SkillPoints, TitleBonuses(gameData),
-            new RebirthBonus(RebStr, RebSta, RebDex, RebIntel, RebMagic));
+            new RebirthBonus(RebStr, RebSta, RebDex, RebIntel, RebMagic),
+            UserSessionMagicState.BuffStats(this));
         UserSessionMagicState.ApplyBuffBonuses(this, gameData, coefficient);
         MaxHp = Stats.MaxHp;
         MaxMp = Stats.MaxMp;

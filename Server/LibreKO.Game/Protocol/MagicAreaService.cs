@@ -37,7 +37,7 @@ public class MagicAreaService(
                 continue;
             }
 
-            combatLifecycleService.SetNpcAggro(npc, caster);
+            combatLifecycleService.TauntNpc(npc, caster);
 
             if (type7Data.Damage == 0)
                 continue;

@@ -10,6 +10,7 @@ namespace LibreKO.Game.Protocol;
 public interface ICombatLifecycleService
 {
     void SetNpcAggro(NpcInstance npc, UserSession attacker);
+    void TauntNpc(NpcInstance npc, UserSession attacker);
     Task HandleRegeneAsync(IClient client, UserSession session, byte _regeneType);
     Task HandleNpcDeathAsync(NpcInstance npc, UserSession killer);
     Task HandleUnclaimedNpcDeathAsync(NpcInstance npc);
@@ -87,6 +88,24 @@ public class CombatLifecycleService(
             previousState,
             npc.TargetUserId,
             npc.State);
+    }
+
+    public void TauntNpc(NpcInstance npc, UserSession attacker)
+    {
+        if (npc.IsScarecrow)
+            return;
+
+        var engaged = npc.WithLock(target =>
+        {
+            if (!target.IsAlive)
+                return false;
+
+            target.EngageTarget(attacker, allowStateInterrupt: true);
+            return true;
+        });
+
+        if (engaged)
+            sessionManager.Regions.MarkNpcEngaged(npc);
     }
 
     public async Task HandleRegeneAsync(IClient client, UserSession session, byte _regeneType)
