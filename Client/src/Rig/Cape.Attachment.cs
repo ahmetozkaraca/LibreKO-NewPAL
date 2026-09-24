@@ -17,49 +17,48 @@ public partial class Cape : MeshInstance3D
     {
         var vertices = new List<AttachmentVertex>();
         var triangles = new List<int>();
+        var binding = new List<PinInfluence>();
         var frame = new Transform3D(_restBasis, neck);
-        var toFrame = frame.AffineInverse() * _skel.GlobalTransform.AffineInverse();
+        var fromFrame = frame.AffineInverse();
+        var toFrame = fromFrame * _skel.GlobalTransform.AffineInverse();
         void Collect(Node node)
         {
             if (node is Cape or BoneAttachment3D or FxInstance or FxWeaponGlow or ItemShineDriver) return;
             if (node is MeshInstance3D { Mesh: { } mesh, Visible: true } instance)
             {
                 var transform = toFrame * instance.GlobalTransform;
-                var skin = instance.Skin;
-                for (int surface = 0; surface < mesh.GetSurfaceCount(); surface++)
+                var skin = instance.Skin is { } bound ? BindingOf(bound) : null;
+                foreach (var surface in SurfacesOf(mesh))
                 {
-                    using var arrays = mesh.SurfaceGetArrays(surface);
-                    var positions = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-                    var indices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
-                    var bones = arrays[(int)Mesh.ArrayType.Bones].AsInt32Array();
-                    var weights = arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array();
+                    var positions = surface.Positions;
+                    var bones = surface.Bones;
+                    var weights = surface.Weights;
                     int influences = positions.Length > 0 ? bones.Length / positions.Length : 0;
                     int start = vertices.Count;
                     for (int i = 0; i < positions.Length; i++)
                     {
-                        var binding = new List<PinInfluence>();
+                        binding.Clear();
                         if (skin != null)
                             for (int j = 0; j < influences; j++)
                             {
                                 int at = i * influences + j;
                                 if (weights[at] <= 0) continue;
                                 int bind = bones[at];
-                                var name = skin.GetBindName(bind);
-                                int bone = name.IsEmpty ? skin.GetBindBone(bind) : _skel.FindBone(name);
+                                int bone = bind < skin.Bones.Length ? skin.Bones[bind] : -1;
                                 if (bone < 0) continue;
-                                binding.Add(new PinInfluence(bone, skin.GetBindPose(bind) * positions[i], weights[at]));
+                                binding.Add(new PinInfluence(bone, skin.Poses[bind] * positions[i], weights[at]));
                             }
                         var restPoint = transform * positions[i];
                         if (binding.Count > 0)
                         {
                             restPoint = Vector3.Zero;
                             foreach (var influence in binding)
-                                restPoint += (_skel.GetBoneGlobalRest(influence.Bone) * influence.Point) * influence.Weight;
-                            restPoint = frame.AffineInverse() * restPoint;
+                                restPoint += (BoneRest(influence.Bone) * influence.Point) * influence.Weight;
+                            restPoint = fromFrame * restPoint;
                         }
                         vertices.Add(new AttachmentVertex(restPoint, binding.ToArray()));
                     }
-                    if (indices.Length > 0) foreach (int index in indices) triangles.Add(start + index);
+                    if (surface.Indices.Length > 0) foreach (int index in surface.Indices) triangles.Add(start + index);
                     else for (int i = 0; i < positions.Length; i++) triangles.Add(start + i);
                 }
             }
@@ -73,7 +72,7 @@ public partial class Cape : MeshInstance3D
         _attachmentFallbacks = 0;
         float width = 0.20f * _rigScale;
         if (_upArmL >= 0 && _upArmR >= 0)
-            width = _skel.GetBoneGlobalRest(_upArmL).Origin.DistanceTo(_skel.GetBoneGlobalRest(_upArmR).Origin) * 0.43f;
+            width = BoneRest(_upArmL).Origin.DistanceTo(BoneRest(_upArmR).Origin) * 0.43f;
         for (int col = 0; col < _nc; col++)
         {
             float side = 1 - 2 * col / (_nc - 1f);
@@ -104,7 +103,7 @@ public partial class Cape : MeshInstance3D
                     float weight = vertex == 0 ? 1 - bestU - bestV : vertex == 1 ? bestU : bestV;
                     foreach (var influence in vertices[triangles[best + vertex]].Influences)
                     {
-                        var rest = _skel.GetBoneGlobalRest(influence.Bone);
+                        var rest = BoneRest(influence.Bone);
                         var clearance = rest.Basis.Inverse() * (-_restBasis.Z * 0.008f * _rigScale);
                         bindings.Add(influence with { Point = influence.Point + clearance, Weight = influence.Weight * weight });
                     }
@@ -113,7 +112,7 @@ public partial class Cape : MeshInstance3D
             if (bindings.Count == 0)
             {
                 _attachmentFallbacks++;
-                bindings.Add(new PinInfluence(_rideBone, _skel.GetBoneGlobalRest(_rideBone).AffineInverse() * (frame * point), 1));
+                bindings.Add(new PinInfluence(_rideBone, BoneRest(_rideBone).AffineInverse() * (frame * point), 1));
             }
             _pinBindings[col] = bindings.ToArray();
             var offset = point - _rest[col];
@@ -132,7 +131,7 @@ public partial class Cape : MeshInstance3D
         foreach (int bone in new[] { _ftLegL, _ftLegR })
         {
             if (bone < 0) continue;
-            var rest = _skel.GetBoneGlobalRest(bone);
+            var rest = BoneRest(bone);
             var footFrame = new Transform3D(_restBasis, rest.Origin);
             var inverse = footFrame.AffineInverse();
             var min = Vector3.One * float.PositiveInfinity;
@@ -158,13 +157,12 @@ public partial class Cape : MeshInstance3D
 
     private void UpdatePins()
     {
-        var world = _skel.GlobalTransform;
         for (int col = 0; col < _nc; col++)
         {
             var point = Vector3.Zero;
             foreach (var influence in _pinBindings[col])
-                point += (_skel.GetBoneGlobalPose(influence.Bone) * influence.Point) * influence.Weight;
-            _pins[col] = world * point;
+                point += (Pose(influence.Bone) * influence.Point) * influence.Weight;
+            _pins[col] = _skelWorld * point;
         }
     }
 }

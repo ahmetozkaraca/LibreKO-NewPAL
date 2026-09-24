@@ -6,18 +6,60 @@ namespace LibreKO;
 
 public partial class World
 {
+    private const string FxPlugNodePrefix = "fxplug_";
+
+    private readonly record struct FxPlug(string Fx, int Bone, Vector3 Pos, float Scale, Vector3 Dir);
+
+    private static readonly Dictionary<string, FxPlug[]> FxPlugCache = new();
+
     internal static void AttachCharacterFxPlugs(Node3D body, string modelStem)
     {
         if (string.IsNullOrEmpty(modelStem)) return;
-        string path = $"res://assets/npcs/{modelStem}.fxplug.json";
-        using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
-        if (file == null) return;
-        var parsed = Json.ParseString(file.GetAsText());
-        if (parsed.VariantType != Variant.Type.Dictionary) return;
-        var root = parsed.AsGodotDictionary();
-        if (!root.TryGetValue("parts", out var pv) || pv.VariantType != Variant.Type.Array) return;
+        var plugs = FxPlugsOf(modelStem);
+        if (plugs.Length == 0) return;
 
         var skeleton = FindFirst<Skeleton3D>(body);
+        foreach (var plug in plugs)
+        {
+            Node3D parent = body;
+            if (skeleton != null && plug.Bone >= 0 && plug.Bone < skeleton.GetBoneCount())
+            {
+                var attachment = new BoneAttachment3D
+                {
+                    Name = $"{FxPlugNodePrefix}{plug.Bone}_{plug.Fx}",
+                    BoneIdx = plug.Bone,
+                };
+                skeleton.AddChild(attachment);
+                parent = attachment;
+            }
+            var spawned = Fx.Spawn(plug.Fx, parent, plug.Pos, oneShot: false, sizeScale: plug.Scale);
+            if (spawned is FxInstance pinned)
+                pinned.Pin(parent, parent, plug.Pos, plug.Dir, inheritScale: false);
+            if (spawned != null) CullAttachedFx(spawned);
+        }
+    }
+
+    private static FxPlug[] FxPlugsOf(string modelStem)
+    {
+        string path = $"res://assets/npcs/{modelStem}.fxplug.json";
+        if (FxPlugCache.TryGetValue(path, out var cached)) return cached;
+        var plugs = ReadFxPlugs(path);
+        FxPlugCache[path] = plugs;
+        return plugs;
+    }
+
+    private static FxPlug[] ReadFxPlugs(string path)
+    {
+        if (!Godot.FileAccess.FileExists(path)) return System.Array.Empty<FxPlug>();
+        using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
+        if (file == null) return System.Array.Empty<FxPlug>();
+        var parsed = Json.ParseString(file.GetAsText());
+        if (parsed.VariantType != Variant.Type.Dictionary) return System.Array.Empty<FxPlug>();
+        var root = parsed.AsGodotDictionary();
+        if (!root.TryGetValue("parts", out var pv) || pv.VariantType != Variant.Type.Array)
+            return System.Array.Empty<FxPlug>();
+
+        var plugs = new List<FxPlug>();
         foreach (var value in pv.AsGodotArray())
         {
             if (value.VariantType != Variant.Type.Dictionary) continue;
@@ -31,24 +73,16 @@ public partial class World
                 if (a.Count >= 3)
                     pos = new Vector3((float)a[0].AsDouble(), (float)a[1].AsDouble(), (float)a[2].AsDouble());
             }
-            Node3D parent = body;
-            if (skeleton != null && bone >= 0 && bone < skeleton.GetBoneCount())
-            {
-                var attachment = new BoneAttachment3D
-                {
-                    Name = $"fxplug_{bone}_{fx}",
-                    BoneIdx = bone,
-                };
-                skeleton.AddChild(attachment);
-                parent = attachment;
-            }
             float scale = part.TryGetValue("scale", out var sv) ? (float)sv.AsDouble() : 1f;
             if (!(scale > 0.0001f)) scale = 1f;
-            var spawned = Fx.Spawn(fx, parent, pos, oneShot: false, sizeScale: scale);
-            if (spawned is FxInstance pinned)
-                pinned.Pin(parent, parent, pos, Fx.ReadVec3(part, "dir"), inheritScale: false);
-            if (spawned != null) CullAttachedFx(spawned);
+            plugs.Add(new FxPlug(fx, bone, pos, scale, Fx.ReadVec3(part, "dir")));
         }
+        return plugs.ToArray();
+    }
+
+    private static void CullSpawned(Node3D? fx)
+    {
+        if (fx != null) CullAttachedFx(fx);
     }
 
     private static void CullAttachedFx(Node node)
@@ -79,10 +113,20 @@ public partial class World
         return top;
     }
 
-    private readonly System.Collections.Generic.Dictionary<int, PackedScene?> _mobSceneCache = new();
-    private System.Collections.Generic.Dictionary<int, string>? _mobIndex;
-    private readonly System.Collections.Generic.Dictionary<int, PackedScene?> _playerSceneCache = new();
-    private System.Collections.Generic.Dictionary<int, string>? _playerIndex;
+    private const int SceneLoadsInFlightMax = 6;
+    private const string MobIndexPath = "res://assets/npcs/index.json";
+    private const string PlayerIndexPath = "res://assets/characters/index.json";
+
+    private readonly Dictionary<string, PackedScene?> _scenes = new();
+    private readonly HashSet<string> _scenesInFlight = new();
+    private readonly List<string> _scenesLanded = new();
+    private readonly List<string> _lookPaths = new();
+    private Func<string, PackedScene?>? _sceneAt;
+    private Dictionary<int, string>? _mobIndex;
+    private Dictionary<int, string>? _playerIndex;
+
+    private Func<string, PackedScene?> SceneAt => _sceneAt ??= SceneNow;
+
     private sealed class AnimMeta
     {
         public string Name = "";
@@ -100,72 +144,82 @@ public partial class World
         private float EventTime(float frame) =>
             frame < Start || frame > End || Fps <= 0f ? -1f : (frame - Start) / Fps;
     }
-    private static readonly System.Collections.Generic.Dictionary<ulong,
-        System.Collections.Generic.Dictionary<int, AnimMeta>> AnimationMetaByIndex = new();
-    private static readonly System.Collections.Generic.Dictionary<ulong,
-        System.Collections.Generic.Dictionary<string, AnimMeta>> AnimationMetaByName = new();
 
-    private string? _sceneLoadInFlight;
+    private static PackedScene? LoadScene(string path) =>
+        ResourceLoader.Exists(path) ? ResourceLoader.Load(path) as PackedScene : null;
 
-    private bool SceneReadyFor(EntitySnapshot info)
+    private PackedScene? SceneNow(string path)
     {
-        if (info.ObjectType == NpcTypes.ObjectType.MapObject) return true;
-        var cache = info.IsNpc ? _mobSceneCache : _playerSceneCache;
-        int key = info.IsNpc ? info.ModelId : info.Race;
-        if (cache.ContainsKey(key)) return true;
-        _mobIndex ??= LoadIdIndex("res://assets/npcs/index.json");
-        _playerIndex ??= LoadIdIndex("res://assets/characters/index.json");
-        var index = info.IsNpc ? _mobIndex : _playerIndex;
-        if (!index.TryGetValue(key, out var stem)) { cache[key] = null; return true; }
-        string path = info.IsNpc ? $"res://assets/npcs/{stem}.glb" : $"res://assets/characters/{stem}.glb";
-        if (!ResourceLoader.Exists(path)) { cache[key] = null; return true; }
-        if (_sceneLoadInFlight == null)
-        {
-            if (ResourceLoader.LoadThreadedRequest(path) != Error.Ok) return true;
-            _sceneLoadInFlight = path;
-        }
-        if (_sceneLoadInFlight != path) return false;
-        var status = ResourceLoader.LoadThreadedGetStatus(path);
-        if (status == ResourceLoader.ThreadLoadStatus.InProgress) return false;
-        if (status == ResourceLoader.ThreadLoadStatus.Loaded)
-            cache[key] = ResourceLoader.LoadThreadedGet(path) as PackedScene;
-        _sceneLoadInFlight = null;
-        return true;
+        if (_scenes.TryGetValue(path, out var cached)) return cached;
+        var scene = _scenesInFlight.Remove(path)
+            ? ResourceLoader.LoadThreadedGet(path) as PackedScene
+            : LoadScene(path);
+        _scenes[path] = scene;
+        return scene;
     }
 
-    private PackedScene? ResolveMobScene(int modelId)
+    private void PollSceneLoads()
     {
-        if (_mobSceneCache.TryGetValue(modelId, out var cached)) return cached;
-        _mobIndex ??= LoadIdIndex("res://assets/npcs/index.json");
-
-        PackedScene? result = null;
-        if (_mobIndex.TryGetValue(modelId, out var stem))
+        if (_scenesInFlight.Count == 0) return;
+        _scenesLanded.Clear();
+        foreach (string path in _scenesInFlight)
         {
-            string resPath = $"res://assets/npcs/{stem}.glb";
-            if (ResourceLoader.Exists(resPath)
-                && ResourceLoader.Load(resPath) is PackedScene scene)
-                result = scene;
+            var status = ResourceLoader.LoadThreadedGetStatus(path);
+            if (status == ResourceLoader.ThreadLoadStatus.InProgress) continue;
+            _scenesLanded.Add(path);
+            _scenes[path] = status == ResourceLoader.ThreadLoadStatus.InvalidResource
+                ? LoadScene(path)
+                : ResourceLoader.LoadThreadedGet(path) as PackedScene;
         }
-        _mobSceneCache[modelId] = result;
-        return result;
+        foreach (string path in _scenesLanded) _scenesInFlight.Remove(path);
     }
 
-    private PackedScene? ResolvePlayerScene(int race)
+    private bool SceneReady(string path)
     {
-        if (_playerSceneCache.TryGetValue(race, out var cached)) return cached;
-        _playerIndex ??= LoadIdIndex("res://assets/characters/index.json");
-
-        PackedScene? result = null;
-        if (_playerIndex.TryGetValue(race, out var stem))
+        if (_scenes.ContainsKey(path)) return true;
+        if (_scenesInFlight.Contains(path) || _scenesInFlight.Count >= SceneLoadsInFlightMax) return false;
+        if (!ResourceLoader.Exists(path)) { _scenes[path] = null; return true; }
+        if (ResourceLoader.LoadThreadedRequest(path) != Error.Ok)
         {
-            string resPath = $"res://assets/characters/{stem}.glb";
-            if (ResourceLoader.Exists(resPath)
-                && ResourceLoader.Load(resPath) is PackedScene scene)
-                result = scene;
+            _scenes[path] = LoadScene(path);
+            return true;
         }
-        _playerSceneCache[race] = result;
-        return result;
+        _scenesInFlight.Add(path);
+        return false;
     }
+
+    private bool ScenesReady(string[] paths)
+    {
+        bool ready = true;
+        foreach (string path in paths)
+            ready &= SceneReady(path);
+        return ready;
+    }
+
+    private string[] SpawnPaths(EntitySnapshot info)
+    {
+        if (info.ObjectType == NpcTypes.ObjectType.MapObject) return System.Array.Empty<string>();
+        _lookPaths.Clear();
+        if (BodyScenePath(info.IsNpc, info.IsNpc ? info.ModelId : info.Race) is { } body) _lookPaths.Add(body);
+        CollectLookPaths(_lookPaths, info.IsNpc, info.Race, info.Face, info.Hair, info.Gear, info.HelmetHidden,
+                         info.NpcType, info.NpcId, info.ClanGrade);
+        return _lookPaths.ToArray();
+    }
+
+    private string? BodyScenePath(bool npc, int key)
+    {
+        var index = npc
+            ? _mobIndex ??= LoadIdIndex(MobIndexPath)
+            : _playerIndex ??= LoadIdIndex(PlayerIndexPath);
+        if (!index.TryGetValue(key, out var stem)) return null;
+        return npc ? $"res://assets/npcs/{stem}.glb" : $"res://assets/characters/{stem}.glb";
+    }
+
+    private PackedScene? ResolveMobScene(int modelId) =>
+        BodyScenePath(npc: true, modelId) is { } path ? SceneNow(path) : null;
+
+    private PackedScene? ResolvePlayerScene(int race) =>
+        BodyScenePath(npc: false, race) is { } path ? SceneNow(path) : null;
 
     private sealed class PartsIndex
     {

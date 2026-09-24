@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Godot;
 
 namespace LibreKO;
@@ -7,6 +8,43 @@ namespace LibreKO;
 public partial class World
 {
     private const string ModelNodeName = "Model";
+    private const string AnimMetaSuffix = ".anim.json";
+    private const string OnceSuffix = "@once";
+    private const string LoopSuffix = "@loop";
+    private const int BreathProbeMaxKind = 200;
+    private static readonly int[] BreathProbeWeights = { 0, 1000 };
+    private static readonly int[] LocomotionSlots = { 0, 1, 2, 3 };
+    private static readonly StringName DefaultLibrary = new("");
+
+    internal static readonly string[] PreviewIdleClips = { "basic", "breath", "base", "stand", "wait", "idle" };
+
+    private sealed class AnimClips
+    {
+        public readonly Dictionary<int, AnimMeta> ByIndex = new();
+        public readonly Dictionary<string, AnimMeta> ByName = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, string> OnceTwin = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, string> LoopTwin = new(StringComparer.Ordinal);
+
+        public string Looped(string name) => LoopTwin.TryGetValue(name, out var twin) ? twin : name;
+
+        public string Once(string name) => OnceTwin.TryGetValue(name, out var twin) ? twin : name;
+    }
+
+    private sealed class AnimTrack
+    {
+        public AnimTrack(AnimClips clips) => Clips = clips;
+
+        public AnimClips Clips { get; }
+        public string Playing = "";
+        public int Plays;
+    }
+
+    private static readonly ConditionalWeakTable<AnimationLibrary, AnimClips> PreparedLibraries = new();
+    private static readonly ConditionalWeakTable<AnimationPlayer, AnimTrack> AnimTracks = new();
+    private static readonly ConditionalWeakTable<PackedScene, string> PreparedScenes = new();
+
+    private static ClipUse? _bodyClipUse;
+    private static ClipUse? _wingClipUse;
 
     private (Node3D body, AnimationPlayer? anim) MakeAnimatedEntity(PackedScene scene, string name, float scale)
     {
@@ -18,70 +56,171 @@ public partial class World
         var inst = scene.Instantiate<Node3D>();
         inst.RotationDegrees = new Vector3(0, 180, 0);
         visual.AddChild(inst);
-        ForceDoubleSided(inst);
+        PrepareScene(scene, inst);
 
         var anim = FindFirst<AnimationPlayer>(inst);
         if (anim != null)
-            RegisterAnimationMetadata(anim, scene.ResourcePath.GetBaseName() + ".anim.json");
+            BindAnimations(anim, scene.ResourcePath.GetBaseName() + AnimMetaSuffix, BodyClipUse);
 
         body.AddChild(NameLabel(name, ModelTopY(inst) * scale + 0.35f));
         return (body, anim);
     }
 
-    private static void RegisterAnimationMetadata(AnimationPlayer anim, string path)
+    private static void PrepareScene(PackedScene scene, Node instance)
     {
-        var map = new System.Collections.Generic.Dictionary<int, AnimMeta>();
-        var names = new System.Collections.Generic.Dictionary<string, AnimMeta>(
-            System.StringComparer.OrdinalIgnoreCase);
+        if (PreparedScenes.TryGetValue(scene, out _)) return;
+        ForceDoubleSided(instance);
+        PreparedScenes.Add(scene, scene.ResourcePath);
+    }
+
+    internal static void BindBodyAnimations(AnimationPlayer anim, string scenePath) =>
+        BindAnimations(anim, scenePath.GetBaseName() + AnimMetaSuffix, BodyClipUse);
+
+    private static void BindAnimations(AnimationPlayer anim, string metaPath, ClipUse use)
+    {
+        var clips = anim.HasAnimationLibrary(DefaultLibrary)
+            ? LibraryClips(anim.GetAnimationLibrary(DefaultLibrary), metaPath, use)
+            : new AnimClips();
+        AnimTracks.AddOrUpdate(anim, new AnimTrack(clips));
+    }
+
+    private static void ForgetAnimations(AnimationPlayer? anim)
+    {
+        if (anim != null) AnimTracks.Remove(anim);
+    }
+
+    private static AnimTrack? TrackOf(AnimationPlayer anim) =>
+        AnimTracks.TryGetValue(anim, out var track) ? track : null;
+
+    private static AnimClips LibraryClips(AnimationLibrary library, string metaPath, ClipUse use)
+    {
+        if (PreparedLibraries.TryGetValue(library, out var prepared)) return prepared;
+        var clips = ReadAnimClips(library, metaPath);
+        PrepareLibrary(library, clips, use);
+        PreparedLibraries.Add(library, clips);
+        return clips;
+    }
+
+    private static AnimClips ReadAnimClips(AnimationLibrary library, string path)
+    {
+        var clips = new AnimClips();
         using var f = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
-        if (f != null)
+        if (f == null) return clips;
+        var root = Json.ParseString(f.GetAsText()).AsGodotDictionary();
+        if (!root.TryGetValue("animations", out var av) || av.VariantType != Variant.Type.Array) return clips;
+        foreach (var v in av.AsGodotArray())
         {
-            var root = Json.ParseString(f.GetAsText()).AsGodotDictionary();
-            if (root.TryGetValue("animations", out var av) && av.VariantType == Variant.Type.Array)
-                foreach (var v in av.AsGodotArray())
-                {
-                    var e = v.AsGodotDictionary();
-                    if (!e.TryGetValue("index", out var iv) || !e.TryGetValue("exported", out var nv)
-                        || nv.VariantType != Variant.Type.String) continue;
-                    string name = nv.AsString();
-                    if (name.Length == 0 || !anim.HasAnimation(name)) continue;
-                    var meta = new AnimMeta
-                    {
-                        Name = name,
-                        Start = MetaFloat(e, "start"),
-                        End = MetaFloat(e, "end"),
-                        Fps = Mathf.Max(0.001f, MetaFloat(e, "fps", 30f)),
-                        Blend = Mathf.Clamp(MetaFloat(e, "blend"), 0f, 1f),
-                        Strike0 = MetaFloat(e, "strike0"),
-                        Strike1 = MetaFloat(e, "strike1"),
-                        Sound0 = MetaFloat(e, "sound0"),
-                        Sound1 = MetaFloat(e, "sound1"),
-                        TraceStart = MetaFloat(e, "plugTraceStart"),
-                        TraceEnd = MetaFloat(e, "plugTraceEnd"),
-                    };
-                    map[iv.AsInt32()] = meta;
-                    names[name] = meta;
-                }
+            var e = v.AsGodotDictionary();
+            if (!e.TryGetValue("index", out var iv) || !e.TryGetValue("exported", out var nv)
+                || nv.VariantType != Variant.Type.String) continue;
+            string name = nv.AsString();
+            if (name.Length == 0 || !library.HasAnimation(name)) continue;
+            var meta = new AnimMeta
+            {
+                Name = name,
+                Start = MetaFloat(e, "start"),
+                End = MetaFloat(e, "end"),
+                Fps = Mathf.Max(0.001f, MetaFloat(e, "fps", 30f)),
+                Blend = Mathf.Clamp(MetaFloat(e, "blend"), 0f, 1f),
+                Strike0 = MetaFloat(e, "strike0"),
+                Strike1 = MetaFloat(e, "strike1"),
+                Sound0 = MetaFloat(e, "sound0"),
+                Sound1 = MetaFloat(e, "sound1"),
+                TraceStart = MetaFloat(e, "plugTraceStart"),
+                TraceEnd = MetaFloat(e, "plugTraceEnd"),
+            };
+            clips.ByIndex[iv.AsInt32()] = meta;
+            clips.ByName[name] = meta;
         }
-        AnimationMetaByIndex[anim.GetInstanceId()] = map;
-        AnimationMetaByName[anim.GetInstanceId()] = names;
+        return clips;
+    }
+
+    private static void PrepareLibrary(AnimationLibrary library, AnimClips clips, ClipUse use)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in library.GetAnimationList()) names.Add(name);
+        var byIndex = new Dictionary<int, string>();
+        foreach (var (index, meta) in clips.ByIndex) byIndex[index] = meta.Name;
+        var plan = ClipPlan.For(names, byIndex, use);
+
+        foreach (string name in names)
+        {
+            bool loop = plan.Looping.Contains(name);
+            ConfigureClip(library.GetAnimation(name), loop, holdPose: !loop, ActionBlendOf(clips, name));
+        }
+        foreach (string name in plan.OnceTwins)
+            clips.OnceTwin[name] = AddTwin(library, clips, name, OnceSuffix, loop: false);
+        foreach (string name in plan.LoopTwins)
+            clips.LoopTwin[name] = AddTwin(library, clips, name, LoopSuffix, loop: true);
+    }
+
+    private static string AddTwin(AnimationLibrary library, AnimClips clips, string name, string suffix, bool loop)
+    {
+        string twinName = name + suffix;
+        if (!library.HasAnimation(twinName))
+        {
+            var twin = (Animation)library.GetAnimation(name).Duplicate();
+            ConfigureClip(twin, loop, holdPose: true, ActionBlendOf(clips, name));
+            library.AddAnimation(twinName, twin);
+        }
+        if (clips.ByName.TryGetValue(name, out var meta)) clips.ByName[twinName] = meta;
+        return twinName;
+    }
+
+    private static void ConfigureClip(Animation clip, bool loop, bool holdPose, double blend)
+    {
+        var mode = loop ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None;
+        if (clip.LoopMode != mode) clip.LoopMode = mode;
+        if (holdPose && ActionClip.IsStaticPose(clip.Length)) clip.Length = (float)ActionClip.Hold(clip.Length, blend);
+    }
+
+    private static double ActionBlendOf(AnimClips clips, string name) =>
+        clips.ByName.TryGetValue(name, out var meta) ? meta.Blend : ActionClip.DefaultBlend;
+
+    private static ClipUse BodyClipUse => _bodyClipUse ??= new ClipUse
+    {
+        LoopSlots = [.. LocomotionSlots, .. BreathSlots()],
+        LoopNames =
+        [
+            .. IdleClips, .. WalkClips, .. RunClips, .. WalkReverseClips, .. SitClips, .. PreviewIdleClips,
+            .. SwordIdleClips, .. DaggerIdleClips, .. DualIdleClips, .. TwoHandIdleClips, .. BluntIdleClips,
+            .. TwoBluntIdleClips, .. AxeIdleClips, .. SpearIdleClips, .. PolearmIdleClips, .. BowIdleClips,
+            .. CrossbowIdleClips, .. StaffIdleClips, .. JamadarIdleClips, .. UnarmedIdleClips,
+        ],
+        LoopsAlsoPlayOnce = true,
+        HoldSlots = [MiningClip, FishingWaitClip],
+        HoldNames = [.. MiningClips, .. FishingWaitClips],
+    };
+
+    private static ClipUse WingClipUse => _wingClipUse ??= new ClipUse
+    {
+        LoopSlots = [WingAnimSlot.Run, WingAnimSlot.Breath, WingAnimSlot.Hit, WingAnimSlot.Attack, WingAnimSlot.Sit],
+        OnceSlots = [WingAnimSlot.Die, WingAnimSlot.Breath],
+    };
+
+    private static int[] BreathSlots()
+    {
+        var slots = new SortedSet<int>();
+        for (int right = WeaponAnimation.NoItem; right <= BreathProbeMaxKind; right++)
+            for (int left = WeaponAnimation.NoItem; left <= BreathProbeMaxKind; left++)
+                foreach (int weight in BreathProbeWeights)
+                    slots.Add(WeaponAnimation.BreathBase(right, left, weight));
+        return [.. slots];
     }
 
     private static string? AnimationNameAt(AnimationPlayer anim, int sourceIndex)
     {
-        if (AnimationMetaByIndex.TryGetValue(anim.GetInstanceId(), out var map))
-            return map.TryGetValue(sourceIndex, out var exact) ? exact.Name : null;
+        if (TrackOf(anim) is { } track)
+            return track.Clips.ByIndex.TryGetValue(sourceIndex, out var exact) ? exact.Name : null;
         var list = anim.GetAnimationList();
         return sourceIndex > 0 && sourceIndex < list.Length ? list[sourceIndex].ToString() : null;
     }
 
     private static AnimMeta? AnimationMetaAt(AnimationPlayer anim, int sourceIndex) =>
-        AnimationMetaByIndex.TryGetValue(anim.GetInstanceId(), out var map)
-        && map.TryGetValue(sourceIndex, out var meta) ? meta : null;
+        TrackOf(anim) is { } track && track.Clips.ByIndex.TryGetValue(sourceIndex, out var meta) ? meta : null;
 
     private static AnimMeta? AnimationMetaFor(AnimationPlayer anim, string name) =>
-        AnimationMetaByName.TryGetValue(anim.GetInstanceId(), out var map)
-        && map.TryGetValue(name, out var meta) ? meta : null;
+        TrackOf(anim) is { } track && track.Clips.ByName.TryGetValue(name, out var meta) ? meta : null;
 
     internal static bool TraceWindow(AnimationPlayer anim, string clip,
                                      out float t0, out float t1, out float fps)
@@ -98,6 +237,19 @@ public partial class World
     private static float MetaFloat(Godot.Collections.Dictionary d, string key, float fallback = 0f) =>
         d.TryGetValue(key, out var value) && value.VariantType != Variant.Type.Nil
             ? (float)value.AsDouble() : fallback;
+
+    private static string PlayTracked(AnimationPlayer anim, string name, double blend, bool loop)
+    {
+        var track = TrackOf(anim);
+        string play = track == null ? name : loop ? track.Clips.Looped(name) : track.Clips.Once(name);
+        anim.Play(play, blend);
+        if (track != null)
+        {
+            track.Playing = play;
+            track.Plays++;
+        }
+        return play;
+    }
 
     private static string[] StanceIdleClips(int[]? gear)
     {
@@ -131,9 +283,9 @@ public partial class World
         : state == "sit" ? SitClips
         : IdleClips;
 
-    private static void PlayClip(Ent e, string state)
+    private static void PlayClip(Ent e, string state, double now)
     {
-        bool stance = !e.IsNpc && state == "idle" && (e.CombatStance || Now() < e.CombatStanceUntil);
+        bool stance = !e.IsNpc && state == "idle" && (e.CombatStance || now < e.CombatStanceUntil);
         PlayClipOn(
             e.Anim,
             ref e.Clip,
@@ -159,10 +311,7 @@ public partial class World
         name ??= Pick(anim, requested) ?? AnimationNameAt(anim, 0) ?? Pick(anim, idleOverride ?? IdleClips);
         if (name == null || !anim.HasAnimation(name)) return;
 
-        var res = anim.GetAnimation(name);
-        if (res != null) res.LoopMode = Animation.LoopModeEnum.Linear;
-        double blend = AnimationMetaFor(anim, name)?.Blend ?? AnimBlend;
-        anim.Play(name, blend);
+        PlayTracked(anim, name, AnimationMetaFor(anim, name)?.Blend ?? AnimBlend, loop: true);
         clip = state;
     }
 

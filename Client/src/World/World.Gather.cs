@@ -104,7 +104,6 @@ public partial class World
     {
         if (!_gathering) return;
         _gathering = false;
-        SetGatherClipLoop(_myId, loop: false);
         _selfActionUntil = 0;
         _gatherers.Remove(_myId);
         _fishingCast.Remove(_myId);
@@ -120,25 +119,9 @@ public partial class World
         _gatherFx = null;
     }
 
-    private AnimationPlayer? GatherAnimOf(int entityId) =>
-        entityId == _myId ? _selfAnim
-        : _ents.TryGetValue(entityId, out var e) ? e.Anim
-        : null;
-
-    private void SetGatherClipLoop(int entityId, bool loop)
-    {
-        var anim = GatherAnimOf(entityId);
-        string name = anim?.CurrentAnimation.ToString() ?? "";
-        if (anim == null || name.Length == 0) return;
-        var res = anim.GetAnimation(name);
-        if (res != null)
-            res.LoopMode = loop ? Animation.LoopModeEnum.Linear : Animation.LoopModeEnum.None;
-    }
-
     private void PlayGatherCast(int entityId)
     {
         PlaySkillAction(entityId, FishingCastClip, FishingCastClips, ActionRankPosture);
-        SetGatherClipLoop(entityId, loop: false);
         _fishingCast.Add(entityId);
         if (entityId == _myId) ClearGatherFx();
     }
@@ -147,8 +130,7 @@ public partial class World
     {
         _fishingCast.Remove(entityId);
         PlaySkillAction(entityId, fishing ? FishingWaitClip : MiningClip,
-                        fishing ? FishingWaitClips : MiningClips, ActionRankPosture);
-        SetGatherClipLoop(entityId, loop: true);
+                        fishing ? FishingWaitClips : MiningClips, ActionRankPosture, loop: true);
         HoldGatherAction(entityId);
         if (fishing && entityId == _myId) SpawnFishingLine();
     }
@@ -320,7 +302,6 @@ public partial class World
 
     private void EndRemoteGather(int entityId)
     {
-        SetGatherClipLoop(entityId, loop: false);
         _gatherers.Remove(entityId);
         _fishingCast.Remove(entityId);
         if (_ents.TryGetValue(entityId, out var e)) { e.Gathering = false; e.ActionUntil = 0; }

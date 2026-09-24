@@ -9,11 +9,13 @@ public sealed class PlateStack
 
     private Label3D? _title;
     private Label3D? _clan;
+    private bool _visible;
 
     public PlateStack(Label3D name)
     {
         _name = name;
         _parent = name.GetParent();
+        _visible = name.Visible;
     }
 
     public Label3D Name => _name;
@@ -32,9 +34,11 @@ public sealed class PlateStack
 
     public void SetVisible(bool visible)
     {
-        if (_name.Visible != visible) _name.Visible = visible;
-        if (_title != null && _title.Visible != visible) _title.Visible = visible;
-        if (_clan != null && _clan.Visible != visible) _clan.Visible = visible;
+        if (_visible == visible) return;
+        _visible = visible;
+        _name.Visible = visible;
+        if (_title != null) _title.Visible = visible;
+        if (_clan != null) _clan.Visible = visible;
     }
 
     private Label3D? Set(Label3D? label, string text, System.Func<string, float, Label3D> make)
@@ -48,7 +52,7 @@ public sealed class PlateStack
         {
             label = make(text, _name.Position.Y);
             label.Position = _name.Position;
-            label.Visible = _name.Visible;
+            label.Visible = _visible;
             _parent.AddChild(label);
         }
         else

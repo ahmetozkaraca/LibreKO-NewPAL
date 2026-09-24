@@ -264,48 +264,12 @@ public partial class World : Node3D, IWorldContext
         TickQuestToast(delta);
 
         float dt = (float)delta;
-        double nowSec = Time.GetTicksMsec() / 1000.0;
+        double nowSec = Now();
         Vector3 selfPos = _self.Position;
-        Vector3 camPos = _camera != null ? _camera.GlobalPosition : selfPos;
-        float nameDist2 = NameTagDist * NameTagDist;
+        var camTransform = _camera != null ? _camera.GlobalTransform : new Transform3D(Basis.Identity, selfPos);
         StealthTick(selfPos);
-        foreach (var e in _ents.Values)
-        {
-            if (e.HasTarget && e.Speed > 0f && !e.Dead)
-                e.Body.Position = e.Body.Position.MoveToward(e.Target, e.Speed * dt);
-
-            TickEntityFacing(e, dt);
-
-            UpdateEntityAnimLod(e, camPos);
-            AudioEntityStepTick(e, nowSec, selfPos);
-
-            if (e.NameTag != null)
-            {
-                bool near = e.Body.Position.DistanceSquaredTo(selfPos) <= nameDist2;
-                if (e.Plate != null) e.Plate.SetVisible(near);
-                else if (near != e.NameTag.Visible) e.NameTag.Visible = near;
-                if (e.HpBar != null) e.HpBar.Visible = near && !e.Dead;
-            }
-
-            if (e.Anim != null && !e.AnimPaused)
-            {
-                if (e.Dead) {  }
-                else if (nowSec < e.ActionUntil) {  }
-                else
-                {
-                    if (e.ActionClip != null) { e.ActionClip = null; e.Clip = null; }
-                    bool moving = EntityMoving(e);
-                    PlayClip(e, moving
-                        ? e.Backwards ? "walk_reverse" : e.Speed >= RunThreshold ? "run" : "walk"
-                        : e.Sitting ? "sit" : "idle");
-                }
-                if (e.AnimThrottled)
-                {
-                    e.AnimAccum += dt;
-                    if (e.AnimAccum >= AnimLodStep) { e.Anim.Advance(e.AnimAccum); e.AnimAccum = 0; }
-                }
-            }
-        }
+        TickEntities(dt, nowSec, selfPos, camTransform.Origin, -camTransform.Basis.Z);
+        CapeBudgetTick(delta, camTransform.Origin);
 
         if (_selfAnim != null && !_selfDead)
         {
@@ -338,7 +302,7 @@ public partial class World : Node3D, IWorldContext
             }
         }
 
-        WingTick();
+        WingTick(nowSec);
         CombatStanceTick();
         ApplySelfAnimSpeed();
         AudioFootstepTick();
