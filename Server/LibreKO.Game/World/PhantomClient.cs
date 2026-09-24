@@ -2,12 +2,17 @@
 using System.Net.Sockets;
 using System.Numerics;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Protocol.Writers;
 
 namespace LibreKO.Game.World;
 
 public sealed class PhantomClient(int characterId, Action<PhantomClient> onDisconnect) : IClient
 {
+    private const int FrameSubOpcodeOffset = 5;
+
     private long _packetsSent;
+    private long _effectsSeen;
+    private long _failsSeen;
 
     public Guid Id { get; } = Guid.NewGuid();
     public Socket Socket => throw new NotSupportedException("A phantom player has no socket.");
@@ -21,6 +26,8 @@ public sealed class PhantomClient(int characterId, Action<PhantomClient> onDisco
     public bool IsConnected { get; private set; } = true;
 
     public long PacketsSent => Interlocked.Read(ref _packetsSent);
+    public long EffectsSeen => Interlocked.Read(ref _effectsSeen);
+    public long FailsSeen => Interlocked.Read(ref _failsSeen);
 
     public void EnableCrypto(BigInteger publicKey)
     {
@@ -33,7 +40,23 @@ public sealed class PhantomClient(int characterId, Action<PhantomClient> onDisco
     public Task SendPacket(Packet packet, CancellationToken ct = default)
     {
         Interlocked.Increment(ref _packetsSent);
+        if (packet.GetOpcode() == (byte)GameOpcodes.GS_MAGIC_PROCESS)
+            CountMagic(packet.GetFrame());
         return Task.CompletedTask;
+    }
+
+    private void CountMagic(byte[] frame)
+    {
+        if (frame.Length <= FrameSubOpcodeOffset) return;
+        switch ((MagicProcessOpcode)frame[FrameSubOpcodeOffset])
+        {
+            case MagicProcessOpcode.Effecting:
+                Interlocked.Increment(ref _effectsSeen);
+                break;
+            case MagicProcessOpcode.Fail:
+                Interlocked.Increment(ref _failsSeen);
+                break;
+        }
     }
 
     public Task<Packet> ReceivePacket(CancellationToken ct = default) =>

@@ -30,6 +30,7 @@ public sealed class PhantomCrowd(
     private const double MillisecondsPerSecond = 1000.0;
     private const double CastJitterFloor = 0.5;
     private const int TargetSwitchOdds = 2;
+    private const double StatusSeconds = 10;
 
     private sealed class Phantom(UserSession session, PhantomClient client, float anchorX, float anchorZ)
     {
@@ -47,10 +48,18 @@ public sealed class PhantomCrowd(
     private readonly ConcurrentDictionary<int, Phantom> _phantoms = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Random _random = new();
+    private long _castsSent;
+    private double _nextStatusAt;
 
     public int Count => _phantoms.Count;
 
     public long PacketsDelivered => _phantoms.Values.Sum(p => p.Client.PacketsSent);
+
+    public long CastsSent => Interlocked.Read(ref _castsSent);
+
+    public long EffectsSeen => _phantoms.Values.Sum(p => p.Client.EffectsSeen);
+
+    public long FailsSeen => _phantoms.Values.Sum(p => p.Client.FailsSeen);
 
     public bool Enabled => settings.Value.Phantoms is { Enabled: true, FitsBelowNpcIds: true };
 
@@ -134,6 +143,11 @@ public sealed class PhantomCrowd(
         session.Level = anchor.Level;
         session.Face = anchor.Face;
         session.Hair = anchor.Hair;
+        session.Strength = anchor.Strength;
+        session.Stamina = anchor.Stamina;
+        session.Dexterity = anchor.Dexterity;
+        session.Intelligence = anchor.Intelligence;
+        session.Magic = anchor.Magic;
         foreach (int slot in InventoryConstants.VisualSlots)
         {
             var source = anchor.Inventory[slot];
@@ -151,11 +165,8 @@ public sealed class PhantomCrowd(
         session.Z = z;
         session.Y = anchor.Y;
         session.RecalculateStatsWithBuffs(gameData);
-        if (session.MaxHp <= 0)
-        {
-            session.MaxHp = anchor.MaxHp;
-            session.MaxMp = anchor.MaxMp;
-        }
+        if (session.MaxHp <= 0) session.MaxHp = anchor.MaxHp;
+        if (session.MaxMp <= 0) session.MaxMp = anchor.MaxMp;
         session.Hp = session.MaxHp;
         session.Mp = session.MaxMp;
 
@@ -194,6 +205,11 @@ public sealed class PhantomCrowd(
                 await CastAsync(phantom);
             }
         }
+        if (now < _nextStatusAt) return;
+        _nextStatusAt = now + StatusSeconds;
+        logger.LogInformation(
+            "Phantom crowd: {Count} active, {Casts} heals cast, {Effects} effect and {Fails} refusal packets delivered",
+            Count, CastsSent, EffectsSeen, FailsSeen);
     }
 
     private async Task WalkAsync(Phantom phantom, PhantomSettings options, float stride, double now)
@@ -229,6 +245,7 @@ public sealed class PhantomCrowd(
             target = other.Session.CharacterId;
             if (_random.Next(TargetSwitchOdds) == 0) break;
         }
+        Interlocked.Increment(ref _castsSent);
         await magic.HandleAsync(phantom.Client,
             PhantomRequestPacketWriter.Magic(MagicProcessOpcode.Casting, HealSkill, caster.CharacterId, target));
         await magic.HandleAsync(phantom.Client,

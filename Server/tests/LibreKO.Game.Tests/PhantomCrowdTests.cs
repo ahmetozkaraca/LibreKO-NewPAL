@@ -21,6 +21,7 @@ public class PhantomCrowdTests : GameTestBase
     private const float Radius = 25f;
     private const short AnchorHp = 1500;
     private const short AnchorMp = 800;
+    private const byte AnchorStat = 90;
 
     private static ServiceProvider Provider(bool enabled = true, Action<AppDbContext>? seed = null) =>
         CreateProvider(seed ?? (_ => { }), configureSettings: settings =>
@@ -45,6 +46,8 @@ public class PhantomCrowdTests : GameTestBase
         anchor.MaxHp = AnchorHp;
         anchor.Hp = AnchorHp;
         anchor.MaxMp = AnchorMp;
+        anchor.Strength = AnchorStat;
+        anchor.Intelligence = AnchorStat;
         anchor.Inventory[InventoryConstants.RightHand].ItemId = 120050000;
         sessions.Regions.AddToRegion(anchor);
         return anchor;
@@ -73,6 +76,8 @@ public class PhantomCrowdTests : GameTestBase
             phantom.Class.Should().Be(anchor.Class);
             phantom.Inventory[InventoryConstants.RightHand].ItemId.Should().Be(120050000);
             phantom.Hp.Should().BeGreaterThan((short)0, "a phantom must be alive to walk and cast");
+            phantom.MaxMp.Should().BeGreaterThan((short)0, "a phantom must be able to pay for its heals");
+            phantom.Strength.Should().Be(AnchorStat);
         }
     }
 
