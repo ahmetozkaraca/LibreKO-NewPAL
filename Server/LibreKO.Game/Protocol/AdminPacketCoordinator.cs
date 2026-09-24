@@ -467,10 +467,10 @@ public class AdminPacketCoordinator(
 
     private async Task HandleSetLevelAsync(UserSession session, string arg)
     {
-        if (!byte.TryParse(arg.Trim(), out var level) || !ProgressionTable.IsValidLevel(level))
+        if (!byte.TryParse(arg.Trim(), out var level) || !playerProgressionService.IsWithinLevelCap(level))
         {
             await SendNoticeAsync(session,
-                $"Usage: +setlevel <{ProgressionTable.MinLevel}-{ProgressionTable.MaxLevel}>");
+                $"Usage: +setlevel <{ProgressionTable.MinLevel}-{playerProgressionService.LevelCap}>");
             return;
         }
 

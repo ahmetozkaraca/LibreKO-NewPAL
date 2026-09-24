@@ -11,6 +11,10 @@ public interface IPlayerProgressionService
 {
     event Func<UserSession, Task>? LevelChanged;
 
+    byte LevelCap { get; }
+
+    bool IsWithinLevelCap(int level);
+
     Task AwardExperienceAsync(UserSession session, long baseExp);
     Task ChangeExperienceAsync(UserSession session, long expAmount);
     Task ResetToLevelAsync(UserSession session, byte level);
@@ -30,6 +34,10 @@ public class PlayerProgressionService(
     LibreKO.Game.Scripting.IQuestDefinitionSource? quests = null) : IPlayerProgressionService
 {
     public event Func<UserSession, Task>? LevelChanged;
+
+    public byte LevelCap => (byte)settings.Value.Player.MaxLevel;
+
+    public bool IsWithinLevelCap(int level) => level >= ProgressionTable.MinLevel && level <= LevelCap;
 
     public async Task AwardExperienceAsync(UserSession session, long baseExp)
     {
@@ -62,7 +70,7 @@ public class PlayerProgressionService(
         session.Experience += expAmount;
 
         var leveledUp = false;
-        while (session.Level < ProgressionTable.MaxLevel)
+        while (session.Level < LevelCap)
         {
             var maxExp = RequiredExperience(session);
             if (session.Experience < maxExp)
@@ -74,7 +82,7 @@ public class PlayerProgressionService(
             await ApplyLevelChangeAsync(session, session.Level, levelUp: true, broadcast: false);
         }
 
-        if (session.Level >= ProgressionTable.MaxLevel)
+        if (session.Level >= LevelCap)
         {
             var maxExp = RequiredExperience(session);
             if (session.Experience > maxExp)
@@ -89,7 +97,7 @@ public class PlayerProgressionService(
 
     public async Task SetLevelAsync(UserSession session, byte level)
     {
-        if (!ProgressionTable.IsValidLevel(level) || level == session.Level)
+        if (!IsWithinLevelCap(level) || level == session.Level)
             return;
 
         session.Level = level;
@@ -101,7 +109,7 @@ public class PlayerProgressionService(
 
     public async Task ResetToLevelAsync(UserSession session, byte level)
     {
-        if (!ProgressionTable.IsValidLevel(level))
+        if (!IsWithinLevelCap(level))
             return;
 
         session.Level = level;
@@ -144,7 +152,7 @@ public class PlayerProgressionService(
 
     private async Task ApplyLevelChangeAsync(UserSession session, byte level, bool levelUp, bool broadcast = true)
     {
-        if (!ProgressionTable.IsValidLevel(level))
+        if (!IsWithinLevelCap(level))
             return;
 
         if (levelUp)

@@ -197,7 +197,8 @@ public class PreGameService(
         if (!CharacterRaceNations.BelongsTo(race, account.Nation))
             return CreateCharacterPacket(CreateCharacterResult.InvalidRace);
 
-        if (!IsValidStarterClass(@class, account.Nation) || gameData.GetCoefficient(@class) == null)
+        if (!IsValidStarterClass(@class, account.Nation) || gameData.GetCoefficient(@class) == null
+            || !settings.Value.Player.AllowsClass(@class))
             return CreateCharacterPacket(CreateCharacterResult.InvalidClass);
 
         if (!IsValidStarterRaceClass(race, @class))

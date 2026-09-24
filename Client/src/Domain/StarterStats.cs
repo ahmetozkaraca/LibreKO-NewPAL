@@ -20,7 +20,6 @@ public static class StarterStats
         [30103] = new(50, 50, 70, 70, 50, 10),
         [40103] = new(50, 50, 70, 70, 50, 10),
         [40104] = new(50, 60, 60, 70, 50, 10),
-        [60113] = new(65, 65, 60, 50, 50, 10),
         [110201] = new(65, 65, 60, 50, 50, 10),
         [120201] = new(65, 65, 60, 50, 50, 10),
         [120202] = new(60, 60, 70, 50, 50, 10),
@@ -30,7 +29,6 @@ public static class StarterStats
         [130202] = new(60, 60, 70, 50, 50, 10),
         [130203] = new(50, 50, 70, 70, 50, 10),
         [130204] = new(50, 60, 60, 70, 50, 10),
-        [140213] = new(65, 65, 60, 50, 50, 10),
     };
 
     private static readonly Dictionary<int, int[]> RaceClasses = new()
@@ -39,15 +37,13 @@ public static class StarterStats
         [2] = new[] { 102, 104 },
         [3] = new[] { 103 },
         [4] = new[] { 103, 104 },
-        [6] = new[] { 113 },
         [11] = new[] { 201 },
         [12] = new[] { 201, 202, 203, 204 },
         [13] = new[] { 201, 202, 203, 204 },
-        [14] = new[] { 213 },
     };
 
     public static int[] RacesFor(int nation) =>
-        nation == Nations.Karus ? new[] { 1, 2, 3, 4, 6 } : new[] { 11, 12, 13, 14 };
+        nation == Nations.Karus ? new[] { 1, 2, 3, 4 } : new[] { 11, 12, 13 };
 
     public static int[] ClassesFor(int race) =>
         RaceClasses.TryGetValue(race, out var c) ? c : System.Array.Empty<int>();

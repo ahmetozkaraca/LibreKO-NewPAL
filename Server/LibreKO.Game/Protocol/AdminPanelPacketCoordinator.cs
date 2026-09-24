@@ -253,6 +253,12 @@ public class AdminPanelPacketCoordinator(
             return;
         }
 
+        if (!settings.Value.Player.AllowsClass(target))
+        {
+            await SendResultAsync(session, false, $"Class {target} is disabled on this server.");
+            return;
+        }
+
         var previous = session.Class;
         session.Class = target;
 
@@ -277,10 +283,10 @@ public class AdminPanelPacketCoordinator(
         var level = packet.ReadByte();
         var reset = packet.ReadByte() == ResetProgress;
 
-        if (!ProgressionTable.IsValidLevel(level))
+        if (!playerProgressionService.IsWithinLevelCap(level))
         {
             await SendResultAsync(session, false,
-                $"Level must be {ProgressionTable.MinLevel}-{ProgressionTable.MaxLevel}.");
+                $"Level must be {ProgressionTable.MinLevel}-{playerProgressionService.LevelCap}.");
             return;
         }
 
