@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 
 namespace LibreKO;
 
@@ -79,10 +79,11 @@ public partial class World : Node3D
 
     private void ApplyClassChange(int newClass)
     {
+        bool sameFamily = CharacterClassCatalog.Family(newClass) == CharacterClassCatalog.Family(_selfClass);
         _selfClass = newClass;
         RefreshStatsUI();
         RebuildSkillWindow();
-        ClearHotbar();
+        if (!sameFamily) ClearHotbar();
     }
 
     private void OnJobChangeResult(int code)

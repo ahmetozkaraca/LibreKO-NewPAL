@@ -30,6 +30,7 @@ public class AdminPanelPacketCoordinator(
     IOptions<GameServerSettings> settings,
     IItemRemap itemRemap,
     IContentCatalogSource catalogSource,
+    IPlayStyleService playStyles,
     ILogger<AdminPanelPacketCoordinator> logger) : IAdminPanelPacketCoordinator
 {
     private const byte ReqState = 1;
@@ -279,6 +280,8 @@ public class AdminPanelPacketCoordinator(
 
         PersistInBackground(session);
         await combatNotificationService.SendPartyClassUpdateAsync(session);
+        foreach (var styles in playStyles.BuildLoginPackets(session))
+            await session.Client.SendPacket(styles);
         await SendStateAsync(session, granted: true);
         await SendResultAsync(session, true,
             $"Class {previous} → {target}. Mastery points refunded and the skill bar cleared.");

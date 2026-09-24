@@ -1,4 +1,4 @@
-﻿﻿using LibreKO.Common.Infrastructure.Network;
+﻿using LibreKO.Common.Infrastructure.Network;
 
 namespace LibreKO.Game.Protocol.Writers;
 
@@ -14,7 +14,7 @@ public static class PlayStylePacketWriter
         short Msp,
         short Cooldown,
         short Duration,
-        int UseItem,
+        byte BuffType,
         string Title,
         string Description);
 
@@ -34,7 +34,7 @@ public static class PlayStylePacketWriter
             packet.WriteShort(entry.Msp);
             packet.WriteShort(entry.Cooldown);
             packet.WriteShort(entry.Duration);
-            packet.WriteInt(entry.UseItem);
+            packet.WriteByte(entry.BuffType);
             packet.WriteString(entry.Title);
             packet.WriteString(entry.Description);
         }

@@ -168,6 +168,58 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     [Fact]
+    public void ACatalogSkillNeverAsksForAnItem()
+    {
+        using var provider = Provider();
+        var filter = provider.GetRequiredService<CatalogContentFilter>();
+        File.WriteAllText(Path.Combine(_catalogRoot, ContentCatalog.ItemsFolder, "Arrows.json"), $"[{{ \"Id\": {Arrow} }}]");
+        filter.FilterItems(new Dictionary<int, ItemData>());
+
+        var magic = filter.FilterMagic(new Dictionary<int, MagicData>
+        {
+            [Hash] = new() { Id = Hash, UseItem = Arrow },
+            [Hinder] = new() { Id = Hinder },
+            [HealingPotionSkill] = new() { Id = HealingPotionSkill, UseItem = HealingPotion },
+        });
+
+        magic[Hash].UseItem.Should().Be(0, "a kept item is still not a skill requirement");
+        magic[HealingPotionSkill].UseItem.Should().Be(HealingPotion, "a potion is not a catalog skill");
+    }
+
+    [Fact]
+    public void TheLoginLayoutCarriesABuffsDurationAndType()
+    {
+        using var provider = Provider();
+        provider.GetRequiredService<IGameDataService>().MagicType4Table.Returns(new Dictionary<int, MagicType4Data>
+        {
+            [Hinder] = new() { Id = Hinder, BuffType = AcBuff, Duration = HinderDuration },
+        });
+        var warrior = Holding(provider, 9413, KarusWarrior, right: Sword);
+
+        var layout = Styles(provider).BuildLoginPackets(warrior)[0];
+        layout.ResetOffset();
+        layout.ReadByte();
+        var count = layout.ReadShort();
+        for (var index = 0; index < count; index++)
+        {
+            var id = layout.ReadInt();
+            layout.ReadBytes(LayoutFixedBytes - sizeof(short) - sizeof(byte));
+            var duration = layout.ReadShort();
+            var buffType = layout.ReadByte();
+            layout.ReadString();
+            layout.ReadString();
+            if (id != Hinder)
+                continue;
+
+            duration.Should().Be(HinderDuration);
+            buffType.Should().Be(AcBuff);
+            return;
+        }
+
+        throw new InvalidOperationException("Hinder is missing from the layout");
+    }
+
+    [Fact]
     public void TheLoginLayoutListsOnlyTheClassesOwnSkills()
     {
         using var provider = Provider();
@@ -241,7 +293,8 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     private const int TwoHander = 125310000;
-    private const int LayoutFixedBytes = 15;
+    private const int LayoutFixedBytes = 12;
+    private const int Arrow = 391010000;
 
     private ServiceProvider Provider()
     {

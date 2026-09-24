@@ -26,6 +26,8 @@ public sealed class PlayStyleService(
     IGameDataService gameData) : IPlayStyleService
 {
     private const byte NoChain = 0;
+    private const short NoDuration = 0;
+    private const byte NoBuffType = 0;
 
     public bool Enabled => settings.Value.PlayStyles.Enabled && catalogSource.Current != null;
 
@@ -103,6 +105,8 @@ public sealed class PlayStyleService(
             if (gameData.GetMagic(skill.Id) is not { } magic)
                 continue;
 
+            var buff = gameData.MagicType4Table.GetValueOrDefault(skill.Id);
+
             layout.Add(new PlayStylePacketWriter.LayoutEntry(
                 skill.Id,
                 (byte)skill.Page,
@@ -112,8 +116,8 @@ public sealed class PlayStyleService(
                 magic.Type1,
                 magic.Msp,
                 magic.ReCastTime,
-                gameData.MagicType4Table.TryGetValue(skill.Id, out var buff) ? buff.Duration : (short)0,
-                magic.UseItem,
+                buff?.Duration ?? NoDuration,
+                buff?.BuffType ?? NoBuffType,
                 skill.Title ?? string.Empty,
                 skill.Description ?? string.Empty));
         }

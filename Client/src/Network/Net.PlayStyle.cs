@@ -1,4 +1,4 @@
-﻿﻿using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace LibreKO.Network;
@@ -24,6 +24,7 @@ public partial class Net
         if (p.RemainingBytes < 2) return;
         int count = p.ReadShort();
         if (count < 0) return;
+        SkillData.EnsureLoaded();
         var entries = new List<PlayStyles.Entry>(count);
         for (int i = 0; i < count; i++)
         {
@@ -33,10 +34,10 @@ public partial class Net
             int msp = p.ReadShort();
             int recast = p.ReadShort();
             int duration = p.ReadShort();
-            int useItem = p.ReadInt();
+            int buffType = p.ReadByte();
             string title = p.ReadString();
             string description = p.ReadString();
-            SkillData.Get(entry.SkillId)?.ApplyServerValues(primaryType, msp, recast, duration, useItem, title, description);
+            SkillData.Get(entry.SkillId)?.ApplyServerValues(primaryType, msp, recast, duration, buffType, title, description);
             entries.Add(entry);
         }
         PlayStyles.ApplyLayout(entries);
