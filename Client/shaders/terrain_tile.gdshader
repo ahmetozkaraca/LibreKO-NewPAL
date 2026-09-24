@@ -1,17 +1,20 @@
 shader_type spatial;
-render_mode cull_disabled;
 uniform sampler2DArray tiles : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2DArray tiles_srgb : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D splat : filter_nearest, repeat_disable;
 uniform float cell_size = 4.0;
-varying flat float v_l1;
-varying flat float v_l2;
-varying flat float v_has2;
-varying vec2 v_grid;
+uniform int map_cells = 1;
+varying vec2 v_cell;
 
-vec3 linear_to_srgb(vec3 c) {
-    vec3 lo = c * 12.92;
-    vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
-    return mix(lo, hi, step(vec3(0.0031308), c));
-}
+const int NO_TILE_LOW = 255;
+const int DIR_MASK = 7;
+const int HIGH_SHIFT = 3;
+const int LOW_BITS = 8;
+// .gtd dir d flips the cell fraction f into tile UV: u = dot(DIR_U[d].xy, f) + DIR_U[d].z (handoff §8).
+const vec3 DIR_U[8] = vec3[8](vec3(1.0, 0.0, 0.0), vec3(0.0, -1.0, 1.0), vec3(-1.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0),
+                              vec3(-1.0, 0.0, 1.0), vec3(0.0, -1.0, 1.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0));
+const vec3 DIR_V[8] = vec3[8](vec3(0.0, -1.0, 1.0), vec3(-1.0, 0.0, 1.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0),
+                              vec3(0.0, -1.0, 1.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(-1.0, 0.0, 1.0));
 
 vec3 srgb_to_linear(vec3 c) {
     vec3 lo = c / 12.92;
@@ -19,28 +22,37 @@ vec3 srgb_to_linear(vec3 c) {
     return mix(lo, hi, step(vec3(0.04045), c));
 }
 
-void vertex() {
-    v_l1 = CUSTOM0.r;
-    v_l2 = CUSTOM0.g;
-    v_has2 = CUSTOM0.b;
-    v_grid = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz / cell_size;
+vec2 tile_uv(int d, vec2 f) {
+    return vec2(dot(DIR_U[d].xy, f) + DIR_U[d].z, dot(DIR_V[d].xy, f) + DIR_V[d].z);
 }
-// Cell UV is the grid fraction under a .gtd dir flip: tile's orientation, grid's scale (handoff §8).
-vec2 tile_grad(vec2 duv, float len) {
-    return duv * (len / max(length(duv), 1e-8));
+
+vec2 tile_grad(int d, vec2 g) {
+    return vec2(dot(DIR_U[d].xy, g), dot(DIR_V[d].xy, g));
+}
+
+void vertex() {
+    v_cell = vec2(-VERTEX.x, VERTEX.z) / cell_size;
 }
 
 void fragment() {
-    float lx = length(dFdx(v_grid)), ly = length(dFdy(v_grid));
-    vec3 c1 = textureGrad(tiles, vec3(UV, v_l1),
-                          tile_grad(dFdx(UV), lx), tile_grad(dFdy(UV), ly)).rgb;
-    if (v_has2 > 0.5) {
-        vec3 c2 = textureGrad(tiles, vec3(UV2, v_l2),
-                              tile_grad(dFdx(UV2), lx), tile_grad(dFdy(UV2), ly)).rgb;
-        vec3 fixed_function_add = min(linear_to_srgb(c1) + linear_to_srgb(c2), vec3(1.0));
-        ALBEDO = srgb_to_linear(fixed_function_add);
+    ivec2 cell = clamp(ivec2(floor(v_cell)), ivec2(0), ivec2(map_cells - 1));
+    vec2 f = v_cell - vec2(cell);
+    ivec4 s = ivec4(round(texelFetch(splat, cell, 0) * 255.0));
+    int d1 = s.b & DIR_MASK;
+    int hi1 = s.b >> HIGH_SHIFT;
+    int hi2 = s.a >> HIGH_SHIFT;
+    float l1 = (s.r == NO_TILE_LOW && hi1 == 0) ? 0.0 : float(s.r | (hi1 << LOW_BITS));
+    vec2 gx = dFdx(v_cell);
+    vec2 gy = dFdy(v_cell);
+    vec2 uv1 = tile_uv(d1, f);
+    if (s.g == NO_TILE_LOW && hi2 == 0) {
+        ALBEDO = textureGrad(tiles, vec3(uv1, l1), tile_grad(d1, gx), tile_grad(d1, gy)).rgb;
     } else {
-        ALBEDO = c1;
+        int d2 = s.a & DIR_MASK;
+        float l2 = float(s.g | (hi2 << LOW_BITS));
+        vec3 e1 = textureGrad(tiles_srgb, vec3(uv1, l1), tile_grad(d1, gx), tile_grad(d1, gy)).rgb;
+        vec3 e2 = textureGrad(tiles_srgb, vec3(tile_uv(d2, f), l2), tile_grad(d2, gx), tile_grad(d2, gy)).rgb;
+        ALBEDO = srgb_to_linear(min(e1 + e2, vec3(1.0)));
     }
     ROUGHNESS = 1.0;
 }

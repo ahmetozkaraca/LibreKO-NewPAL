@@ -58,12 +58,16 @@ public partial class World : Node3D, IWorldContext
         foreach (var z in ZoneCatalog.All) if (z.Id == info.Zone) { zoneLabel = $"{z.Name} (zone {z.Id})"; break; }
         if (!await LoadStep("Loading terrain…", 0.15f, zoneLabel)) return;
 
+        Water.WarmNormals();
         _terrain = new Terrain { Name = "Terrain" };
         AddChild(_terrain);
         var ground = GetNodeOrNull<MeshInstance3D>("Ground");
-        bool hasTerrain = _terrain.Build(info.Zone);
+        bool hasTerrain = await _terrain.BuildAsync(info.Zone);
+        if (!Alive) return;
         if (hasTerrain) ground?.QueueFree();
         else { _terrain = null; if (ground != null) ground.Position = Coord.ToGodot(info.X, 0, info.Z); }
+        ApplyCameraRange();
+        AddChild(new DynamicResolution { Name = "DynamicResolution" });
         FxBillboard.GroundHeight = hasTerrain ? FxGroundHeight : null;
         if (!await LoadStep("Loading world objects…", 0.45f,
             hasTerrain ? "Objects · collision · water · map FX" : "Flat placeholder (zone not baked)")) return;
@@ -249,16 +253,14 @@ public partial class World : Node3D, IWorldContext
             HandleProfilePointer(mm, GetViewport().GuiGetHoveredControl() != null);
     }
 
-    public override void _PhysicsProcess(double delta)
-    {
-        if (!_worldReady || Net.I.ReconnectBlocking) return;
-        UpdateHeldMoveTarget(delta);
-        HandleInput(delta);
-    }
-
     public override void _Process(double delta)
     {
         if (!_worldReady) return;
+        if (!Net.I.ReconnectBlocking)
+        {
+            UpdateHeldMoveTarget(delta);
+            HandleInput(delta);
+        }
 
         ProcessSpawnQueue();
         TickQuestToast(delta);

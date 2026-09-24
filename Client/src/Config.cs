@@ -55,12 +55,15 @@ public static class Config
     public enum UpscaleMode { Off, Fsr1, Fsr2 }
     public enum UpscaleLevel { UltraQuality, Quality, Balanced, Performance, UltraPerformance }
     public enum FpsCap { Unlimited, Fps30, Fps60, Fps120, Fps144, Fps240 }
-    public static bool Shadows { get; private set; } = true;
+    public static ShadowQuality ShadowLevel { get; private set; } = ShadowQuality.High;
+    public static bool Shadows => ShadowLevel != ShadowQuality.Off;
     public static bool Ssao { get; private set; } = true;
     public static bool VolumetricFog { get; private set; } = false;
     public static bool Bloom { get; private set; } = true;
     public static bool Clouds { get; private set; } = true;
     public static bool Capes { get; private set; } = false;
+    public static bool WaterRefraction { get; private set; } = true;
+    public static bool DynamicResolution { get; private set; }
 
     public const float ViewDistanceMin = 0.35f;
     public const float ViewDistanceMax = 1f;
@@ -101,6 +104,9 @@ public static class Config
 
 
     public static bool FxAmbient { get; private set; } = true;
+    public const int FxDistanceMin = 40;
+    public const int FxDistanceMax = 400;
+    public const int FxDistanceStep = 10;
     public static int FxDistance { get; private set; } = 180;
     public static bool DamageNumbers { get; private set; } = true;
 
@@ -108,6 +114,8 @@ public static class Config
 
     public static OthersFxLevel OthersFx { get; private set; } = OthersFxLevel.Full;
     public static bool CombatLog { get; private set; } = false;
+
+    private static bool _userGraphics;
 
     public static bool AudioEnabled { get; private set; } = true;
     public static bool AudioMuted { get; private set; } = false;
@@ -180,7 +188,15 @@ public static class Config
             GD.PushWarning($"[config] '{InstallDir()}' is not writable — preferences go to {SettingsSavePath}. " +
                            "Server settings still come from the install directory.");
 
-        if (!haveInstall && InstallDirWritable)
+        bool autoPicked = !_userGraphics && !Platform.TouchUi && DisplayServer.GetName() != "headless";
+        if (autoPicked)
+        {
+            var preset = DetectPreset();
+            ApplyOptions(GraphicsPresets.For(preset));
+            GD.Print($"[config] first run: graphics preset {preset} for '{RenderingServer.GetVideoAdapterName()}'");
+        }
+
+        if ((!haveInstall && InstallDirWritable) || autoPicked)
             Save();
 
         ApplyCommandLineOverrides();
@@ -194,6 +210,8 @@ public static class Config
         var cfg = new ConfigFile();
         if (cfg.Load(path) != Error.Ok)
             return false;
+        if (!shipped && cfg.HasSection("graphics"))
+            _userGraphics = true;
 
         if (server)
         {
@@ -221,12 +239,16 @@ public static class Config
         LookStickSensitivity = Mathf.Clamp(
             (float)cfg.GetValue("controls", "look_stick", LookStickSensitivity).AsDouble(),
             StickSensitivityMin, StickSensitivityMax);
-        Shadows = cfg.GetValue("graphics", "shadows", Shadows).AsBool();
+        if (cfg.HasSectionKey("graphics", "shadows"))
+            ShadowLevel = cfg.GetValue("graphics", "shadows").AsBool() ? ShadowQuality.High : ShadowQuality.Off;
+        ShadowLevel = ReadEnum(cfg, "graphics", "shadow_quality", ShadowLevel);
         Ssao = cfg.GetValue("graphics", "ssao", Ssao).AsBool();
         VolumetricFog = cfg.GetValue("graphics", "volumetric_fog", VolumetricFog).AsBool();
         Bloom = cfg.GetValue("graphics", "bloom", Bloom).AsBool();
         Clouds = cfg.GetValue("graphics", "clouds", Clouds).AsBool();
         Capes = cfg.GetValue("graphics", "capes", Capes).AsBool();
+        WaterRefraction = cfg.GetValue("graphics", "water_refraction", WaterRefraction).AsBool();
+        DynamicResolution = cfg.GetValue("graphics", "dynamic_resolution", DynamicResolution).AsBool();
         AntiAlias = ReadEnum(cfg, "graphics", "aa", AntiAlias);
         Upscale = ReadEnum(cfg, "graphics", "upscale", Upscale);
         UpscaleQuality = ReadEnum(cfg, "graphics", "upscale_quality", UpscaleQuality);
@@ -240,7 +262,7 @@ public static class Config
         CamEdgePanSpeed = Mathf.Clamp((float)cfg.GetValue("controls", "cam_edge_pan_speed", CamEdgePanSpeed).AsDouble(),
             CamEdgePanSpeedMin, CamEdgePanSpeedMax);
         FxAmbient = cfg.GetValue("effects", "ambient", FxAmbient).AsBool();
-        FxDistance = Mathf.Clamp(cfg.GetValue("effects", "distance", FxDistance).AsInt32(), 40, 400);
+        FxDistance = Mathf.Clamp(cfg.GetValue("effects", "distance", FxDistance).AsInt32(), FxDistanceMin, FxDistanceMax);
         TouchUi = ReadEnum(cfg, "video", "touch_ui", TouchUi);
         ViewDistance = Mathf.Clamp((float)cfg.GetValue("graphics", "view_distance",
             Platform.TouchUi ? ViewDistanceMobileDefault : ViewDistance).AsDouble(),
@@ -286,6 +308,9 @@ public static class Config
         cfg.SetValue("game", "language", (int)Language);
         cfg.SetValue("video", "touch_ui", (int)TouchUi);
         cfg.SetValue("graphics", "shadows", Shadows);
+        cfg.SetValue("graphics", "shadow_quality", (int)ShadowLevel);
+        cfg.SetValue("graphics", "water_refraction", WaterRefraction);
+        cfg.SetValue("graphics", "dynamic_resolution", DynamicResolution);
         cfg.SetValue("graphics", "ssao", Ssao);
         cfg.SetValue("graphics", "volumetric_fog", VolumetricFog);
         cfg.SetValue("graphics", "bloom", Bloom);
@@ -336,23 +361,47 @@ public static class Config
         Save();
     }
 
-    public static void SetGraphics(bool shadows, bool ssao, bool volumetricFog, bool bloom, bool clouds,
-                                   bool capes, AaMode aa, UpscaleMode upscale, UpscaleLevel quality,
-                                   FpsCap fps)
+    public static void SetGraphics(GraphicsOptions options, FpsCap fps)
     {
-        Upscale = upscale;
-        UpscaleQuality = quality;
-        Shadows = shadows;
-        Ssao = ssao;
-        VolumetricFog = volumetricFog;
-        Bloom = bloom;
-        Clouds = clouds;
-        Capes = capes;
-        AntiAlias = aa;
+        bool effectsChanged = options.FxDistance != FxDistance || options.OthersFx != OthersFx;
+        ApplyOptions(options);
         FpsLimit = fps;
         ApplyGraphicsToViewport();
         Save();
         GraphicsChanged?.Invoke();
+        if (effectsChanged) EffectsChanged?.Invoke();
+    }
+
+    private static void ApplyOptions(GraphicsOptions options)
+    {
+        ShadowLevel = options.Shadows;
+        Ssao = options.Ssao;
+        VolumetricFog = options.VolumetricFog;
+        Bloom = options.Bloom;
+        Clouds = options.Clouds;
+        Capes = options.Capes;
+        WaterRefraction = options.WaterRefraction;
+        DynamicResolution = options.DynamicResolution;
+        AntiAlias = options.AntiAlias;
+        Upscale = options.Upscale;
+        UpscaleQuality = options.UpscaleQuality;
+        ViewDistance = Mathf.Clamp(options.ViewDistance, ViewDistanceMin, ViewDistanceMax);
+        FxDistance = Mathf.Clamp(options.FxDistance, FxDistanceMin, FxDistanceMax);
+        OthersFx = options.OthersFx;
+    }
+
+    private static GraphicsPreset DetectPreset()
+    {
+        var kind = RenderingServer.GetVideoAdapterType() switch
+        {
+            RenderingDevice.DeviceType.DiscreteGpu => AdapterKind.Discrete,
+            RenderingDevice.DeviceType.IntegratedGpu => AdapterKind.Integrated,
+            RenderingDevice.DeviceType.VirtualGpu => AdapterKind.Virtual,
+            RenderingDevice.DeviceType.Cpu => AdapterKind.Cpu,
+            _ => AdapterKind.Other,
+        };
+        long memory = OS.GetMemoryInfo()["physical"].AsInt64();
+        return GraphicsAutoDetect.Pick(kind, RenderingServer.GetVideoAdapterName(), memory, UpscaleSupported);
     }
 
     private static float Vol(ConfigFile cfg, string key, float fallback) =>
@@ -372,10 +421,9 @@ public static class Config
         AudioChanged?.Invoke();
     }
 
-    public static void SetEffects(bool ambient, int distance, bool damageNumbers, bool combatLog)
+    public static void SetEffects(bool ambient, bool damageNumbers, bool combatLog)
     {
         FxAmbient = ambient;
-        FxDistance = Mathf.Clamp(distance, 40, 400);
         DamageNumbers = damageNumbers;
         CombatLog = combatLog;
         Save();
@@ -418,6 +466,7 @@ public static class Config
         {
             UpscaleMode.Fsr1 => Viewport.Scaling3DModeEnum.Fsr,
             UpscaleMode.Fsr2 => Viewport.Scaling3DModeEnum.Fsr2,
+            _ when DynamicResolution && UpscaleSupported => Viewport.Scaling3DModeEnum.Fsr,
             _ => Viewport.Scaling3DModeEnum.Bilinear,
         };
         vp.FsrSharpness = FsrSharpness;
@@ -430,6 +479,10 @@ public static class Config
         vp.ScreenSpaceAA = AntiAlias == AaMode.Fxaa && upscale != UpscaleMode.Fsr2
             ? Viewport.ScreenSpaceAAEnum.Fxaa
             : Viewport.ScreenSpaceAAEnum.Disabled;
+        var shadows = GraphicsPresets.Shadows(ShadowLevel);
+        RenderingServer.DirectionalShadowAtlasSetSize(shadows.AtlasSize, true);
+        RenderingServer.DirectionalSoftShadowFilterSetQuality(shadows.Filter);
+        RenderingServer.PositionalSoftShadowFilterSetQuality(shadows.Filter);
     }
 
     public static bool UpscaleSupported =>
@@ -444,13 +497,6 @@ public static class Config
             return;
         if (Engine.GetMainLoop() is SceneTree { Root: not null } tree)
             tree.Root.ContentScaleFactor = UiScale * Platform.MenuScale;
-    }
-
-    public static void SetViewDistance(float scale)
-    {
-        ViewDistance = Mathf.Clamp(scale, ViewDistanceMin, ViewDistanceMax);
-        Save();
-        GraphicsChanged?.Invoke();
     }
 
     public static void SetStickSensitivity(float move, float look)

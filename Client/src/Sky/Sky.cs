@@ -63,7 +63,24 @@ public partial class Sky : Node3D
     private const float MoonRiseBandDeg = 8f;
     private const float MoonOvercastHaze = 0.6f;
 
+    private const double MsPerSecond = 1000.0;
     private const string MoonTexPath = "res://assets/sky/moon.png";
+    private const float FogFullDensity = 1f;
+    private const double UniformInterval = 0.25;
+    private const float UniformJump = 0.25f;
+    private const float ColorEpsilon = 0.002f;
+    private const float DirectionEpsilon = 0.0005f;
+    private const float ExactEpsilon = 0f;
+
+    private enum Slot
+    {
+        MoonDir, MoonDisc, MoonTint, SkyTop, SkyHorizon, SkyEnergy, SunTint, SunDisc, Stars, SunDir,
+        CloudScale, CloudHeight, CloudDensity, CloudLit, CloudDark, Cirrus, Count,
+    }
+
+    private readonly UniformGate _gate = new((int)Slot.Count, UniformInterval, UniformJump);
+    private bool _pcss;
+    private FogShape _fog;
 
     public override void _Ready()
     {
@@ -108,7 +125,8 @@ public partial class Sky : Node3D
             SsrFadeOut = 1.5f,
             SsrDepthTolerance = 0.3f,
             FogEnabled = true,
-            FogDensity = 0.0003f,
+            FogMode = Godot.Environment.FogModeEnum.Depth,
+            FogDensity = FogFullDensity,
             FogAerialPerspective = 0.18f,
             FogSkyAffect = 0.1f,
             AdjustmentEnabled = true,
@@ -123,13 +141,8 @@ public partial class Sky : Node3D
         {
             LightColor = SunDayColor,
             LightEnergy = 1.35f,
-            LightAngularDistance = 1.0f,
             ShadowBias = 0.04f,
             ShadowNormalBias = 2.8f,
-            ShadowBlur = 1.5f,
-            DirectionalShadowBlendSplits = true,
-            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits,
-            DirectionalShadowMaxDistance = 100f,
             DirectionalShadowFadeStart = 0.8f,
         };
         AddChild(_sun);
@@ -177,8 +190,44 @@ public partial class Sky : Node3D
         _env.GlowEnabled = Config.Bloom;
         _env.VolumetricFogEnabled = Config.VolumetricFog;
         CloudsEnabled = Config.Clouds;
+        var tier = GraphicsPresets.Shadows(Config.ShadowLevel);
         _sun.ShadowEnabled = Config.Shadows;
+        _sun.DirectionalShadowMode = tier.Splits switch
+        {
+            1 => DirectionalLight3D.ShadowMode.Orthogonal,
+            2 => DirectionalLight3D.ShadowMode.Parallel2Splits,
+            _ => DirectionalLight3D.ShadowMode.Parallel4Splits,
+        };
+        _sun.DirectionalShadowBlendSplits = tier.Splits > 1;
+        _sun.DirectionalShadowMaxDistance = tier.MaxDistance;
+        _sun.ShadowBlur = tier.Blur;
+        _pcss = tier.Pcss;
         _moon.ShadowEnabled = false;
+    }
+
+    private void Push(Slot slot, string name, Vector4 packed, Variant value, float epsilon)
+    {
+        if (_gate.Offer((int)slot, packed, epsilon)) _skyMat.SetShaderParameter(name, value);
+    }
+
+    private void Push(Slot slot, string name, float value, float epsilon = ColorEpsilon) =>
+        Push(slot, name, new Vector4(value, 0f, 0f, 0f), value, epsilon);
+
+    private void Push(Slot slot, string name, Vector3 value, float epsilon = DirectionEpsilon) =>
+        Push(slot, name, new Vector4(value.X, value.Y, value.Z, 0f), value, epsilon);
+
+    private void Push(Slot slot, string name, Color value) =>
+        Push(slot, name, new Vector4(value.R, value.G, value.B, value.A), value, ColorEpsilon);
+
+    private void ApplyFog(float haze)
+    {
+        float reach = Terrain.Active?.FogEnd ?? RenderRange.FogEnd(RenderRange.Terrain(Config.ViewDistance));
+        var fog = RenderRange.Fog(reach, haze);
+        if (fog == _fog) return;
+        _fog = fog;
+        _env.FogDepthBegin = fog.Begin;
+        _env.FogDepthEnd = fog.End;
+        _env.FogDepthCurve = fog.Curve;
     }
 
     private static Vector3 SkyDir(float azDeg, float altDeg)
@@ -207,6 +256,7 @@ public partial class Sky : Node3D
         dayFrac -= Mathf.Floor(dayFrac);
         _lastWeather = weather;
         _followPos = followPos;
+        _gate.BeginFrame(Time.GetTicksMsec() / MsPerSecond);
 
         float sunAlt = Mathf.Sin((dayFrac - 0.25f) * Mathf.Tau) * SunPeakAltitudeDeg;
         float az = dayFrac * 360f + 20f;
@@ -246,7 +296,7 @@ public partial class Sky : Node3D
         _sun.LightColor = sunLight.Lerp(new Color(0.74f, 0.80f, 0.93f), _sunBlock * 0.35f);
         _sun.LightEnergy = Mathf.Lerp(0f, 1.5f, day) * (1f - (_storm ? 0.9f : 0.75f) * overcast) * cloudSun;
         // NOT _sunBlock: a penumbra that breathes with cloud cover is what made tree shadows crawl.
-        _sun.LightAngularDistance = Mathf.Lerp(SunAngularClear, SunAngularOvercast, overcast);
+        _sun.LightAngularDistance = _pcss ? Mathf.Lerp(SunAngularClear, SunAngularOvercast, overcast) : 0f;
         SunShine = day * (1f - 0.85f * overcast) * cloudSun;
 
         float moonRise = Mathf.Clamp(moonAlt / MoonRiseBandDeg, 0f, 1f);
@@ -256,21 +306,20 @@ public partial class Sky : Node3D
         _moon.LightColor = MoonLightLow.Lerp(MoonLightHigh, moonWarm);
         _moon.LightEnergy = _moonLit * NightMoonEnergy * (1f - (_storm ? 0.7f : 0.5f) * overcast)
                           * (1f - MoonCloudBlock * _moonBlock);
-        _skyMat.SetShaderParameter("moon_dir", _moonDir);
-        _skyMat.SetShaderParameter("moon_disc", _moonLit * (1f - MoonOvercastHaze * overcast));
-        _skyMat.SetShaderParameter("moon_tint", MoonDiscLow.Lerp(MoonDiscHigh, moonWarm));
+        Push(Slot.MoonDir, "moon_dir", _moonDir);
+        Push(Slot.MoonDisc, "moon_disc", _moonLit * (1f - MoonOvercastHaze * overcast));
+        Push(Slot.MoonTint, "moon_tint", MoonDiscLow.Lerp(MoonDiscHigh, moonWarm));
 
-        _skyMat.SetShaderParameter("sky_top", top);
-        _skyMat.SetShaderParameter("sky_horizon", hor);
-        _skyMat.SetShaderParameter("sky_energy", skyEnergy);
-        _skyMat.SetShaderParameter("sun_tint", sunLight);
-        _skyMat.SetShaderParameter("sun_disc", day * (1f - 0.95f * overcast));
-        _skyMat.SetShaderParameter("star_amount",
-            StarsFor(sunAlt) * (1f - 0.8f * overcast) * (1f - _flash));
+        Push(Slot.SkyTop, "sky_top", top);
+        Push(Slot.SkyHorizon, "sky_horizon", hor);
+        Push(Slot.SkyEnergy, "sky_energy", skyEnergy);
+        Push(Slot.SunTint, "sun_tint", sunLight);
+        Push(Slot.SunDisc, "sun_disc", day * (1f - 0.95f * overcast));
+        Push(Slot.Stars, "star_amount", StarsFor(sunAlt) * (1f - 0.8f * overcast) * (1f - _flash));
 
         _env.AmbientLightEnergy = ambient;
         _env.VolumetricFogDensity = VolFogDensity + overcast * (_storm ? 0.02f : 0.012f);
-        _env.FogDensity = 0.0003f + overcast * (_storm ? 0.004f : 0.0025f);
+        ApplyFog(_storm ? 1f : overcast);
         _env.FogLightColor = hor;
         _env.VolumetricFogAlbedo = new Color(0.16f, 0.18f, 0.24f).Lerp(new Color(0.92f, 0.90f, 0.86f), amb);
 

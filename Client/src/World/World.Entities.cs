@@ -516,7 +516,7 @@ public partial class World
             mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             mi.VisibilityRangeEnd = EntityRenderDist * Config.ViewDistance;
             mi.VisibilityRangeEndMargin = EntityRenderFade;
-            mi.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
+            mi.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
         }
     }
 

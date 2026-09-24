@@ -1,9 +1,13 @@
-﻿using Godot;
+﻿using System.Text.Json;
+using Godot;
 
 namespace LibreKO;
 
 public sealed class KoObjects
 {
+    private const int RotationFields = 4;
+    private const int EventFields = 4;
+
     public struct Placement
     {
         public string Name;
@@ -48,39 +52,48 @@ public sealed class KoObjects
         using var f = Godot.FileAccess.Open($"res://assets/terrain/{stem}/placements.json", Godot.FileAccess.ModeFlags.Read);
         if (f == null)
             return null;
-        var parsed = Json.ParseString(f.GetAsText());
-        if (parsed.VariantType != Variant.Type.Array)
-            return null;
-        var arr = parsed.AsGodotArray();
-        int cnt = arr.Count;
-
-        var names = new string[cnt];
-        var positions = new Vector3[cnt];
-        var rotations = new float[cnt * 4];
-        var scales = new Vector3[cnt];
-        var events = new int[cnt * 4];
-        for (int i = 0; i < cnt; i++)
-        {
-            var o = arr[i].AsGodotDictionary();
-            names[i] = o["name"].AsString();
-            var p = o["p"].AsGodotArray();
-            positions[i] = new Vector3(p[0].AsSingle(), p[1].AsSingle(), p[2].AsSingle());
-            var r = o["r"].AsGodotArray();
-            rotations[i * 4] = r[0].AsSingle(); rotations[i * 4 + 1] = r[1].AsSingle();
-            rotations[i * 4 + 2] = r[2].AsSingle(); rotations[i * 4 + 3] = r[3].AsSingle();
-            var s = o["s"].AsGodotArray();
-            scales[i] = new Vector3(s[0].AsSingle(), s[1].AsSingle(), s[2].AsSingle());
-            if (o.ContainsKey("e"))
-            {
-                events[i * 4] = o["e"].AsInt32();
-                events[i * 4 + 1] = o["et"].AsInt32();
-                events[i * 4 + 2] = o["b"].AsInt32();
-                events[i * 4 + 3] = o["n"].AsInt32();
-            }
-        }
-        return new KoObjects
-        {
-            Names = names, Positions = positions, Rotations = rotations, Scales = scales, Events = events,
-        };
+        return Parse(f.GetBuffer((long)f.GetLength()));
     }
+
+    public static KoObjects? Parse(byte[] json)
+    {
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(json); }
+        catch (JsonException) { return null; }
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Array)
+                return null;
+            int cnt = root.GetArrayLength();
+            var names = new string[cnt];
+            var positions = new Vector3[cnt];
+            var rotations = new float[cnt * RotationFields];
+            var scales = new Vector3[cnt];
+            var events = new int[cnt * EventFields];
+            int i = 0;
+            foreach (var o in root.EnumerateArray())
+            {
+                names[i] = o.GetProperty("name").GetString() ?? "";
+                positions[i] = Vec3(o.GetProperty("p"));
+                var r = o.GetProperty("r");
+                for (int k = 0; k < RotationFields; k++) rotations[i * RotationFields + k] = r[k].GetSingle();
+                scales[i] = Vec3(o.GetProperty("s"));
+                if (o.TryGetProperty("e", out var e))
+                {
+                    events[i * EventFields] = e.GetInt32();
+                    events[i * EventFields + 1] = o.GetProperty("et").GetInt32();
+                    events[i * EventFields + 2] = o.GetProperty("b").GetInt32();
+                    events[i * EventFields + 3] = o.GetProperty("n").GetInt32();
+                }
+                i++;
+            }
+            return new KoObjects
+            {
+                Names = names, Positions = positions, Rotations = rotations, Scales = scales, Events = events,
+            };
+        }
+    }
+
+    private static Vector3 Vec3(JsonElement a) => new(a[0].GetSingle(), a[1].GetSingle(), a[2].GetSingle());
 }

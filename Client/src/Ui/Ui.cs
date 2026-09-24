@@ -289,18 +289,10 @@ public partial class SettingsPanel : CanvasLayer
     private OptionButton _mode = null!;
     private OptionButton _language = null!;
     private OptionButton _res = null!;
-    private CheckButton _shadows = null!, _ssao = null!, _volFog = null!, _bloom = null!, _clouds = null!;
-    private CheckButton _capes = null!;
-    private OptionButton _aa = null!;
-    private OptionButton _upscale = null!;
-    private OptionButton _upscaleQuality = null!;
     private CheckButton _vsync = null!;
     private OptionButton _fps = null!;
-    private CheckButton _fxAmbient = null!, _fxNumbers = null!, _fxCombatLog = null!;
-    private HSlider _fxDistance = null!;
     private HSlider _uiScale = null!;
     private HSlider _nameScale = null!;
-    private HSlider _viewDistance = null!;
     private HSlider _camTurnSpeed = null!, _camEdgeSpeed = null!;
     private HSlider? _moveStick, _lookStick;
     private CheckButton _camEdgePan = null!;
@@ -378,19 +370,14 @@ public partial class SettingsPanel : CanvasLayer
         {
             Config.SetVideo((Config.VideoMode)_mode.Selected, Resolutions[_res.Selected].X,
                             Resolutions[_res.Selected].Y, _vsync.ButtonPressed);
-            Config.SetGraphics(_shadows.ButtonPressed, _ssao.ButtonPressed, _volFog.ButtonPressed,
-                               _bloom.ButtonPressed, _clouds.ButtonPressed, _capes.ButtonPressed,
-                               (Config.AaMode)_aa.Selected, (Config.UpscaleMode)_upscale.Selected,
-                               (Config.UpscaleLevel)_upscaleQuality.Selected, (Config.FpsCap)_fps.Selected);
-            Config.SetEffects(_fxAmbient.ButtonPressed, (int)_fxDistance.Value, _fxNumbers.ButtonPressed,
-                              _fxCombatLog.ButtonPressed);
+            Config.SetGraphics(CollectGraphics(), (Config.FpsCap)_fps.Selected);
+            Config.SetEffects(_fxAmbient.ButtonPressed, _fxNumbers.ButtonPressed, _fxCombatLog.ButtonPressed);
             Config.SetControls((float)_camTurnSpeed.Value, _camEdgePan.ButtonPressed, (float)_camEdgeSpeed.Value);
             if (_moveStick != null && _lookStick != null)
                 Config.SetStickSensitivity((float)_moveStick.Value, (float)_lookStick.Value);
             Config.SetUiScale((float)_uiScale.Value);
             Config.SetNamePlateScale((float)_nameScale.Value);
             ApplyLanguage();
-            Config.SetViewDistance((float)_viewDistance.Value);
             Config.SetAudio(_sndOn.ButtonPressed, Config.AudioMuted, (float)_volMaster.Value,
                             (float)_volMusic.Value, (float)_volSfx.Value,
                             (float)_volUi.Value, (float)_volVoice.Value);
@@ -493,95 +480,6 @@ public partial class SettingsPanel : CanvasLayer
         foreach (var (label, id) in new[] { ("Unlimited", 0), ("30", 1), ("60", 2), ("120", 3), ("144", 4), ("240", 5) })
             _fps.AddItem(label, id);
         _fps.Selected = (int)Config.FpsLimit;
-    }
-
-    private void BuildGraphicsTab(VBoxContainer vb)
-    {
-        _viewDistance = new HSlider
-        {
-            MinValue = Config.ViewDistanceMin, MaxValue = Config.ViewDistanceMax, Step = 0.05,
-            Value = Config.ViewDistance, CustomMinimumSize = new Vector2(0, 18),
-        };
-        var viewValue = new Label
-        {
-            Text = ViewDistanceText(Config.ViewDistance),
-            CustomMinimumSize = new Vector2(52, 0),
-        };
-        _viewDistance.ValueChanged += v => viewValue.Text = ViewDistanceText((float)v);
-        var viewRow = Row("View Distance", _viewDistance);
-        viewRow.AddChild(viewValue);
-        viewRow.TooltipText = "How far terrain, objects and characters draw. Lower values run faster on phones.";
-        vb.AddChild(viewRow);
-
-        vb.AddChild(Row("Shadows", _shadows = new CheckButton { ButtonPressed = Config.Shadows }));
-        vb.AddChild(Row("Ambient Occlusion", _ssao = new CheckButton { ButtonPressed = Config.Ssao }));
-        vb.AddChild(Row("Volumetric Fog", _volFog = new CheckButton { ButtonPressed = Config.VolumetricFog }));
-        vb.AddChild(Row("Bloom", _bloom = new CheckButton { ButtonPressed = Config.Bloom }));
-        vb.AddChild(Row("Clouds", _clouds = new CheckButton { ButtonPressed = Config.Clouds }));
-        var capeRow = Row("Clan Capes", _capes = new CheckButton { ButtonPressed = Config.Capes });
-        capeRow.TooltipText = "Simulated cloth on every player in range. Costs a lot of frame time.";
-        vb.AddChild(capeRow);
-        vb.AddChild(Row("Anti-Aliasing", _aa = new OptionButton()));
-        foreach (var (label, id) in new[] { ("Off", 0), ("FXAA", 1), ("MSAA 2x", 2), ("MSAA 4x", 3) })
-            _aa.AddItem(label, id);
-        _aa.Selected = (int)Config.AntiAlias;
-
-        var upscaleRow = Row("Upscaling", _upscale = new OptionButton());
-        foreach (var (label, id) in new[] { ("Off", 0), ("FSR 1.0", 1), ("FSR 2.2", 2) })
-            _upscale.AddItem(label, id);
-        _upscale.Selected = (int)Config.Upscale;
-        _upscale.Disabled = !Config.UpscaleSupported;
-        upscaleRow.TooltipText = Config.UpscaleSupported
-            ? "Renders the world below screen resolution and upscales it. The interface stays sharp. "
-              + "FSR 2.2 is sharper but can smear fast-moving effects."
-            : "Not available on this renderer.";
-        vb.AddChild(upscaleRow);
-
-        var qualityRow = Row("Upscale Quality", _upscaleQuality = new OptionButton());
-        foreach (var (label, id) in new[]
-                 {
-                     ("Ultra Quality", 0), ("Quality", 1), ("Balanced", 2),
-                     ("Performance", 3), ("Ultra Performance", 4),
-                 })
-            _upscaleQuality.AddItem(label, id);
-        _upscaleQuality.Selected = (int)Config.UpscaleQuality;
-        var internalRes = new Label { CustomMinimumSize = new Vector2(120, 0) };
-        void ShowInternalRes()
-        {
-            var target = GetWindow().Size;
-            float s = Config.ScaleFor((Config.UpscaleLevel)_upscaleQuality.Selected);
-            internalRes.Text = _upscaleQuality.Disabled
-                ? "—"
-                : $"{target.X * s:0} x {target.Y * s:0}";
-        }
-        _upscaleQuality.ItemSelected += _ => ShowInternalRes();
-        _upscale.ItemSelected += i =>
-        {
-            _upscaleQuality.Disabled = i == (long)Config.UpscaleMode.Off || !Config.UpscaleSupported;
-            ShowInternalRes();
-        };
-        _upscaleQuality.Disabled = Config.Upscale == Config.UpscaleMode.Off || !Config.UpscaleSupported;
-        ShowInternalRes();
-        qualityRow.AddChild(internalRes);
-        qualityRow.TooltipText = "How far below screen resolution the world is drawn before upscaling.";
-        vb.AddChild(qualityRow);
-    }
-
-    private void BuildEffectsTab(VBoxContainer vb)
-    {
-        vb.AddChild(Row("World Effects", _fxAmbient = new CheckButton { ButtonPressed = Config.FxAmbient }));
-        _fxDistance = new HSlider
-        {
-            MinValue = 40, MaxValue = 400, Step = 10, Value = Config.FxDistance,
-            CustomMinimumSize = new Vector2(0, 18),
-        };
-        var dist = new Label { Text = $"{Config.FxDistance} m", CustomMinimumSize = new Vector2(52, 0) };
-        _fxDistance.ValueChanged += v => dist.Text = $"{(int)v} m";
-        var distRow = Row("Effect Distance", _fxDistance);
-        distRow.AddChild(dist);
-        vb.AddChild(distRow);
-        vb.AddChild(Row("Damage Numbers", _fxNumbers = new CheckButton { ButtonPressed = Config.DamageNumbers }));
-        vb.AddChild(Row("Combat Log", _fxCombatLog = new CheckButton { ButtonPressed = Config.CombatLog }));
     }
 
     private void BuildControlsTab(VBoxContainer vb)
@@ -698,8 +596,6 @@ public partial class SettingsPanel : CanvasLayer
     }
 
     private static string UiScaleText(float scale) => $"{scale * 100f:F0}%";
-
-    private static string ViewDistanceText(float scale) => $"{scale * 100f:F0}%";
 
     private static HBoxContainer Row(string label, Control control)
     {

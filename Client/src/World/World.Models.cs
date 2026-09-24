@@ -91,7 +91,7 @@ public partial class World
         {
             gi.VisibilityRangeEnd = AttachedFxCullDist;
             gi.VisibilityRangeEndMargin = ObjectCullFade;
-            gi.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
+            gi.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
             gi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             gi.GIMode = GeometryInstance3D.GIModeEnum.Disabled;
         }
@@ -396,18 +396,6 @@ public partial class World
         void Walk(Node x) { if (x is T t) list.Add(t); foreach (var c in x.GetChildren()) Walk(c); }
         Walk(n);
         return list;
-    }
-
-    private static Mesh? FindFirstMesh(Node? n)
-    {
-        if (n is MeshInstance3D m && m.Mesh != null) return m.Mesh;
-        if (n != null)
-            foreach (var child in n.GetChildren())
-            {
-                var r = FindFirstMesh(child);
-                if (r != null) return r;
-            }
-        return null;
     }
 
     internal static string SafeModelName(string name)
