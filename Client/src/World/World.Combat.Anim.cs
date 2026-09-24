@@ -158,15 +158,21 @@ public partial class World
             if (_selfDead || _selfAnim == null) return;
             if (now < _selfActionUntil && action == _selfActionAnim) return;
             if (!CanPlaySelfAction(rank, now)) return;
+            string? back = ReturnClip(_selfAnim);
             double len = loop ? StartHold(_selfAnim, action, fallback) : PlayActionOn(_selfAnim, action, fallback);
-            if (len > 0) BeginSelfAction(len, rank, now, action);
+            if (len <= 0) return;
+            BeginSelfAction(len, rank, now, action);
+            if (!loop) QueueReturn(_selfAnim, back, rank);
         }
         else if (_ents.TryGetValue(entityId, out var e) && e.Anim != null && !e.Dead)
         {
             if (now < e.ActionUntil && action == e.ActionAnim) return;
             if (!CanPlayEntityAction(e, rank, now)) return;
+            string? back = ReturnClip(e.Anim);
             double len = loop ? StartHold(e.Anim, action, fallback) : PlayActionOn(e.Anim, action, fallback);
-            if (len > 0) BeginEntityAction(e, len, rank, now, action);
+            if (len <= 0) return;
+            BeginEntityAction(e, len, rank, now, action);
+            if (!loop) QueueReturn(e.Anim, back, rank);
         }
     }
 
@@ -177,6 +183,7 @@ public partial class World
         double now = Now();
         if (!CanPlaySelfAction(rank, now)) return;
         bool basicAttack = candidates == BasicAttackClips;
+        string? back = ReturnClip(_selfAnim);
         double len;
         if (basicAttack)
         {
@@ -184,7 +191,9 @@ public partial class World
             len = PlayActionOn(_selfAnim, AttackSlot(gear), AttackVariant(AttackClips(gear)));
         }
         else len = PlayActionOn(_selfAnim, candidates);
-        if (len > 0) BeginSelfAction(len, rank, now);
+        if (len <= 0) return;
+        BeginSelfAction(len, rank, now);
+        QueueReturn(_selfAnim, back, rank);
     }
 
     private void PlayEntityAction(Ent e, string[] candidates, int rank)
@@ -193,13 +202,29 @@ public partial class World
         double now = Now();
         if (!CanPlayEntityAction(e, rank, now)) return;
         bool playerSwing = candidates == BasicAttackClips && !e.IsNpc;
+        string? back = ReturnClip(e.Anim);
         double len = playerSwing
             ? PlayActionOn(e.Anim, AttackSlot(e.Gear), AttackVariant(AttackClips(e.Gear)))
             : PlayActionOn(e.Anim, candidates == BasicAttackClips ? AttackVariant(candidates) : candidates);
         if (len <= 0) return;
         BeginEntityAction(e, len, rank, now);
+        QueueReturn(e.Anim, back, rank);
         if (candidates == BasicAttackClips && !e.IsNpc)
             e.CombatStanceUntil = e.ActionUntil + 3.0;
+    }
+
+    private static string? ReturnClip(AnimationPlayer anim)
+    {
+        string current = anim.CurrentAnimation;
+        return current.Length > 0 && anim.GetAnimation(current) is { LoopMode: not Animation.LoopModeEnum.None }
+            ? current : null;
+    }
+
+    private static void QueueReturn(AnimationPlayer anim, string? clip, int rank)
+    {
+        if (clip == null || rank is ActionRankPosture or ActionRankDeath) return;
+        if (anim.PlaybackDefaultBlendTime != AnimBlend) anim.PlaybackDefaultBlendTime = AnimBlend;
+        anim.Queue(clip);
     }
 
     private static int StruckAnim(bool npc) =>
