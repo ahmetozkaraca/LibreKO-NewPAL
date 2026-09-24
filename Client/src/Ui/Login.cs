@@ -69,6 +69,7 @@ public partial class Login : Control
         {
             _user.Text = bench.Account;
             _pass.Text = bench.Password;
+            BenchRunner.Log($"signing in as {bench.Account}");
             OnLoginPressed();
         }
         else if (StartAtServers)
@@ -367,6 +368,7 @@ public partial class Login : Control
 
         if (!ok)
         {
+            BenchRunner.Log($"sign-in refused: {LoginResults.Describe(result)}");
             Notice.Show(this, LoginResults.Describe(result));
             return;
         }
@@ -476,6 +478,7 @@ public partial class Login : Control
         OnServerListShown();
         if (BenchRunner.Active is { AutoLogin: true })
         {
+            BenchRunner.Log($"joining {servers[0].Name}");
             Pick(servers[0]);
             return;
         }
@@ -624,6 +627,7 @@ public partial class Login : Control
 
     private void OnError(string e)
     {
+        BenchRunner.Log($"error: {e}");
         _loginPending = false;
         CloseBusy();
         if (_resuming && _session.Visible)

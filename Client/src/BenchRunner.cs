@@ -36,10 +36,16 @@ public partial class BenchRunner : Node
     private bool _summoned;
     private DateTime _started;
 
+    public static void Log(string message)
+    {
+        if (Active != null) GD.Print($"[bench] {message}");
+    }
+
     public static void Start(Node anchor, BenchPlan plan)
     {
         if (Active != null) return;
         Active = plan;
+        Log($"armed: crowd {plan.Crowd}, warm-up {plan.WarmupSeconds} s, record {plan.RecordSeconds} s");
         anchor.GetTree().Root.CallDeferred(Node.MethodName.AddChild, new BenchRunner { _plan = plan, Name = nameof(BenchRunner) });
     }
 
@@ -74,7 +80,9 @@ public partial class BenchRunner : Node
 
     private void Summon()
     {
+        Log($"in the world, summoning {_plan.Crowd} phantom players");
         if (_plan.Crowd <= 0) return;
+        Net.I.SendChat($"{CrowdCommand} {CrowdOff}", GeneralChat);
         Net.I.SendChat($"{CrowdCommand} {_plan.Crowd}", GeneralChat);
         _summoned = true;
     }
@@ -86,6 +94,7 @@ public partial class BenchRunner : Node
         _series.Clear();
         _started = DateTime.Now;
         _sampleTime = SampleInterval;
+        Log("recording");
         Advance(Stage.Recording);
     }
 
@@ -133,7 +142,7 @@ public partial class BenchRunner : Node
         if (!Config.DynamicResolution)
             RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), false);
         string path = WriteReport(_frames.Summarize());
-        GD.Print($"[bench] report written to {path}");
+        Log($"report written to {path}");
         Active = null;
         if (_plan.QuitWhenDone) GetTree().Quit();
         else QueueFree();
