@@ -43,7 +43,7 @@ public class NpcAiCombatService(
             return;
         }
 
-        var attackDelayTicks = TimeSpan.FromMilliseconds(npc.AttackDelay).Ticks;
+        var attackDelayTicks = npc.Ailments.Delayed(TimeSpan.FromMilliseconds(npc.AttackDelay).Ticks);
         if (nowTicks - npc.LastAttackTicks < attackDelayTicks)
             return;
 
@@ -134,7 +134,7 @@ public class NpcAiCombatService(
 
         if (!target.BlockPhysical)
         {
-            var totalHit = npc.Attack1 > 0 ? npc.Attack1 : npc.Attack2;
+            var totalHit = npc.Ailments.Weakened(npc.Attack1 > 0 ? npc.Attack1 : npc.Attack2);
             if (totalHit > 0)
             {
                 var tempAc = target.Stats.TotalAc;

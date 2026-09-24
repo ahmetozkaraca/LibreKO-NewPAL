@@ -54,14 +54,6 @@ public sealed partial class UpgradeBadge : Label
         Visible = false;
     }
 
-    public void SetRank(string numeral)
-    {
-        if (numeral.Length == 0) { Clear(); return; }
-        Text = numeral;
-        AddThemeColorOverride("font_color", UiTheme.Gold);
-        Visible = true;
-    }
-
     public static UpgradeBadge Attach(Control parent)
     {
         var badge = new UpgradeBadge();

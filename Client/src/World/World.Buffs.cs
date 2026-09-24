@@ -98,6 +98,8 @@ public partial class World
             BuffKind.Stun => "Stunned",
             BuffKind.Silence => "Silenced",
             BuffKind.ArmorBreak => "Armor broken",
+            BuffKind.Weaken => "Weakened",
+            BuffKind.AttackSpeed => "Crippled",
             _ when s.MoveSpeedPercent < BuffKind.NeutralPercent => "Slowed",
             _ => null,
         };

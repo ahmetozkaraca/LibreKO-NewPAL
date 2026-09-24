@@ -9,7 +9,7 @@ public static class PlayStylePacketWriter
         byte Page,
         byte Style,
         byte Requirement,
-        byte Chain,
+        byte Side,
         byte PrimaryType,
         short Msp,
         short Cooldown,
@@ -17,7 +17,8 @@ public static class PlayStylePacketWriter
         byte BuffType,
         short Speed,
         int IconId,
-        byte BelowHpPct,
+        int CooldownKey,
+        short Range,
         string Title,
         string Description);
 
@@ -32,7 +33,7 @@ public static class PlayStylePacketWriter
             packet.WriteByte(entry.Page);
             packet.WriteByte(entry.Style);
             packet.WriteByte(entry.Requirement);
-            packet.WriteByte(entry.Chain);
+            packet.WriteByte(entry.Side);
             packet.WriteByte(entry.PrimaryType);
             packet.WriteShort(entry.Msp);
             packet.WriteShort(entry.Cooldown);
@@ -40,7 +41,8 @@ public static class PlayStylePacketWriter
             packet.WriteByte(entry.BuffType);
             packet.WriteShort(entry.Speed);
             packet.WriteInt(entry.IconId);
-            packet.WriteByte(entry.BelowHpPct);
+            packet.WriteInt(entry.CooldownKey);
+            packet.WriteShort(entry.Range);
             packet.WriteString(entry.Title);
             packet.WriteString(entry.Description);
         }

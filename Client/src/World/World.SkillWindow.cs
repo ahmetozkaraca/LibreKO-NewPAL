@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace LibreKO;
@@ -151,11 +152,11 @@ public partial class World
         info.AddChild(_skillItem2Lbl);
     }
 
-    private List<SkillData.Skill> CurrentTabSkills()
+    private List<SkillData.Skill?> CurrentTabSkills()
     {
         foreach (var p in _skillPages)
             if (p.Category == _skillTab) return p.Skills;
-        return new List<SkillData.Skill>();
+        return new List<SkillData.Skill?>();
     }
 
     private int CurrentTabPageCount()
@@ -186,10 +187,17 @@ public partial class World
     {
         var skills = CurrentTabSkills();
         int first = _skillPageIndex * SkillPage.SlotsPerPage;
-        if (_skillSelected < 0 && first < skills.Count) _skillSelected = skills[first].Id;
+        if (_skillSelected < 0 && skills.Skip(first).FirstOrDefault(skill => skill != null) is { } opening)
+            _skillSelected = opening.Id;
         for (int i = 0; i < _skillCells.Length; i++)
         {
-            var s = first + i < skills.Count ? skills[first + i] : null;
+            bool inList = first + i < skills.Count;
+            var s = inList ? skills[first + i] : null;
+            if (inList && s == null)
+            {
+                _skillCells[i].BindGap();
+                continue;
+            }
             _skillCells[i].Bind(s, s != null && SkillRequirementMet(s));
             _skillCells[i].SetSelected(s != null && s.Id == _skillSelected);
         }
@@ -260,9 +268,9 @@ public partial class World
         int category = 0;
         foreach (var (label, ids) in Net.I.PlayStyles.Pages())
         {
-            var skills = new List<SkillData.Skill>();
+            var skills = new List<SkillData.Skill?>();
             foreach (int id in ids)
-                if (SkillData.Get(id) is { } skill) skills.Add(skill);
+                if (id == PlayStyles.Gap || SkillData.Get(id) is not null) skills.Add(SkillData.Get(id));
             pages.Add(new SkillData.Page(category++, label, skills));
         }
         return pages;
@@ -380,6 +388,8 @@ public partial class World
 
     private partial class SkillCell : PanelContainer
     {
+        private static readonly Color CellColor = new(0.07f, 0.08f, 0.10f, 0.92f);
+
         public SkillData.Skill? Skill { get; private set; }
         public System.Action<int>? OnAdd;
         public System.Action<SkillCell>? OnSelect;
@@ -387,14 +397,13 @@ public partial class World
         private readonly TextureRect _icon;
         private readonly Label _name;
         private readonly StyleBoxFlat _frame;
-        private readonly UpgradeBadge _rank;
         private bool _met;
 
         public SkillCell()
         {
             CustomMinimumSize = new Vector2(150, 46);
             MouseFilter = MouseFilterEnum.Stop;
-            _frame = new StyleBoxFlat { BgColor = new Color(0.07f, 0.08f, 0.10f, 0.92f), BorderColor = new Color(0.32f, 0.34f, 0.40f) };
+            _frame = new StyleBoxFlat { BgColor = CellColor, BorderColor = new Color(0.32f, 0.34f, 0.40f) };
             _frame.SetBorderWidthAll(1);
             AddThemeStyleboxOverride("panel", _frame);
 
@@ -410,7 +419,6 @@ public partial class World
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             row.AddChild(_icon);
-            _rank = UpgradeBadge.Attach(_icon);
 
             _name = HudStyle.Label(11);
             _name.ClipText = true;
@@ -426,13 +434,23 @@ public partial class World
             Skill = skill;
             _met = met;
             Visible = skill != null;
+            _frame.BgColor = CellColor;
             if (skill == null) { TooltipText = ""; return; }
 
             _icon.Texture = met ? SkillData.Icon(skill.Id) ?? SkillData.EnigmaIcon() : SkillData.EnigmaIcon();
             _name.Text = skill.Name;
             _name.AddThemeColorOverride("font_color", _met ? UiTheme.TextHi : UiTheme.TextLo);
-            _rank.SetRank(PlayStyles.RankNumeral(Net.I.PlayStyles.RankOf(skill.Id)));
             TooltipText = SkillTooltip(skill);
+        }
+
+        public void BindGap()
+        {
+            Bind(null, false);
+            Visible = true;
+            _icon.Texture = null;
+            _name.Text = "";
+            _frame.BgColor = Colors.Transparent;
+            _frame.BorderColor = Colors.Transparent;
         }
 
         public void SetSelected(bool selected)

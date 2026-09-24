@@ -19,8 +19,13 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
     private const int ShockStun = 106820;
     private const int ExceedBreak = 106815;
     private const int Scream = 106802;
-    private const int Execute = 105757;
-    private const int MultipleShock = 105540;
+    private const int Weaken = 105505;
+    private const int Cripple = 105515;
+    private const int Charge = 105535;
+    private const int Guard = 101007;
+    private const int GuardPlus = 105605;
+    private const int BattleCry = 106781;
+    private const int Cure = 491353;
     private const int Slash = 101003;
     private const int Hinder = 105605;
 
@@ -33,10 +38,16 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
     private const short SilenceSeconds = 3;
     private const short SlashHit = 130;
     private const short SlashTrueDamage = 40;
-    private const short ShockTrueDamage = 50;
-    private const byte ShockHits = 3;
-    private const byte ExecuteBelow = 30;
-    private const short ExecuteTrueDamage = 200;
+    private const short WeakenAmount = 15;
+    private const short CrippleAmount = 20;
+    private const short ChargeReach = 8;
+    private const short GuardPct = 110;
+    private const short GuardPlusPct = 120;
+    private const short BattleCryAttack = 108;
+    private const byte PartyRadius = 30;
+    private const float DashStopShort = 1.5f;
+    private const long AttackDelayTicks = 1000;
+    private const short WholePercent = 100;
     private const int ImmunitySeconds = 6;
     private const short HalvingResist = 100;
     private const short MonsterAc = 400;
@@ -44,7 +55,7 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
     private const int RetailHitType = 1;
     private const byte RetailSecondaryCurse = 4;
     private const int EffectData = 7;
-    private const int LayoutFixedBytes = 19;
+    private const int LayoutFixedBytes = 24;
     private const byte ForeignPage = 3;
     private const short KarusMage = 103;
 
@@ -64,7 +75,7 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
         using var provider = Provider();
         var filter = provider.GetRequiredService<CatalogContentFilter>();
 
-        var retail = new[] { Slash, MultipleShock, Execute, LegCutting, ShockStun, ExceedBreak, Scream }
+        var retail = new[] { Slash, LegCutting, ShockStun, ExceedBreak, Scream, Weaken, Cripple, Charge, Guard, GuardPlus, BattleCry, Cure }
             .ToDictionary(id => id, id => new MagicData { Id = id, Type1 = (byte)MagicSkillType.Melee, Type2 = RetailSecondaryCurse });
 
         var magic = filter.FilterMagic(retail);
@@ -79,9 +90,16 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
         buffs[Scream].BuffType.Should().Be((byte)BuffType.SilenceTarget);
         buffs[ExceedBreak].BuffType.Should().Be((byte)BuffType.ReduceTarget);
         buffs[ExceedBreak].AcPct.Should().Be(BrokenArmor);
+        buffs[Weaken].BuffType.Should().Be((byte)BuffType.Damage);
+        buffs[Weaken].Attack.Should().Be((short)(WholePercent - WeakenAmount));
+        buffs[Cripple].BuffType.Should().Be((byte)BuffType.AttackSpeed);
+        buffs[Cripple].AttackSpeed.Should().Be((short)(WholePercent - CrippleAmount));
+        magic[Charge].Range.Should().Be(ChargeReach, "a charge reaches as far as it rushes");
+        ((SkillMoral)magic[BattleCry].Moral).Should().Be(SkillMoral.PartyAll);
+        buffs[BattleCry].Radius.Should().Be(PartyRadius);
         magic[Slash].PrimaryType.Should().Be(MagicSkillType.Melee);
         magic[Slash].SecondaryType.Should().Be(MagicSkillType.None, "a strike carries no hidden retail rider");
-        new[] { LegCutting, ShockStun, Scream, ExceedBreak }
+        new[] { LegCutting, ShockStun, Scream, ExceedBreak, Weaken, Cripple }
             .Should().OnlyContain(id => !MagicBuffClassifier.IsBuff(buffs[id]), "every curse is a debuff");
     }
 
@@ -94,8 +112,6 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
         var strikes = filter.FilterStrikes(new Dictionary<int, MagicType1Data>
         {
             [Slash] = new() { Id = Slash, Hit = 120, HitType = RetailHitType },
-            [MultipleShock] = new() { Id = MultipleShock },
-            [Execute] = new() { Id = Execute },
         });
 
         strikes[Slash].Hit.Should().Be(SlashHit);
@@ -109,8 +125,9 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
     [InlineData("\"Buff\": { \"BuffType\": 2, \"Duration\": 5 }, \"Curse\": { \"Kind\": \"Stun\", \"Duration\": 2 }")]
     [InlineData("\"Curse\": { \"Kind\": \"Slow\", \"Duration\": 5, \"Amount\": 100 }")]
     [InlineData("\"Curse\": { \"Kind\": \"Stun\", \"Duration\": 0 }")]
-    [InlineData("\"Strike\": { \"Hit\": 100, \"Hits\": 0 }")]
-    [InlineData("\"Strike\": { \"Hit\": 100, \"BelowHpPct\": 100 }")]
+    [InlineData("\"Strike\": { \"Hit\": -1 }")]
+    [InlineData("\"Dash\": 8")]
+    [InlineData("\"Curse\": { \"Kind\": \"Weaken\", \"Duration\": 5 }")]
     public void AnImpossibleSkillEffectIsRefused(string effect)
     {
         WriteItems();
@@ -255,37 +272,106 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
     }
 
     [Fact]
-    public async Task AMultiHitStrikeLandsEveryBlow()
+    public async Task WeakenAndCrippleReachAMonster()
     {
         using var provider = Provider();
         var caster = Player(provider, 9511, out _);
         var monster = Monster(provider);
-        _strikes[MultipleShock] = new MagicType1Data { Id = MultipleShock, AddDamage = ShockTrueDamage };
+        var buffs = provider.GetRequiredService<CatalogContentFilter>().FilterBuffs(new Dictionary<int, MagicType4Data>());
 
-        await Melee(provider).ExecuteAsync(
-            caster, new MagicData { Id = MultipleShock }, MultipleShock, monster.UniqueId, new int[EffectData], MagicCharge.Prepaid);
+        foreach (var curse in new[] { Weaken, Cripple })
+            await CrowdControl(provider).TryCurseNpcAsync(caster, curse, monster.UniqueId, buffs[curse], new int[EffectData], MagicCharge.Prepaid);
 
-        monster.Hp.Should().Be(MonsterHp - ShockTrueDamage * ShockHits);
+        monster.Ailments.Weakened(MonsterHp).Should().Be(MonsterHp * (WholePercent - WeakenAmount) / WholePercent);
+        monster.Ailments.Delayed(AttackDelayTicks).Should().Be(AttackDelayTicks * WholePercent / (WholePercent - CrippleAmount));
     }
 
     [Fact]
-    public async Task ExecuteIsRefusedWithAReplyUntilTheTargetIsWeak()
+    public async Task ChargeRushesUpToItsReachAndStopsShortOfTheTarget()
     {
         using var provider = Provider();
-        var caster = Player(provider, 9512, out var sent);
-        var monster = Monster(provider);
-        _strikes[Execute] = new MagicType1Data { Id = Execute, AddDamage = ExecuteTrueDamage };
-        var melee = Melee(provider);
+        var crowdControl = CrowdControl(provider);
+        var caster = Player(provider, 9512, out _);
+        var nearX = caster.X + ChargeReach - 2;
+        var farX = caster.X + ChargeReach + 10;
 
-        await melee.ExecuteAsync(caster, new MagicData { Id = Execute }, Execute, monster.UniqueId, new int[EffectData], MagicCharge.Prepaid);
+        crowdControl.CanDash(caster, Charge, farX, caster.Z).Should().BeFalse();
+        crowdControl.CanDash(caster, Charge, nearX, caster.Z).Should().BeTrue();
+        caster.CanTeleport = false;
+        crowdControl.CanDash(caster, Charge, nearX, caster.Z).Should().BeFalse("a player barred from teleporting cannot rush");
+        caster.CanTeleport = true;
 
-        monster.Hp.Should().Be(MonsterHp);
-        Last(sent, GameOpcodes.GS_MAGIC_PROCESS).Should().NotBeNull("a refused skill still answers");
+        await crowdControl.DashAsync(caster, Charge, nearX, caster.Z);
 
-        monster.Hp = MonsterHp * (ExecuteBelow - 1) / 100;
-        await melee.ExecuteAsync(caster, new MagicData { Id = Execute }, Execute, monster.UniqueId, new int[EffectData], MagicCharge.Prepaid);
+        caster.X.Should().BeApproximately(nearX - DashStopShort, 0.2f);
+    }
 
-        monster.Hp.Should().Be(MonsterHp * (ExecuteBelow - 1) / 100 - ExecuteTrueDamage);
+    [Fact]
+    public void ABuffReplacesOnlyAWeakerOneOfItsKind()
+    {
+        using var provider = Provider();
+        var rules = provider.GetRequiredService<IBuffRules>();
+        var player = Player(provider, 9513, out _);
+        var buffs = provider.GetRequiredService<CatalogContentFilter>().FilterBuffs(new Dictionary<int, MagicType4Data>());
+        provider.GetRequiredService<IGameDataService>().MagicType4Table.Returns(buffs);
+
+        Hold(player, Guard, BuffType.Ac, player.CharacterId);
+        rules.Blocks(player, Guard, buffs[Guard]).Should().BeTrue("a running buff cannot be cast again");
+        rules.Blocks(player, GuardPlus, buffs[GuardPlus]).Should().BeFalse("a stronger buff of the kind takes over");
+
+        player.ActiveBuffs.Clear();
+        Hold(player, GuardPlus, BuffType.Ac, player.CharacterId);
+        rules.Blocks(player, Guard, buffs[Guard]).Should().BeTrue("a weaker buff never replaces a stronger one");
+
+        player.ActiveBuffs.Clear();
+        Hold(player, Weaken, BuffType.Damage, casterId: 1);
+        rules.Blocks(player, BattleCry, buffs[BattleCry]).Should().BeTrue("a curse holds its slot until it is cured");
+    }
+
+    [Fact]
+    public void APartyBuffReachesTheNearbyParty()
+    {
+        using var provider = Provider();
+        var rules = provider.GetRequiredService<IBuffRules>();
+        var sessions = provider.GetRequiredService<SessionManager>();
+        var leader = Player(provider, 9514, out _);
+        var member = Player(provider, 9515, out _);
+        Player(provider, 9516, out _);
+        var party = sessions.Parties.CreateParty((short)leader.CharacterId);
+        party.MemberIds[1] = (short)member.CharacterId;
+        leader.PartyIndex = member.PartyIndex = party.Index;
+        leader.IsPartyLeader = true;
+        var cry = new MagicType4Data { Id = BattleCry, BuffType = (byte)BuffType.Damage, Attack = BattleCryAttack, Radius = PartyRadius };
+
+        rules.Recipients(leader, leader, new MagicData { Id = BattleCry, Moral = (byte)SkillMoral.PartyAll }, cry)
+            .Should().BeEquivalentTo([leader, member]);
+        rules.Recipients(leader, leader, new MagicData { Id = Guard, Moral = (byte)SkillMoral.Self }, cry)
+            .Should().Equal(leader);
+    }
+
+    [Fact]
+    public async Task CureClearsEveryHarmfulEffectButKeepsAnAllysBuff()
+    {
+        using var provider = Provider();
+        var buffs = provider.GetRequiredService<CatalogContentFilter>().FilterBuffs(new Dictionary<int, MagicType4Data>());
+        var gameData = provider.GetRequiredService<IGameDataService>();
+        gameData.MagicType4Table.Returns(buffs);
+        gameData.MagicType5Table.Returns(new Dictionary<int, MagicType5Data>
+        {
+            [Cure] = new() { Id = Cure, Type = (byte)SpecialMagicType.RemoveBuff },
+        });
+        var player = Player(provider, 9517, out _);
+        player.Class = 101;
+        Hold(player, Weaken, BuffType.Damage, casterId: 1);
+        Hold(player, BattleCry, BuffType.Damage, casterId: 1);
+        player.ActiveOverTimeEffects[Scream] = new ActiveOverTimeEffect { MagicId = Scream, CasterId = 1, TickAmount = -10 };
+
+        await provider.GetRequiredService<IMagicStatusEffectService>().ExecuteAsync(
+            player, new MagicData { Id = Cure, Type1 = (byte)MagicSkillType.Special }, MagicSkillType.Special,
+            Cure, player.CharacterId, new int[EffectData], MagicCharge.Prepaid);
+
+        player.ActiveBuffs.Keys.Should().Equal(BattleCry);
+        player.ActiveOverTimeEffects.Should().BeEmpty();
     }
 
     [Fact]
@@ -338,10 +424,19 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
             [
               { "Id": {{Slash}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": 1,
                 "Strike": { "Hit": {{SlashHit}}, "TrueDamage": {{SlashTrueDamage}} } },
-              { "Id": {{MultipleShock}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": 1,
-                "Strike": { "Hit": 0, "TrueDamage": {{ShockTrueDamage}}, "Hits": {{ShockHits}} } },
-              { "Id": {{Execute}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": 1,
-                "Strike": { "Hit": 0, "TrueDamage": {{ExecuteTrueDamage}}, "BelowHpPct": {{ExecuteBelow}} } },
+              { "Id": {{Weaken}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": 1,
+                "CooldownGroup": "Support", "Curse": { "Kind": "Weaken", "Duration": {{SlowSeconds}}, "Amount": {{WeakenAmount}} } },
+              { "Id": {{Cripple}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": 1,
+                "CooldownGroup": "Support", "Curse": { "Kind": "Cripple", "Duration": {{SlowSeconds}}, "Amount": {{CrippleAmount}} } },
+              { "Id": {{Charge}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": 1,
+                "Dash": {{ChargeReach}}, "Curse": { "Kind": "Slow", "Duration": {{StunSeconds}}, "Amount": {{SlowAmount}} } },
+              { "Id": {{Guard}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorDefence", "Requirement": 1,
+                "Buff": { "BuffType": 2, "Duration": 20, "AcPct": {{GuardPct}} } },
+              { "Id": {{GuardPlus}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorDefence", "Requirement": 1,
+                "Buff": { "BuffType": 2, "Duration": 20, "AcPct": {{GuardPlusPct}} } },
+              { "Id": {{BattleCry}}, "Class": "Warrior", "Page": "Mastery", "Requirement": 1,
+                "Buff": { "BuffType": 4, "Duration": 60, "Attack": {{BattleCryAttack}}, "Party": true } },
+              { "Id": {{Cure}}, "Class": "All", "Page": "Basic", "Requirement": 1, "Cleanse": true },
               { "Id": {{LegCutting}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": 1,
                 "Curse": { "Kind": "Slow", "Duration": {{SlowSeconds}}, "Amount": {{SlowAmount}}, "Resist": "Cold" } },
               { "Id": {{ShockStun}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": 1,
@@ -373,6 +468,15 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
         monster.EvadeRate = 1;
         return monster;
     }
+
+    private static void Hold(UserSession player, int skillId, BuffType buffType, int casterId) =>
+        player.ActiveBuffs[skillId] = new ActiveBuff
+        {
+            MagicId = skillId,
+            CasterId = casterId,
+            BuffType = buffType,
+            ExpireTicks = DateTime.UtcNow.AddMinutes(1).Ticks,
+        };
 
     private static MagicType4Data Row(BuffType buffType, short speed = 100) =>
         new() { BuffType = (byte)buffType, Speed = speed };

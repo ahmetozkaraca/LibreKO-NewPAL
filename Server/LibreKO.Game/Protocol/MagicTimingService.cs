@@ -188,10 +188,7 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null, IConte
     public void RefundCooldown(UserSession session, int skillId) =>
         session.SkillCooldowns.TryRemove(CooldownKey(skillId), out _);
 
-    private int CooldownKey(int skillId) =>
-        catalogSource?.Current is { } catalog && catalog.Skills.GetValueOrDefault(skillId) is { Chain: not null } skill
-            ? catalog.RanksOf(skill)[0].Id
-            : skillId;
+    private int CooldownKey(int skillId) => catalogSource?.Current?.CooldownKeyOf(skillId) ?? skillId;
 
     private static void CloseCast(UserSession session, int skillId)
     {

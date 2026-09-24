@@ -278,7 +278,7 @@ public class NpcAiMagicService(
 
     private static int CalculateMeleeMagicDamage(NpcInstance npc, UserSession target, MagicType1Data type1)
     {
-        var totalHit = npc.Attack1 > 0 ? npc.Attack1 : npc.Attack2;
+        var totalHit = npc.Ailments.Weakened(npc.Attack1 > 0 ? npc.Attack1 : npc.Attack2);
         var baseDamage = totalHit * (100 + type1.Hit) / 100 + type1.AddDamage;
         var damage = baseDamage * 200 / (target.Stats.TotalAc + 240);
         var variance = Random.Shared.Next(0, Math.Max(1, damage / 5));
@@ -287,7 +287,7 @@ public class NpcAiMagicService(
 
     private static int CalculateRangedMagicDamage(NpcInstance npc, UserSession target, MagicType2Data type2)
     {
-        var totalHit = npc.Attack1 > 0 ? npc.Attack1 : npc.Attack2;
+        var totalHit = npc.Ailments.Weakened(npc.Attack1 > 0 ? npc.Attack1 : npc.Attack2);
         var baseDamage = totalHit + type2.AddDamage;
         var damage = baseDamage * 200 / (target.Stats.TotalAc + 240);
         var variance = Random.Shared.Next(0, Math.Max(1, damage / 5));

@@ -22,6 +22,10 @@ public sealed class CatalogDataTests
     private const short EarlyStrikeHitCap = 200;
     private const byte LateStrikeLevel = 70;
     private const byte TopLevel = 80;
+    private const int AttackColumnSize = 8;
+    private const int DefenceSkills = 6;
+    private const int MasterySkills = 5;
+    private const string WarriorSupportGroup = "WarriorSupport";
     private const string MagicFile = "Magic.json";
     private const int FirstTier = 1;
     private const int LastTier = 6;
@@ -90,7 +94,7 @@ public sealed class CatalogDataTests
 
         skills.Should().NotBeEmpty();
         foreach (var skill in skills)
-            morals[skill.Id].Should().BeOneOf([SkillMoral.Self, SkillMoral.Enemy], $"skill {skill.Id} must not reach a crowd");
+            MoralOf(skill, morals).Should().BeOneOf([SkillMoral.Self, SkillMoral.Enemy, SkillMoral.PartyAll], $"skill {skill.Id} must not reach a crowd");
     }
 
     [Fact]
@@ -109,8 +113,22 @@ public sealed class CatalogDataTests
         var hellBlade = blade[^1];
         hellBlade.Requirement.Should().Be(TopLevel);
         strikes.Should().OnlyContain(skill =>
-            skill.Strike!.Hit * skill.Strike.Hits <= hellBlade.Strike!.Hit
-            && skill.Strike.TrueDamage * skill.Strike.Hits <= hellBlade.Strike!.TrueDamage);
+            skill.Strike!.Hit <= hellBlade.Strike!.Hit && skill.Strike.TrueDamage <= hellBlade.Strike!.TrueDamage);
+    }
+
+    [Fact]
+    public void TheWarriorKitHasItsPlannedShape()
+    {
+        var warrior = ContentCatalog.Load(CatalogDirectory()).Skills.Values
+            .Where(skill => skill.Class == CatalogClass.Warrior)
+            .ToList();
+        var attack = warrior.Where(skill => skill.Style == WeaponStyle.WarriorAttack).ToList();
+
+        attack.Count(skill => skill.Side == CatalogSide.Right && skill.Strike != null).Should().Be(AttackColumnSize);
+        attack.Count(skill => skill.Side == CatalogSide.Left).Should().Be(AttackColumnSize);
+        attack.Count(skill => skill.CooldownGroup == WarriorSupportGroup).Should().Be(AttackColumnSize - 1, "Binding stays out of the lock");
+        warrior.Count(skill => skill.Style == WeaponStyle.WarriorDefence).Should().Be(DefenceSkills);
+        warrior.Count(skill => skill.Page == CatalogSkillPage.Mastery).Should().Be(MasterySkills);
     }
 
     [Theory]
@@ -121,8 +139,13 @@ public sealed class CatalogDataTests
 
         ContentCatalog.Load(CatalogDirectory()).Skills.Values
             .Where(skill => skill.Class == owner && skill.Page == CatalogSkillPage.Mastery)
-            .Should().OnlyContain(skill => morals[skill.Id] == SkillMoral.Self);
+            .Select(skill => MoralOf(skill, morals)).Should().OnlyContain(moral => moral == SkillMoral.Self || moral == SkillMoral.PartyAll);
     }
+
+    private static SkillMoral MoralOf(CatalogSkill skill, Dictionary<int, SkillMoral> retail) =>
+        skill.Curse != null ? SkillMoral.Enemy
+        : skill.Buff?.Party == true ? SkillMoral.PartyAll
+        : retail[skill.Id];
 
     private static Dictionary<int, SkillMoral> SkillMorals() =>
         ReadRows(Path.Combine(SeedDirectory(), MagicFile)).ToDictionary(

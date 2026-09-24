@@ -55,10 +55,18 @@ public sealed class ContentCatalog
 
     public IReadOnlyDictionary<int, CatalogSkill> Skills { get; }
 
-    public IReadOnlyList<CatalogSkill> RanksOf(CatalogSkill skill) =>
-        skill.Chain == null
-            ? [skill]
-            : Skills.Values.Where(rank => rank.Chain == skill.Chain).OrderBy(rank => rank.Requirement).ToList();
+    public int CooldownKeyOf(int skillId)
+    {
+        if (!Skills.TryGetValue(skillId, out var skill))
+            return skillId;
+
+        var shared = skill.CooldownGroup != null
+            ? Skills.Values.Where(other => other.CooldownGroup == skill.CooldownGroup)
+            : skill.Chain != null
+                ? Skills.Values.Where(other => other.Chain == skill.Chain)
+                : null;
+        return shared?.OrderBy(other => other.Requirement).ThenBy(other => other.Id).First().Id ?? skillId;
+    }
 
     public WeaponStyle StyleOf(int itemId) =>
         WeaponStyles.TryGetValue(itemId, out var style) ? style : WeaponStyle.None;
@@ -170,8 +178,10 @@ public sealed class ContentCatalog
         if (skill.Buff != null && (skill.Strike != null || skill.Curse != null))
             return false;
 
-        if (skill.Strike is { } strike
-            && (strike.Hit < 0 || strike.TrueDamage < 0 || strike.Hits < 1 || strike.BelowHpPct is < 1 or > 99))
+        if (skill.Strike is { } strike && (strike.Hit < 0 || strike.TrueDamage < 0))
+            return false;
+
+        if (skill.Dash is { } dash && (dash <= 0 || skill.Curse == null))
             return false;
 
         return skill.Curse is not { } curse

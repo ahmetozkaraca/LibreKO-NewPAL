@@ -25,12 +25,10 @@ public sealed class PlayStyleService(
     IContentCatalogSource catalogSource,
     IGameDataService gameData) : IPlayStyleService
 {
-    private const byte NoChain = 0;
     private const short NoDuration = 0;
     private const byte NoBuffType = 0;
     private const short NeutralSpeed = 100;
     private const byte ForeignPage = 3;
-    private const byte NoThreshold = 0;
 
     public bool Enabled => settings.Value.PlayStyles.Enabled && catalogSource.Current != null;
 
@@ -94,12 +92,6 @@ public sealed class PlayStyleService(
             .ThenBy(skill => skill.Requirement)
             .ThenBy(skill => skill.Id)
             .ToList();
-        var chains = skills
-            .Select(skill => skill.Chain)
-            .OfType<string>()
-            .Distinct()
-            .Select((chain, index) => (chain, Index: (byte)(index + 1)))
-            .ToDictionary(entry => entry.chain, entry => entry.Index);
 
         var layout = new List<PlayStylePacketWriter.LayoutEntry>(skills.Count);
         foreach (var skill in skills)
@@ -114,7 +106,7 @@ public sealed class PlayStyleService(
                 skill.IsOpenTo(session.Class) ? (byte)skill.Page : ForeignPage,
                 (byte)skill.Style,
                 skill.Requirement,
-                skill.Chain is { } chain ? chains[chain] : NoChain,
+                (byte)skill.Side,
                 magic.Type1,
                 magic.Msp,
                 magic.ReCastTime,
@@ -122,7 +114,8 @@ public sealed class PlayStyleService(
                 buff?.BuffType ?? NoBuffType,
                 buff?.Speed ?? NeutralSpeed,
                 skill.Icon ?? skill.Id,
-                skill.Strike?.BelowHpPct ?? NoThreshold,
+                catalogSource.Current.CooldownKeyOf(skill.Id),
+                magic.Range,
                 skill.Title ?? string.Empty,
                 skill.Description ?? string.Empty));
         }
