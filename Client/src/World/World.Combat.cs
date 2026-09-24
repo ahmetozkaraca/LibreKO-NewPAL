@@ -111,6 +111,7 @@ public partial class World
             if (_selectedId == id) Deselect();
             DisposeEntity(e);
             _ents.Remove(id);
+            Net.I.ForgetCorpse(id);
             StateVisualForgetEntity(id);
             SkillFxForgetEntity(id);
         }

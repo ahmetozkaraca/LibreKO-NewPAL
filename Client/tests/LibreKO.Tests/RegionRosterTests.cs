@@ -54,6 +54,17 @@ public class RegionRosterTests
     }
 
     [Fact]
+    public void AKeptDeadNpcThatTheListShowsAliveAgainIsRequested()
+    {
+        var known = Known((9001, true), (9002, true));
+
+        var roster = RegionRoster.Diff([9001, 9002], complete: true, known, npcs: true, Self, new HashSet<int> { 9001 });
+
+        Assert.Equal([9001], roster.Request);
+        Assert.Empty(roster.Drop);
+    }
+
+    [Fact]
     public void KeptIdsSurviveAList()
     {
         var known = Known((9000, true), (9001, true));

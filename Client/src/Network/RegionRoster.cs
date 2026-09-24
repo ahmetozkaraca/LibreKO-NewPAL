@@ -18,7 +18,7 @@ public sealed class RegionRoster
         var roster = new RegionRoster();
         var visible = new HashSet<int>(listed.Count);
         foreach (int id in listed)
-            if (visible.Add(id) && !known.ContainsKey(id))
+            if (visible.Add(id) && (!known.ContainsKey(id) || kept.Contains(id)))
                 roster.Request.Add(id);
 
         if (!complete) return roster;

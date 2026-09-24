@@ -68,7 +68,11 @@ public partial class Net
         int killer = p.RemainingBytes >= 4 ? p.ReadInt() : -1;
         FlushMove(victim);
         FlushMove(killer);
-        if (_known.TryGetValue(victim, out var dead) && dead.IsNpc) _deadNpcs.Add(victim);
+        if (_known.TryGetValue(victim, out var dead))
+        {
+            dead.Dead = true;
+            if (dead.IsNpc) _deadNpcs.Add(victim);
+        }
         DeadEvent?.Invoke(victim, killer);
     }
 

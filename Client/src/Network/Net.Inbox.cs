@@ -49,11 +49,24 @@ public partial class Net
 
     private void ApplyMove(int id, EntityMove move)
     {
+        if (_known.TryGetValue(id, out var known))
+        {
+            known.X = move.X;
+            known.Z = move.Z;
+            known.Y = move.Y;
+            known.Dead = false;
+        }
         try { _entityMoved?.Invoke(id, move.X, move.Z, move.Y, move.Speed, move.Travelling); }
         catch (Exception e) { Diag.Report($"move {id}", e); }
     }
 
     private void ResetInbox() => Inbox.Clear();
+
+    public void ForgetCorpse(int id)
+    {
+        _known.Remove(id);
+        _deadNpcs.Remove(id);
+    }
 
     private void ForgetKnownEntities()
     {
