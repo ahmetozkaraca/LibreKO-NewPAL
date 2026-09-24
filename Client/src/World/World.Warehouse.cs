@@ -142,12 +142,14 @@ public partial class World
 
     private void OnWarehouseOpen()
     {
+        var choices = new List<(string Label, Action Act)> { ("Use storage", OpenWarehouseStorage) };
+        if (Net.I.Features.IsEnabled(GameFeature.VipWarehouse))
+            choices.Add(("Use [VIP] storage", ToggleVipWarehouse));
+        choices.Add(("Seal / Cancel (anti-theft)", () => OpenSealWindow(SealMode.Secret)));
+        choices.Add(("Seal / Cancel", () => OpenSealWindow(SealMode.Bind)));
         ShowNpcServiceChoice(
             "Shall we start the day at our inn and end it at our inn as well?",
-            ("Use storage", OpenWarehouseStorage),
-            ("Use [VIP] storage", ToggleVipWarehouse),
-            ("Seal / Cancel (anti-theft)", () => OpenSealWindow(SealMode.Secret)),
-            ("Seal / Cancel", () => OpenSealWindow(SealMode.Bind)));
+            choices.ToArray());
     }
 
     private void OpenWarehouseStorage()

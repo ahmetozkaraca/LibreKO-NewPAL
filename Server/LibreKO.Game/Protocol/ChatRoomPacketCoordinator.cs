@@ -17,10 +17,10 @@ public class ChatRoomPacketCoordinator(
     SessionManager sessionManager,
     ILogger<ChatRoomPacketCoordinator> logger) : IChatRoomPacketCoordinator
 {
-    private const byte ChatRoomSubList = 1;
-    private const byte ChatRoomSubCreate = 2;
-    private const byte ChatRoomSubJoin = 3;
-    private const byte ChatRoomSubLeave = 4;
+    internal const byte ChatRoomSubList = 1;
+    internal const byte ChatRoomSubCreate = 2;
+    internal const byte ChatRoomSubJoin = 3;
+    internal const byte ChatRoomSubLeave = 4;
     private const byte ChatRoomSubSay = 5;
     private const byte ChatRoomSubSayBroadcast = 6;
 

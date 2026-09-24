@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Logging;
@@ -15,7 +15,7 @@ public class NationTaxPacketCoordinator(
     SessionManager sessionManager,
     ILogger<NationTaxPacketCoordinator> logger) : INationTaxPacketCoordinator
 {
-    private const byte NationTaxSubStatus = 1;
+    internal const byte NationTaxSubStatus = 1;
 
     private struct NationTaxRecord
     {

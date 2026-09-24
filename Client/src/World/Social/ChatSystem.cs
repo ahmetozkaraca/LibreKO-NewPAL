@@ -398,8 +398,10 @@ internal sealed class ChatSystem
         }
         else if (body.Length > 0)
         {
-            if (chan == ChatRoomChannel)
+            if (chan == ChatRoomChannel && Net.I.Features.IsEnabled(GameFeature.ChatRooms))
                 Net.I.SendChatRoomSay(body);
+            else if (chan == ChatRoomChannel)
+                Info("Chat rooms are not available on this server.");
             else if (chan == ClanRecruitChannel)
                 Info("Clan recruitment chat is not available yet.");
             else

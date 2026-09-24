@@ -31,7 +31,7 @@ public class NationSystemsPacketCoordinator(
 {
 
     private const byte SiegeBaseCreate = 1;
-    private const byte SiegeCastleFlag = 2;
+    internal const byte SiegeCastleFlag = 2;
     private const byte SiegeMoradonNpc = 3;
     private const byte SiegeDelosNpc = 4;
     private const byte SiegeRank = 5;

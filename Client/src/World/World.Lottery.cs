@@ -43,7 +43,7 @@ public partial class World
         Net.I.LotteryEndedEvent += OnLotteryEnded;
         Net.I.LotteryCloseEvent += OnLotteryClose;
 
-        Net.I.SendLotteryStateRequest();
+        if (Net.I.Features.IsEnabled(GameFeature.Lottery)) Net.I.SendLotteryStateRequest();
     }
 
     private void LotteryDispose()

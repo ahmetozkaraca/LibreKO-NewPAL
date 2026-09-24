@@ -3,6 +3,7 @@ using FluentAssertions;
 using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
@@ -34,6 +35,15 @@ public class BeautyShopRoutingTests : GameTestBase
     }
 
     [Fact]
+    public async Task KellyKeepsADisabledBeautyShopClosed()
+    {
+        var sent = await TalkTo(NpcData.MakeupArtist, "[Makeup Artist] Kelly", Moradon, AccountNation.ElMorad,
+            configure: settings => settings.Features.BeautyShop = false);
+
+        sent.Should().NotContain(p => p.GetOpcode() == (byte)GameOpcodes.GS_CHANGE_HAIR);
+    }
+
+    [Fact]
     public async Task AnotherTalkNpcOfTheSameTypeGreetsWithItsQuests()
     {
         var sent = await TalkTo(Knoker, "[Order of the Sorcery] Knoker", ElMorad, AccountNation.ElMorad,
@@ -50,7 +60,7 @@ public class BeautyShopRoutingTests : GameTestBase
     }
 
     private static async Task<List<Packet>> TalkTo(short npcId, string name, byte zone, AccountNation nation,
-        Action<UserSession>? arrange = null)
+        Action<UserSession>? arrange = null, Action<GameServerSettings>? configure = null)
     {
         using var provider = CreateProvider(_ => { }, gameData =>
         {
@@ -59,6 +69,7 @@ public class BeautyShopRoutingTests : GameTestBase
         {
             settings.QuestsDirectory = QuestsDirectory();
             settings.QuestManifest = "quest-manifest.json";
+            configure?.Invoke(settings);
         });
 
         var client = Substitute.For<IClient>();

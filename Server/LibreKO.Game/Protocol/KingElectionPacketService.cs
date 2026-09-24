@@ -492,17 +492,17 @@ public class KingElectionPacketService(
     private const byte PollCastVote = 2;
     private const byte MinimumVoterLevel = 20;
     private const int MaxNoticeLength = 480;
-    private const short BoardWriteWrongStage = -1;
+    internal const short BoardWriteWrongStage = -1;
     private const short BoardWriteNoticeTooLong = -2;
     private const short BoardWriteNotACandidate = -3;
-    private const short PollWrongStage = -1;
+    internal const short PollWrongStage = -1;
     private const short PollUnknownCandidate = -2;
     private const short PollAlreadyVoted = -3;
     private const short PollLevelTooLow = -4;
-    private const short NominateWrongStage = -2;
+    internal const short NominateWrongStage = -2;
     private const short NominateNotAllowed = -3;
     private const short NominateAlreadyListed = -4;
-    private const short ResignWrongStage = -1;
+    internal const short ResignWrongStage = -1;
     private const short ResignNotACandidate = -2;
 
     private static Packet BoardWriteResult(short result) =>

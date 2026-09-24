@@ -4,12 +4,14 @@ using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.Scripting;
 using LibreKO.Game.World;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 
 namespace LibreKO.Game.Tests;
@@ -197,7 +199,8 @@ public class SocialAuthorityTests : GameTestBase
             sessionManager, Substitute.For<IGameDataService>(), runner, Substitute.For<IQuestDefinitionSource>(),
             Substitute.For<ICharacterStatePersister>(), Substitute.For<ILogger<QuestProgressionService>>());
         var npcs = new QuestNpcInteractionService(
-            sessionManager, Substitute.For<IGameDataService>(), runner, Substitute.For<ILogger<QuestNpcInteractionService>>());
+            sessionManager, Substitute.For<IGameDataService>(), runner, Options.Create(new GameServerSettings()),
+            Substitute.For<ILogger<QuestNpcInteractionService>>());
 
         var accept = new Packet(GameOpcodes.GS_QUEST);
         accept.WriteByte((byte)QuestSubOpcode.Accept);

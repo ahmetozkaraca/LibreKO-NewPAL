@@ -120,6 +120,13 @@ public class AdminPacketCoordinator(
         var cmd = parts[0].ToLowerInvariant();
         var arg = parts.Length > 1 ? parts[1] : string.Empty;
 
+        var feature = FeatureGate.CommandFeature(cmd);
+        if (!settings.Value.Features.IsEnabled(feature))
+        {
+            await SendNoticeAsync(session, FeatureGate.DisabledText(feature));
+            return;
+        }
+
         switch (cmd)
         {
             case "gm":

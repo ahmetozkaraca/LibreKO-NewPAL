@@ -15,7 +15,7 @@ public partial class World
     {
         BuildGuardPetBar();
         Net.I.GuardPetStatusEvent += OnGuardPetStatus;
-        Net.I.SendGuardPetStatus();
+        if (Net.I.Features.IsEnabled(GameFeature.Pets)) Net.I.SendGuardPetStatus();
     }
 
     private void GuardPetDispose()

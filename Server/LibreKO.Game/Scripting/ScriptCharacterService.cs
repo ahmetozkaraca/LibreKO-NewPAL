@@ -65,14 +65,7 @@ public class ScriptCharacterService(
         if (premiumType <= 0 || days <= 0)
             return false;
 
-        var now = DateTime.UtcNow;
-        var standing = session.PremiumService == premiumType && session.PremiumExpiry > now
-            ? session.PremiumExpiry!.Value
-            : now;
-
-        session.PremiumService = (byte)premiumType;
-        session.PremiumExpiry = standing.AddDays(days);
-        session.AccountStatus = UserSession.AccountStatusPremium;
+        session.ExtendPremium((byte)premiumType, TimeSpan.FromDays(days), DateTime.UtcNow);
         queuedPackets.Add(MiscPacketWriter.Premium(
             session.AccountStatus, session.PremiumType, session.PremiumTime));
         return true;

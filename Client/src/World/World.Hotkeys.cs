@@ -11,6 +11,7 @@ public partial class World : Node3D
 
     private void Bound(KeyAction action, Action handler)
     {
+        if (!KeyBinds.Allows(action, Net.I.Features)) return;
         var chord = KeyBinds.Get(action);
         if (chord.Assigned) _hotkeys[chord] = handler;
         var pad = KeyBinds.GetPad(action);

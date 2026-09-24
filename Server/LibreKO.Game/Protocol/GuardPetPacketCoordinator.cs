@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Logging;
@@ -15,7 +15,7 @@ public class GuardPetPacketCoordinator(
     SessionManager sessionManager,
     ILogger<GuardPetPacketCoordinator> logger) : IGuardPetPacketCoordinator
 {
-    private const byte GuardPetSubStatus = 1;
+    internal const byte GuardPetSubStatus = 1;
 
     private struct GuardPetState
     {

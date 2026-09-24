@@ -236,7 +236,7 @@ public class CombatRewardService(
 
         var drops = dropTable.GetDrops();
         var droppedItems = new List<(int ItemId, ushort Count)>();
-        var dropBonus = gameDataService.GetPremiumProperty(rewardRecipient.PremiumType, PremiumPropertyType.Drop);
+        var dropBonus = PremiumBonus.DropPercent(settings.Value.Store, gameDataService, rewardRecipient.PremiumType);
 
         foreach (var (itemId, percent) in drops)
         {

@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Logging;
@@ -15,9 +15,9 @@ public class TournamentPacketCoordinator(
     SessionManager sessionManager,
     ILogger<TournamentPacketCoordinator> logger) : ITournamentPacketCoordinator
 {
-    private const byte TournamentSubStatus = 1;
-    private const byte TournamentSubRegister = 2;
-    private const byte TournamentSubUnregister = 3;
+    internal const byte TournamentSubStatus = 1;
+    internal const byte TournamentSubRegister = 2;
+    internal const byte TournamentSubUnregister = 3;
 
     // charIds currently registered for the arena tournament (in-memory; resets on server restart).
     private static readonly HashSet<int> TournamentRegistrants = new();

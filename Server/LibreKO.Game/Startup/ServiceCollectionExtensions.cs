@@ -115,9 +115,11 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IPetPacketCoordinator, PetPacketCoordinator>();
         services.AddSingleton<ISocialPacketCoordinator, SocialPacketCoordinator>();
         services.AddSingleton<IShoppingMallPacketCoordinator, ShoppingMallPacketCoordinator>();
+        services.AddSingleton<IPremiumStoreService, PremiumStoreService>();
         services.AddServerAuthority();
         services.AddSingleton<InGameOpcodeRouter>();
-        services.AddSingleton<IInGameOpcodeRouter, GuardedInGameOpcodeRouter>();
+        services.AddSingleton<GuardedInGameOpcodeRouter>();
+        services.AddSingleton<IInGameOpcodeRouter, FeatureGatedInGameOpcodeRouter>();
         services.AddSingleton<IPacketHandler, GamePacketHandler>();
         return services;
     }
@@ -246,8 +248,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<INpcAiTargetingService, NpcAiTargetingService>();
 
         services.AddSingleton<EventSchedulerService>();
-        services.AddSingleton<ICollectionRaceService, CollectionRaceService>();
-        services.AddSingleton<ILotteryService, LotteryService>();
+        services.AddFeatureGatedEventServices();
         services.AddSingleton<IScriptEffectApplier, ScriptEffectApplier>();
         services.AddSingleton<LibreKO.Quests.Localization.IQuestTranslations>(provider =>
             QuestTranslationLoader.Load(provider));
@@ -277,15 +278,15 @@ public static class ServiceCollectionExtensions
         services.AddHostedService<HpMpRegenService>();
         services.AddHostedService<AutoSaveService>();
         services.AddHostedService(sp => sp.GetRequiredService<EventSchedulerService>());
-        services.AddHostedService<KingElectionTimerService>();
+        services.AddFeatureHostedService<KingElectionTimerService>(GameFeature.KingSystem);
         services.AddHostedService<MonthlyLoyaltyResetService>();
         services.AddHostedService(sp => sp.GetRequiredService<TimeWeatherBroadcastService>());
         services.AddHostedService<HeartbeatProbeService>();
         services.AddHostedService<DailyLoyaltyResetService>();
         services.AddHostedService<ClanGradeRecalcService>();
         services.AddHostedService<ConcurrentPopulationUpdateService>();
-        services.AddHostedService<PetSatisfactionTickService>();
-        services.AddHostedService<GenieTickService>();
+        services.AddFeatureHostedService<PetSatisfactionTickService>(GameFeature.Pets);
+        services.AddFeatureHostedService<GenieTickService>(GameFeature.Genie);
         services.AddHostedService(sp => sp.GetRequiredService<BifrostEventService>());
         services.AddHostedService(sp => sp.GetRequiredService<SocketServer>());
         services.AddHostedService<GracefulShutdownService>();

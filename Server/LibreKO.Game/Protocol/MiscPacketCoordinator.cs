@@ -483,8 +483,8 @@ public class MiscPacketCoordinator(
         }
     }
 
-    private const byte RentalList = 1;
-    private const byte RentalRent = 2;
+    internal const byte RentalList = 1;
+    internal const byte RentalRent = 2;
 
     // In-memory rental catalog: (itemId, rental days, gold cost). Item delivery is the follow-up.
     private static readonly (int ItemId, int Days, int Cost)[] RentalCatalog =

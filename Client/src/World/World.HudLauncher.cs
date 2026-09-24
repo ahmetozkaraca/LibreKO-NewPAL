@@ -36,8 +36,9 @@ public partial class World
             "system/bag", "Inventory", () => ToggleMainWindow("Inventory")));
         _hudLauncher.AddChild(LauncherButton(
             "system/pus", "Power-Up Store", OpenPowerUpStore));
-        _hudLauncher.AddChild(LauncherButton(
-            "system/gift", "Lottery Event", ToggleLottery));
+        if (Net.I.Features.IsEnabled(GameFeature.Lottery))
+            _hudLauncher.AddChild(LauncherButton(
+                "system/gift", "Lottery Event", ToggleLottery));
         _hudLauncher.AddChild(LauncherButton(
             "system/users-three", "Party", ToggleParty));
 

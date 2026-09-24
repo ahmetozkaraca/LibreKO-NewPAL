@@ -18,6 +18,7 @@ public class ClientSettingsPacketCoordinator(
 {
     public const byte SubGetLanguage = 1;
     public const byte SubSetLanguage = 2;
+    public const byte SubDisabledFeatures = 3;
 
     public async Task HandleAsync(IClient client, Packet packet)
     {

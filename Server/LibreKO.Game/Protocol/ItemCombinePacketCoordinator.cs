@@ -14,8 +14,8 @@ public class ItemCombinePacketCoordinator(
     SessionManager sessionManager,
     ILogger<ItemCombinePacketCoordinator> logger) : IItemCombinePacketCoordinator
 {
-    private const byte ItemCombineSubList = 1;
-    private const byte ItemCombineSubCombine = 2;
+    internal const byte ItemCombineSubList = 1;
+    internal const byte ItemCombineSubCombine = 2;
 
     public async Task HandleAsync(IClient client, Packet packet)
     {

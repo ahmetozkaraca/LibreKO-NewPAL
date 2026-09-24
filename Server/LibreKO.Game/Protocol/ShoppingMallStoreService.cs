@@ -19,6 +19,7 @@ public interface IShoppingMallStoreService
 public class ShoppingMallStoreService(
     ICharacterStatePersister characterStatePersister,
     IGameDataService gameData,
+    IPremiumStoreService premiumStore,
     IServiceScopeFactory scopeFactory) : IShoppingMallStoreService
 {
     private const byte StoreOpen = 1;
@@ -50,7 +51,7 @@ public class ShoppingMallStoreService(
         {
             errorCode = -5;
         }
-        else
+        else if (!premiumStore.Enabled)
         {
             for (var i = InventoryConstants.SlotMax; i < InventoryConstants.InventoryTotal; i++)
             {
@@ -71,6 +72,12 @@ public class ShoppingMallStoreService(
         if (errorCode != 1)
             return;
 
+        if (premiumStore.Enabled)
+        {
+            await SendCatalogueAsync(session, premiumStore.Catalog, premiumStore.Categories);
+            return;
+        }
+
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var categories = await db.PusCategories.AsNoTracking()
@@ -86,6 +93,14 @@ public class ShoppingMallStoreService(
                 x.Category, x.Price))
             .ToListAsync();
 
+        await SendCatalogueAsync(session, catalog, categories);
+    }
+
+    private static async Task SendCatalogueAsync(
+        UserSession session,
+        IReadOnlyCollection<ShoppingMallPacketWriter.CatalogEntry> catalog,
+        IReadOnlyCollection<ShoppingMallPacketWriter.Category> categories)
+    {
         await session.Client.SendPacket(ShoppingMallPacketWriter.Catalog(StoreOpen, StoreCatalog, catalog));
         await session.Client.SendPacket(ShoppingMallPacketWriter.Categories(StoreOpen, StoreCategories, categories));
         await session.Client.SendPacket(ShoppingMallPacketWriter.Balance(
@@ -119,6 +134,15 @@ public class ShoppingMallStoreService(
         if (buyKind != StoreBuyItem || catalogEntryId <= 0 || count <= 0)
         {
             await session.Client.SendPacket(ShoppingMallPacketWriter.Result(StoreBuy, sub, 0));
+            return;
+        }
+
+        if (premiumStore.Enabled)
+        {
+            var bought = await premiumStore.BuyAsync(session, catalogEntryId, count);
+            await session.Client.SendPacket(bought
+                ? ShoppingMallPacketWriter.PurchaseResult(StoreBuy, sub, ShoppingMallPacketWriter.Succeeded, session.KnightCash)
+                : ShoppingMallPacketWriter.Result(StoreBuy, sub, ShoppingMallPacketWriter.Failed));
             return;
         }
 
