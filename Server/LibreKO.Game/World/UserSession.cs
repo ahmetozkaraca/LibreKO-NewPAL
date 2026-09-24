@@ -117,6 +117,8 @@ public class UserSession
     // fan-out to a fixed cadence (instead of one broadcast per received move packet).
     public volatile bool MovePending;
 
+    public InterestState Interest { get; } = new();
+
     public MovementCheckState MoveCheck { get; } = new();
 
     public TravelState Travel { get; } = new();

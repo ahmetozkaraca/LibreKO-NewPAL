@@ -10,6 +10,7 @@ public class Packet(byte opcode)
 
     private readonly MemoryStream _stream = new();
     private int _readOffset = 0;
+    private byte[]? _frame;
 
     public Packet(LoginOpcodes opcode) : this((byte)opcode) { }
     public Packet(GameOpcodes opcode) : this((byte)opcode) { }
@@ -120,56 +121,56 @@ public class Packet(byte opcode)
 
     public void WriteByte(byte value)
     {
-        _stream.WriteByte(value);
+        Append([value]);
     }
 
     public void WriteShort(short value)
     {
         Span<byte> buffer = stackalloc byte[sizeof(short)];
         BinaryPrimitives.WriteInt16LittleEndian(buffer, value);
-        _stream.Write(buffer);
+        Append(buffer);
     }
 
     public void WriteUShort(ushort value)
     {
         Span<byte> buffer = stackalloc byte[sizeof(ushort)];
         BinaryPrimitives.WriteUInt16LittleEndian(buffer, value);
-        _stream.Write(buffer);
+        Append(buffer);
     }
 
     public void WriteInt(int value)
     {
         Span<byte> buffer = stackalloc byte[sizeof(int)];
         BinaryPrimitives.WriteInt32LittleEndian(buffer, value);
-        _stream.Write(buffer);
+        Append(buffer);
     }
 
     public void WriteUInt(uint value)
     {
         Span<byte> buffer = stackalloc byte[sizeof(uint)];
         BinaryPrimitives.WriteUInt32LittleEndian(buffer, value);
-        _stream.Write(buffer);
+        Append(buffer);
     }
 
     public void WriteLong(long value)
     {
         Span<byte> buffer = stackalloc byte[sizeof(long)];
         BinaryPrimitives.WriteInt64LittleEndian(buffer, value);
-        _stream.Write(buffer);
+        Append(buffer);
     }
 
     public void WriteULong(ulong value)
     {
         Span<byte> buffer = stackalloc byte[sizeof(ulong)];
         BinaryPrimitives.WriteUInt64LittleEndian(buffer, value);
-        _stream.Write(buffer);
+        Append(buffer);
     }
 
     public void WriteFloat(float value)
     {
         Span<byte> buffer = stackalloc byte[sizeof(float)];
         BinaryPrimitives.WriteSingleLittleEndian(buffer, value);
-        _stream.Write(buffer);
+        Append(buffer);
     }
 
     public void WriteString(string value)
@@ -178,7 +179,7 @@ public class Packet(byte opcode)
         if (bytes.Length > short.MaxValue)
             throw new ArgumentException($"String too long for WriteString: {bytes.Length} bytes (max {short.MaxValue})");
         WriteShort((short)bytes.Length);
-        _stream.Write(bytes);
+        Append(bytes);
     }
 
     public void WriteSByteString(string value)
@@ -187,7 +188,7 @@ public class Packet(byte opcode)
         if (bytes.Length > byte.MaxValue)
             throw new ArgumentException($"String too long for WriteSByteString: {bytes.Length} bytes (max {byte.MaxValue})");
         WriteByte((byte)bytes.Length);
-        _stream.Write(bytes);
+        Append(bytes);
     }
 
     public string ReadSByteString()
@@ -206,12 +207,27 @@ public class Packet(byte opcode)
             throw new ArgumentException(
                 $"String too long for WriteUtf8String: {bytes.Length} bytes (max {ushort.MaxValue})");
         WriteUShort((ushort)bytes.Length);
-        _stream.Write(bytes);
+        Append(bytes);
     }
 
     public void WriteBytes(byte[] data)
     {
-        _stream.Write(data);
+        Append(data);
+    }
+
+    private void Append(ReadOnlySpan<byte> bytes)
+    {
+        _frame = null;
+        _stream.Write(bytes);
+    }
+
+    // Shared by every recipient of this packet: never write into the returned frame.
+    public byte[] GetFrame() => Volatile.Read(ref _frame) ?? CacheFrame();
+
+    private byte[] CacheFrame()
+    {
+        var frame = PacketProvider.Frame([opcode], _stream.GetBuffer().AsSpan(0, (int)_stream.Length));
+        return Interlocked.CompareExchange(ref _frame, frame, null) ?? frame;
     }
 
     // Accessors

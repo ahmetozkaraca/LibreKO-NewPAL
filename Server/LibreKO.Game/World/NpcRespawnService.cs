@@ -40,7 +40,9 @@ public class NpcRespawnService(
             if (!NpcWorldFilter.ShouldSpawnNormally(npc))
                 continue;
 
-            sessionManager.Regions.UpdateNpcRegion(npc);
+            if (sessionManager.Regions.UpdateNpcRegion(npc) is { } origin)
+                sessionManager.Regions.BroadcastNpcRegionShift(
+                    npc, origin.X, origin.Z, Protocol.NpcPacketMapper.BuildInOutPacket(npc, InOutType.Out), inPacket: null);
 
             var pkt = Protocol.NpcPacketMapper.BuildInOutPacket(npc, InOutType.In);
             await sessionManager.Regions.BroadcastFromNpc(npc, pkt);

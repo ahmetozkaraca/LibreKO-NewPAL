@@ -242,6 +242,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<MapManager>();
         services.AddSingleton<SessionManager>();
+        services.AddSingleton<InterestPolicy>();
+        services.AddSingleton<MovementFanout>();
 
         // NPC AI
         services.AddSingleton<INpcAiBehaviorService, NpcAiBehaviorService>();

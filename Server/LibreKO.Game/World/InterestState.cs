@@ -1,0 +1,37 @@
+﻿using System.Collections.Concurrent;
+using LibreKO.Game.Protocol.Writers;
+
+namespace LibreKO.Game.World;
+
+public sealed class InterestState
+{
+    private readonly ConcurrentDictionary<int, long> _attackers = new();
+    private TargetMark? _target;
+
+    public MoveFanoutState<MoveBatchPacketWriter.PlayerMove> Fanout { get; } = new();
+
+    public VisiblePlayers Visible { get; } = new();
+
+    public MoveOutbox Outbox { get; } = new();
+
+    public bool AcceptsMoveBatch { get; set; }
+
+    public void NoteTarget(int targetId, long now) => Volatile.Write(ref _target, new TargetMark(targetId, now));
+
+    public bool Targets(int id, long since) =>
+        Volatile.Read(ref _target) is { } mark && mark.Id == id && mark.At >= since;
+
+    public void NoteAttacker(int attackerId, long now, long forgetBefore)
+    {
+        _attackers[attackerId] = now;
+        foreach (var (id, at) in _attackers)
+        {
+            if (at < forgetBefore)
+                _attackers.TryRemove(new KeyValuePair<int, long>(id, at));
+        }
+    }
+
+    public bool AttackedBy(int id, long since) => _attackers.TryGetValue(id, out var at) && at >= since;
+
+    private sealed record TargetMark(int Id, long At);
+}

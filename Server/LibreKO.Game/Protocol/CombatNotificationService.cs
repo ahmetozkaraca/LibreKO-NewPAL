@@ -20,6 +20,7 @@ public interface ICombatNotificationService
 }
 
 public class CombatNotificationService(SessionManager sessionManager,
+    InterestPolicy interestPolicy,
     ILogger<CombatNotificationService> logger) : ICombatNotificationService
 {
     public async Task SendDeathNoticeAsync(UserSession killer, UserSession victim)
@@ -64,6 +65,9 @@ public class CombatNotificationService(SessionManager sessionManager,
     {
         if (attacker.CharacterId == victim.CharacterId)
             return;
+
+        if (damage > 0)
+            interestPolicy.NoteAttack(attacker, victim);
 
         var packet = TargetHpPacketWriter
             .For(victim.CharacterId, victim.MaxHp, victim.Hp, damage);

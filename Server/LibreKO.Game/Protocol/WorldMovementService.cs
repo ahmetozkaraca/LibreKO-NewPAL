@@ -50,7 +50,7 @@ public class WorldMovementService(
     TimeProvider time,
     ILogger<WorldMovementService> logger) : IWorldMovementService
 {
-    private const byte MoveEchoFinish = 0;
+    public const byte MoveEchoFinish = 0;
     private const byte MoveEchoStart = 1;
     private const byte MoveEchoMove = 3;
 
