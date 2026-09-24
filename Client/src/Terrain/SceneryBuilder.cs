@@ -85,8 +85,13 @@ public partial class SceneryBuilder : Node3D
 
     private bool Alive => IsInstanceValid(this) && IsInsideTree();
 
+    private GeometryInstance3D.ShadowCastingSetting SmallShadow => DistanceCulling
+        ? GeometryInstance3D.ShadowCastingSetting.Off
+        : GeometryInstance3D.ShadowCastingSetting.On;
+
     private async Task Run(IReadOnlyList<Item> items, bool paced)
     {
+        var tree = paced ? GetTree() : null;
         var byKey = new Dictionary<string, List<Item>>();
         foreach (var item in items)
         {
@@ -94,7 +99,7 @@ public partial class SceneryBuilder : Node3D
             list.Add(item);
         }
 
-        var pending = new List<string>(byKey.Count);
+        var pending = new PendingLoads();
         foreach (var (key, list) in byKey)
         {
             string path = PathOf(key);
@@ -107,22 +112,18 @@ public partial class SceneryBuilder : Node3D
         var watch = Stopwatch.StartNew();
         while (pending.Count > 0)
         {
-            bool progressed = false;
-            for (int i = pending.Count - 1; i >= 0; i--)
-            {
-                string key = pending[i];
-                string path = PathOf(key);
-                if (paced && ResourceLoader.LoadThreadedGetStatus(path) == ResourceLoader.ThreadLoadStatus.InProgress)
-                    continue;
-                Place(key, ResourceLoader.LoadThreadedGet(path) as PackedScene, byKey[key]);
-                pending.RemoveAt(i);
-                progressed = true;
-                if (paced && watch.Elapsed.TotalMilliseconds >= FrameBudgetMs) break;
-            }
-            if (!paced || pending.Count == 0 || (progressed && watch.Elapsed.TotalMilliseconds < FrameBudgetMs))
+            bool took = pending.TakeFinished(
+                key => !paced || Loaded(key),
+                key => Place(key, ResourceLoader.LoadThreadedGet(PathOf(key)) as PackedScene, byKey[key]),
+                () => paced && watch.Elapsed.TotalMilliseconds >= FrameBudgetMs);
+            if (tree == null || pending.Count == 0 || (took && watch.Elapsed.TotalMilliseconds < FrameBudgetMs))
                 continue;
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            if (!Alive) return;
+            await NextFrame(tree);
+            if (!Alive)
+            {
+                await Abandon(tree, pending);
+                return;
+            }
             watch.Restart();
         }
 
@@ -140,8 +141,8 @@ public partial class SceneryBuilder : Node3D
                 instances.AddChild(MakeMultiMesh(bucket, cell.Info, cell.Large));
                 made++;
             }
-            if (!paced || ++batched % InstanceBatch != 0) continue;
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (tree == null || ++batched % InstanceBatch != 0) continue;
+            await NextFrame(tree);
             if (!Alive) return;
         }
         _buckets.Clear();
@@ -152,6 +153,21 @@ public partial class SceneryBuilder : Node3D
     }
 
     private static string PathOf(string key) => ObjectDir + key + ObjectExt;
+
+    private static bool Loaded(string key) =>
+        ResourceLoader.LoadThreadedGetStatus(PathOf(key)) != ResourceLoader.ThreadLoadStatus.InProgress;
+
+    private static SignalAwaiter NextFrame(SceneTree tree) => tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+
+    private static async Task Abandon(SceneTree tree, PendingLoads pending)
+    {
+        while (true)
+        {
+            pending.TakeFinished(Loaded, key => ResourceLoader.LoadThreadedGet(PathOf(key)), () => false);
+            if (pending.Count == 0) return;
+            await NextFrame(tree);
+        }
+    }
 
     private void Place(string key, PackedScene? scene, List<Item> items)
     {
@@ -245,7 +261,7 @@ public partial class SceneryBuilder : Node3D
         foreach (var mi in FindAll<MeshInstance3D>(instance))
         {
             Cull(mi, baseDistance, reach);
-            if (!large) mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            if (!large) mi.CastShadow = SmallShadow;
         }
         if (FindFirst<AnimationPlayer>(instance) is { } animation)
         {
@@ -268,7 +284,7 @@ public partial class SceneryBuilder : Node3D
         if (large) Cull(mi, LargeDistance(info), 0f);
         else
         {
-            mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            mi.CastShadow = SmallShadow;
             Cull(mi, SmallCullDist, SmallReach(info));
         }
         item.Node = mi;
@@ -297,9 +313,7 @@ public partial class SceneryBuilder : Node3D
             Multimesh = mm,
             Layers = 1u | ItemShineLight.SceneryLayer,
             Position = centre,
-            CastShadow = large
-                ? GeometryInstance3D.ShadowCastingSetting.On
-                : GeometryInstance3D.ShadowCastingSetting.Off,
+            CastShadow = large ? GeometryInstance3D.ShadowCastingSetting.On : SmallShadow,
         };
         if (large) Cull(mmi, LargeDistance(info), InstanceCullPad);
         else Cull(mmi, SmallCullDist, InstanceCullPad + SmallReach(info));

@@ -103,6 +103,21 @@ public class GraphicsPresetTests
         Assert.Equal(RenderingServer.ShadowQuality.SoftLow, high.Filter);
     }
 
+    [Fact]
+    public void LowDrawsAtFullResolutionWhereTheRendererCannotUpscale()
+    {
+        var low = GraphicsPresets.For(GraphicsPreset.Low);
+
+        Assert.Equal(1f, Config.RenderScaleFor(low.Upscale, low.UpscaleQuality, supported: false));
+        Assert.Equal(Config.ScaleFor(low.UpscaleQuality), Config.RenderScaleFor(low.Upscale, low.UpscaleQuality, supported: true));
+    }
+
+    [Fact]
+    public void UpscalingOffAlwaysDrawsAtFullResolution()
+    {
+        Assert.Equal(1f, Config.RenderScaleFor(Config.UpscaleMode.Off, Config.UpscaleLevel.Performance, supported: true));
+    }
+
     private const long Gigabyte = 1024L * 1024 * 1024;
 
     [Theory]

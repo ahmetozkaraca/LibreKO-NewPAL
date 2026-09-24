@@ -80,7 +80,10 @@ public static class Config
     public static UpscaleLevel UpscaleQuality { get; private set; } = UpscaleLevel.Quality;
     public static FpsCap FpsLimit { get; private set; } = FpsCap.Fps120;
 
-    public static float RenderScale => Upscale == UpscaleMode.Off ? 1f : ScaleFor(UpscaleQuality);
+    public static float RenderScale => RenderScaleFor(Upscale, UpscaleQuality, UpscaleSupported);
+
+    public static float RenderScaleFor(UpscaleMode upscale, UpscaleLevel quality, bool supported) =>
+        supported && upscale != UpscaleMode.Off ? ScaleFor(quality) : 1f;
 
     public static float ScaleFor(UpscaleLevel level) => level switch
     {
@@ -461,7 +464,7 @@ public static class Config
         if (Engine.GetMainLoop() is not SceneTree { Root: { } vp })
             return;
         var upscale = EffectiveUpscale;
-        vp.Scaling3DScale = Upscale == UpscaleMode.Off ? 1f : RenderScale;
+        vp.Scaling3DScale = RenderScale;
         vp.Scaling3DMode = upscale switch
         {
             UpscaleMode.Fsr1 => Viewport.Scaling3DModeEnum.Fsr,

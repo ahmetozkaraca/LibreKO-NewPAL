@@ -142,7 +142,11 @@ void sky() {
         col += moon_tint * moon_halo * moon_disc * halo;
     }
 
-    // Screen pass only: the radiance cubemap must not depend on anything that moves every frame.
+    // The deck stays in the radiance cubemap: it tints the ambient light and the water's reflection.
+    vec4 cl = clouds(dir, sky_eye);
+    col = mix(col, cl.rgb, cl.a);
+
+    // Screen pass only: stars and the dither are too fine to show in the radiance cubemap.
     if (!AT_CUBEMAP_PASS) {
         // Stars: a hashed 3D lattice along the view ray. star_amount is 0 by day, so the branch is
         // uniform across the frame and costs nothing until dusk.
@@ -160,9 +164,6 @@ void sky() {
                       * smoothstep(-0.02, 0.18, up);          // haze swallows them near the horizon
             }
         }
-
-        vec4 cl = clouds(dir, sky_eye);
-        col = mix(col, cl.rgb, cl.a);
         col += stars * (1.0 - cl.a);                          // stars only shine through the gaps
 
         // Ordered-ish dither. A two-colour sky gradient across 1080p lands squarely in 8-bit banding
