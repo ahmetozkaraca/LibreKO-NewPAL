@@ -89,7 +89,6 @@ public class UserSessionCharacterMapper(IItemRemap itemRemap) : IUserSessionChar
 
         session.GenieExpiry = character.GenieExpiry;
         session.GenieOptions = character.GenieOptions;
-        session.Styles.Load(character.StyleData);
         session.DrakiStage = character.DrakiStage;
         session.DrakiSubStage = character.DrakiSubStage;
         session.AttendanceDays = character.AttendanceDays;
@@ -179,7 +178,6 @@ public class UserSessionCharacterMapper(IItemRemap itemRemap) : IUserSessionChar
 
         character.GenieExpiry = session.GenieExpiry;
         character.GenieOptions = session.GenieOptions;
-        character.StyleData = session.Styles.Serialize();
         character.DrakiStage = session.DrakiStage;
         character.DrakiSubStage = session.DrakiSubStage;
         character.AttendanceDays = session.AttendanceDays;

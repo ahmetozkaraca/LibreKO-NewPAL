@@ -1,4 +1,4 @@
-﻿using System;
+﻿﻿using System;
 using System.Collections.Generic;
 
 namespace LibreKO.Network;
@@ -23,10 +23,22 @@ public partial class Net
     {
         if (p.RemainingBytes < 2) return;
         int count = p.ReadShort();
-        if (count < 0 || p.RemainingBytes < count * PlayStyles.LayoutEntryBytes) return;
+        if (count < 0) return;
         var entries = new List<PlayStyles.Entry>(count);
         for (int i = 0; i < count; i++)
-            entries.Add(new PlayStyles.Entry(p.ReadInt(), (PlayStyles.Page)p.ReadByte(), p.ReadByte(), p.ReadByte()));
+        {
+            if (p.RemainingBytes < PlayStyles.LayoutFixedBytes) return;
+            var entry = new PlayStyles.Entry(p.ReadInt(), (PlayStyles.Page)p.ReadByte(), p.ReadByte(), p.ReadByte(), p.ReadByte());
+            int primaryType = p.ReadByte();
+            int msp = p.ReadShort();
+            int recast = p.ReadShort();
+            int duration = p.ReadShort();
+            int useItem = p.ReadInt();
+            string title = p.ReadString();
+            string description = p.ReadString();
+            SkillData.Get(entry.SkillId)?.ApplyServerValues(primaryType, msp, recast, duration, useItem, title, description);
+            entries.Add(entry);
+        }
         PlayStyles.ApplyLayout(entries);
         PlayStyleLayoutEvent?.Invoke();
     }
@@ -35,12 +47,8 @@ public partial class Net
     {
         if (p.RemainingBytes < 2) return;
         int active = p.ReadByte();
-        int count = p.ReadByte();
-        if (p.RemainingBytes < count * PlayStyles.StateEntryBytes) return;
-        var styles = new List<PlayStyles.Progress>(count);
-        for (int i = 0; i < count; i++)
-            styles.Add(new PlayStyles.Progress(p.ReadByte(), p.ReadByte(), p.ReadLong(), p.ReadLong()));
-        bool changed = PlayStyles.ApplyState(active, styles);
+        byte usable = p.ReadByte();
+        bool changed = PlayStyles.ApplyState(active, usable);
         PlayStyleStateEvent?.Invoke(changed);
     }
 }

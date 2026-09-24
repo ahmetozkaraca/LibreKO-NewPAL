@@ -1,6 +1,7 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Text.Json;
 using FluentAssertions;
+using LibreKO.Common.Enums;
 using LibreKO.Game.Catalog;
 using LibreKO.Game.World;
 
@@ -14,12 +15,15 @@ public sealed class CatalogDataTests
     private const string TierKey = "Tier";
     private const string FromKey = "From";
     private const string ToKey = "To";
+    private const string MoralKey = "Moral";
+    private const string MagicFile = "Magic.json";
     private const int FirstTier = 1;
     private const int LastTier = 6;
     private const int RemovedItem = 0;
 
     private static readonly string[] EquipmentFiles = [WeaponsFile, "Shields.json", "Armor.json", "Accessories.json"];
     private static readonly string[] CatalogPath = ["..", "..", "LibreKO.Game", "Seed", "Catalog"];
+    private static readonly string[] SeedDataPath = ["..", "..", "LibreKO.Game", "Seed", "Data"];
 
     [Fact]
     public void TheShippedCatalogLoads()
@@ -71,6 +75,34 @@ public sealed class CatalogDataTests
         }
     }
 
+    [Theory]
+    [InlineData(CatalogClass.Warrior)]
+    public void AClassSkillEitherHelpsItselfOrStrikesOneEnemy(CatalogClass owner)
+    {
+        var morals = SkillMorals();
+        var skills = ContentCatalog.Load(CatalogDirectory()).Skills.Values.Where(skill => skill.Class == owner).ToList();
+
+        skills.Should().NotBeEmpty();
+        foreach (var skill in skills)
+            morals[skill.Id].Should().BeOneOf([SkillMoral.Self, SkillMoral.Enemy], $"skill {skill.Id} must not reach a crowd");
+    }
+
+    [Theory]
+    [InlineData(CatalogClass.Warrior)]
+    public void AClassMasteryNeverAttacks(CatalogClass owner)
+    {
+        var morals = SkillMorals();
+
+        ContentCatalog.Load(CatalogDirectory()).Skills.Values
+            .Where(skill => skill.Class == owner && skill.Page == CatalogSkillPage.Mastery)
+            .Should().OnlyContain(skill => morals[skill.Id] == SkillMoral.Self);
+    }
+
+    private static Dictionary<int, SkillMoral> SkillMorals() =>
+        ReadRows(Path.Combine(SeedDirectory(), MagicFile)).ToDictionary(
+            row => row.GetProperty(IdKey).GetInt32(),
+            row => (SkillMoral)row.GetProperty(MoralKey).GetInt32());
+
     private static List<JsonElement> ReadRows(string file)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(file));
@@ -79,6 +111,9 @@ public sealed class CatalogDataTests
 
     private static string ItemsFile(string file) =>
         Path.Combine(CatalogDirectory(), ContentCatalog.ItemsFolder, file);
+
+    private static string SeedDirectory([CallerFilePath] string source = "") =>
+        Path.GetFullPath(Path.Combine([Path.GetDirectoryName(source)!, .. SeedDataPath]));
 
     private static string CatalogDirectory([CallerFilePath] string source = "") =>
         Path.GetFullPath(Path.Combine([Path.GetDirectoryName(source)!, .. CatalogPath]));

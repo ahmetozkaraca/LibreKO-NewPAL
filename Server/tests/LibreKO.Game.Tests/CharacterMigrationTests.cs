@@ -127,6 +127,18 @@ public sealed class CharacterMigrationTests : GameTestBase, IDisposable
     }
 
     [Fact]
+    public void OldSkillPointsAreClearedOnceSkillsFollowTheLevel()
+    {
+        using var provider = Provider(catalogOn: true, kurianEnabled: true);
+        var character = new Character { Class = KarusMasterWarrior, SkillPointData = [12, 0, 0, 0, 0, 30, 45, 0, 0] };
+
+        var migration = Migrate(provider, character, new Warehouse(), new Account());
+
+        migration.CharacterChanged.Should().BeTrue();
+        character.SkillPointData.Should().OnlyContain(points => points == 0);
+    }
+
+    [Fact]
     public void AShieldInTheLeftHandMovesIntoTheShieldSlot()
     {
         using var provider = Provider(catalogOn: true, kurianEnabled: true, weaponRules: true);

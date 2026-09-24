@@ -331,8 +331,7 @@ public class UserSession
     public DateTimeOffset ShieldToggledAt { get; set; }
     public bool ShieldRaised { get; set; }
     public HandSlots Hands { get; private set; } = HandSlots.Retail;
-    public StyleProgress Styles { get; } = new();
-    public WeaponStyle ReportedStyle { get; set; }
+    public StyleReport ReportedStyle { get; set; }
     public long CastReadyTicks { get; set; }
     public long CastCommitTicks { get; set; }
     public long CastExpireTicks { get; set; }

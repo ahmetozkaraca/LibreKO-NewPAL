@@ -6,22 +6,21 @@ namespace LibreKO.Tests;
 public class PlayStylesTests
 {
     private const int Defence = 1, Attack = 2;
-    private const int Stroke = 101001, Defense = 101007, Hash = 105500, Scream = 106802;
+    private const int Stroke = 101001, Slash = 101003, Hash = 105500, Defense = 101007, Scream = 106802;
+    private const byte Blade = 1;
+    private const int ScreamLevel = 62;
+    private const byte AttackUsable = 1 << 1;
 
     private static PlayStyles Warrior()
     {
         var styles = new PlayStyles();
         styles.ApplyLayout(new[]
         {
-            new PlayStyles.Entry(Stroke, PlayStyles.Page.Basic, 0, 1),
-            new PlayStyles.Entry(Defense, PlayStyles.Page.Style, Defence, 0),
-            new PlayStyles.Entry(Hash, PlayStyles.Page.Style, Attack, 5),
-            new PlayStyles.Entry(Scream, PlayStyles.Page.Mastery, 0, 2),
-        });
-        styles.ApplyState(Defence, new[]
-        {
-            new PlayStyles.Progress(Defence, 12, 50, 100),
-            new PlayStyles.Progress(Attack, 4, 0, 100),
+            new PlayStyles.Entry(Stroke, PlayStyles.Page.Basic, 0, 1, PlayStyles.NoChain),
+            new PlayStyles.Entry(Defense, PlayStyles.Page.Style, Defence, 1, PlayStyles.NoChain),
+            new PlayStyles.Entry(Slash, PlayStyles.Page.Style, Attack, 1, Blade),
+            new PlayStyles.Entry(Hash, PlayStyles.Page.Style, Attack, 5, Blade),
+            new PlayStyles.Entry(Scream, PlayStyles.Page.Mastery, 0, ScreamLevel, PlayStyles.NoChain),
         });
         return styles;
     }
@@ -29,62 +28,61 @@ public class PlayStylesTests
     [Fact]
     public void PagesFollowBasicThenBothStylesThenMastery()
     {
-        var pages = Warrior().Pages();
+        var pages = Warrior().Pages(70, mastered: true);
 
         Assert.Equal(new[] { "Basic", "Defence", "Attack", "Mastery" }, pages.ConvertAll(page => page.Label));
         Assert.Equal(new[] { Hash }, pages[2].SkillIds);
     }
 
-    [Fact]
-    public void StyleTabsComeFromTheLayoutBeforeAnyStateArrives()
+    [Theory]
+    [InlineData(1, Slash)]
+    [InlineData(4, Slash)]
+    [InlineData(5, Hash)]
+    [InlineData(80, Hash)]
+    public void AChainShowsItsHighestOpenRank(int level, int shown)
     {
-        var styles = new PlayStyles();
-        styles.ApplyLayout(new[]
-        {
-            new PlayStyles.Entry(Stroke, PlayStyles.Page.Basic, 0, 1),
-            new PlayStyles.Entry(Hash, PlayStyles.Page.Style, Attack, 5),
-            new PlayStyles.Entry(Defense, PlayStyles.Page.Style, Defence, 0),
-            new PlayStyles.Entry(Scream, PlayStyles.Page.Mastery, 0, 2),
-        });
+        var styles = Warrior();
 
-        var pages = styles.Pages();
-
-        Assert.Equal(new[] { "Basic", "Defence", "Attack", "Mastery" }, pages.ConvertAll(page => page.Label));
+        Assert.Equal(shown, styles.CurrentRank(Slash, level, mastered: false));
+        Assert.Equal(shown, styles.CurrentRank(Hash, level, mastered: false));
+        Assert.Equal(Defense, styles.CurrentRank(Defense, level, mastered: false));
     }
 
     [Fact]
-    public void StyleSkillsFollowTheirStyleLevel()
+    public void AStyleSkillIsUsableOnlyWhileTheServerSaysSo()
     {
         var styles = Warrior();
         styles.TryGet(Hash, out var hash);
+        styles.TryGet(Defense, out var defense);
+        styles.TryGet(Stroke, out var stroke);
 
-        Assert.False(styles.IsLearned(hash, 70, mastered: true));
+        styles.ApplyState(Attack, AttackUsable);
 
-        styles.ApplyState(Attack, new[] { new PlayStyles.Progress(Defence, 12, 0, 100), new PlayStyles.Progress(Attack, 5, 0, 100) });
-        Assert.True(styles.IsLearned(hash, 70, mastered: true));
+        Assert.True(styles.IsUsable(hash));
+        Assert.False(styles.IsUsable(defense));
+        Assert.True(styles.IsUsable(stroke));
     }
 
     [Theory]
-    [InlineData(61, true, false)]
-    [InlineData(62, false, false)]
-    [InlineData(62, true, true)]
-    public void MasterySkillsNeedAMasterAboveLevelSixty(int level, bool mastered, bool learned)
+    [InlineData(ScreamLevel - 1, true, false)]
+    [InlineData(ScreamLevel, false, false)]
+    [InlineData(ScreamLevel, true, true)]
+    public void MasterySkillsNeedAMasterAndTheirLevel(int level, bool mastered, bool unlocked)
     {
-        var styles = Warrior();
-        styles.TryGet(Scream, out var scream);
+        Warrior().TryGet(Scream, out var scream);
 
-        Assert.Equal(learned, styles.IsLearned(scream, level, mastered));
+        Assert.Equal(unlocked, PlayStyles.IsUnlocked(scream, level, mastered));
     }
 
     [Fact]
-    public void ASwapIsReportedOnlyWhenTheStyleInHandChanges()
+    public void AStanceChangeIsReportedOnlyWhenTheActiveStyleChanges()
     {
         var styles = Warrior();
-        var same = new[] { new PlayStyles.Progress(Defence, 13, 0, 100), new PlayStyles.Progress(Attack, 4, 0, 100) };
 
-        Assert.False(styles.ApplyState(Defence, same));
-        Assert.True(styles.ApplyState(Attack, same));
-        Assert.Equal(13, styles.LevelOf(Defence));
+        Assert.True(styles.ApplyState(Attack, AttackUsable));
+        Assert.False(styles.ApplyState(Attack, 0));
+        Assert.Equal(0, styles.UsableStyles);
+        Assert.True(styles.ApplyState(Defence, 0));
     }
 
     [Theory]
@@ -99,9 +97,17 @@ public class PlayStylesTests
     }
 
     [Fact]
-    public void ProgressShowsTheShareOfTheNextLevel()
+    public void ServerValuesReplaceTheRetailSkillText()
     {
-        Assert.Equal(0.5f, new PlayStyles.Progress(Defence, 3, 50, 100).Fraction);
-        Assert.Equal(0f, new PlayStyles.Progress(Defence, 3, 50, 0).Fraction);
+        var skill = new SkillData.Skill { Id = Hash, Name = "Hinder", Desc = "[Passive]", Msp = 0, Recast = 0 };
+
+        skill.ApplyServerValues(4, 30, 300, 20, 0, "", "Raises your defense.");
+
+        Assert.Equal("Hinder", skill.Name);
+        Assert.Equal("Raises your defense.", skill.Desc);
+        Assert.Equal(30, skill.Msp);
+        Assert.Equal(300, skill.Recast);
+        Assert.Equal(20, skill.Duration);
+        Assert.Equal(4, skill.Type1);
     }
 }
