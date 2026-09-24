@@ -32,7 +32,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<GameDataSeedRunner>();
         services.AddSingleton<IPatchRepository, PatchRepository>();
         services.AddSingleton<IServerRepository, ServerRepository>();
-        services.AddSingleton<IGameContentFilter, CatalogContentFilter>();
+        services.AddSingleton<CatalogContentFilter>();
+        services.AddSingleton<IGameContentFilter>(provider => provider.GetRequiredService<CatalogContentFilter>());
+        services.AddSingleton<IContentCatalogSource>(provider => provider.GetRequiredService<CatalogContentFilter>());
         services.AddSingleton<IGameDataService, GameDataService>();
         return services;
     }
