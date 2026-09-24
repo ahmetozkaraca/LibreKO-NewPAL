@@ -16,6 +16,7 @@ internal sealed class CatalogContentFilter(
     private const short NeutralPercent = 100;
     private const short StoppedSpeed = 0;
     private const byte RolledHit = 0;
+    private const byte PartyBuffRadius = 30;
     private const int NoItem = 0;
 
     public ContentCatalog? Current { get; private set; }
@@ -89,8 +90,12 @@ internal sealed class CatalogContentFilter(
 
             if (skill.Curse != null)
                 copy.Moral = (byte)SkillMoral.Enemy;
+            else if (skill.Buff?.Party == true)
+                copy.Moral = (byte)SkillMoral.PartyAll;
             else if (skill.Strike != null)
                 copy.Type2 = (byte)MagicSkillType.None;
+
+            copy.Range = skill.Dash ?? copy.Range;
 
             tuned[skill.Id] = copy;
         }
@@ -118,6 +123,9 @@ internal sealed class CatalogContentFilter(
             row.Attack = buff.Attack ?? row.Attack;
             row.Str = buff.Str ?? row.Str;
             row.Speed = buff.Speed ?? row.Speed;
+            row.AttackSpeed = buff.AttackSpeed ?? row.AttackSpeed;
+            if (buff.Party)
+                row.Radius = PartyBuffRadius;
             if (buff.Resist is { } resist)
                 row.FireR = row.ColdR = row.LightningR = row.MagicR = row.DiseaseR = row.PoisonR = resist;
             tuned[skill.Id] = row;
@@ -168,6 +176,14 @@ internal sealed class CatalogContentFilter(
             case CatalogCurseKind.ArmorBreak:
                 row.BuffType = (byte)BuffType.ReduceTarget;
                 row.AcPct = remaining;
+                break;
+            case CatalogCurseKind.Weaken:
+                row.BuffType = (byte)BuffType.Damage;
+                row.Attack = remaining;
+                break;
+            case CatalogCurseKind.Cripple:
+                row.BuffType = (byte)BuffType.AttackSpeed;
+                row.AttackSpeed = remaining;
                 break;
         }
 

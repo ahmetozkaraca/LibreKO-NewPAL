@@ -225,17 +225,19 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
         for (var index = 0; index < count; index++)
         {
             var id = layout.ReadInt();
-            layout.ReadBytes(LayoutFixedBytes - sizeof(short) - sizeof(byte) - sizeof(short) - sizeof(int) - sizeof(byte));
+            layout.ReadBytes(LayoutFixedBytes - sizeof(short) - sizeof(byte) - sizeof(short) - sizeof(int) - sizeof(int) - sizeof(short));
             var duration = layout.ReadShort();
             var buffType = layout.ReadByte();
             layout.ReadShort();
             var icon = layout.ReadInt();
-            var threshold = layout.ReadByte();
+            var cooldownKey = layout.ReadInt();
+            layout.ReadShort();
             layout.ReadString();
             layout.ReadString();
             durations[id] = duration;
             icon.Should().Be(id, "a skill without an icon override shows its own");
-            threshold.Should().Be(0);
+            if (id == Hash)
+                cooldownKey.Should().Be(Slash, "the ranks of a chain wait on its first rank");
             if (id == Hinder)
                 buffType.Should().Be(AcBuff);
         }
@@ -318,7 +320,7 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     private const int TwoHander = 125310000;
-    private const int LayoutFixedBytes = 19;
+    private const int LayoutFixedBytes = 24;
     private const short ChainCooldown = 20;
     private const int Arrow = 391010000;
     private const byte RegenerationDuration = 60;

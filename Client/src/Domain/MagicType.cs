@@ -43,6 +43,7 @@ public static class SpecialMagic
 
 public static class BuffKind
 {
+    public const int Weaken = 4;
     public const int AttackSpeed = 5;
     public const int Speed = 6;
     public const int Freeze = 22;

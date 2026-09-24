@@ -194,6 +194,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISavedMagicService, SavedMagicService>();
         services.AddSingleton<IStealthService, StealthService>();
         services.AddSingleton<ICrowdControlService, CrowdControlService>();
+        services.AddSingleton<IBuffRules, BuffRules>();
 
         // Merchant
         services.AddSingleton<IMerchantInventoryRestoreService, MerchantInventoryRestoreService>();

@@ -5,6 +5,7 @@ using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Logging;
 
+using LibreKO.Game.Catalog;
 using LibreKO.Game.Protocol.Writers;
 
 namespace LibreKO.Game.Protocol;
@@ -27,6 +28,8 @@ public class MagicStatusEffectService(
     IPlayerProgressionService playerProgressionService,
     IStealthService stealthService,
     ICrowdControlService crowdControl,
+    IBuffRules buffRules,
+    IContentCatalogSource catalogSource,
     ILogger<MagicStatusEffectService> logger) : IMagicStatusEffectService
 {
     private const int SkillSucceeded = 1;
@@ -144,8 +147,9 @@ public class MagicStatusEffectService(
 
         if (target == null
             || (cursesAnother && (!PvpRules.CanAttackPlayer(caster, target) || !stealthService.CanTarget(caster, target)))
-            || (!isDebuff && HoldsBuffOfType(target, buffType))
+            || (!isDebuff && buffRules.Blocks(target, skillId, type4Data))
             || (cursesAnother && crowdControl.IsImmune(caster, target, type4Data))
+            || (cursesAnother && !crowdControl.CanDash(caster, skillId, target.X, target.Z))
             || !await charge.TryPayAsync())
         {
             await SendMagicFailAsync(caster, skillId);
@@ -160,6 +164,8 @@ public class MagicStatusEffectService(
                 return;
             }
 
+            await crowdControl.DashAsync(caster, skillId, target.X, target.Z);
+
             if (target.ReflectCurses && Random.Shared.Next(PercentRoll) < CurseReflectChance)
                 target = caster;
 
@@ -170,7 +176,42 @@ public class MagicStatusEffectService(
             }
         }
 
-        var duration = cursesAnother ? crowdControl.DurationAgainst(skillId, type4Data.Duration, target) : type4Data.Duration;
+        var landed = false;
+        foreach (var recipient in buffRules.Recipients(caster, target, magic, type4Data))
+        {
+            var duration = cursesAnother ? crowdControl.DurationAgainst(skillId, type4Data.Duration, recipient) : type4Data.Duration;
+            if (!ApplyBuff(caster, recipient, skillId, type4Data, isDebuff, duration))
+                continue;
+
+            landed = true;
+            logger.LogDebug("Buff {SkillId} applied to {Name} type={BuffType} duration={Duration}s",
+                skillId, recipient.Name, buffType, duration);
+
+            await userNotificationService.SendStatUpdateAsync(recipient);
+
+            var statusType = GetPartyStatusCode(buffType);
+            if (statusType > 0 && isDebuff)
+                await combatNotificationService.SendPartyStatusUpdateAsync(recipient, statusType, applied: true);
+
+            await sessionManager.Regions.SendToRegion(
+                caster,
+                MagicProcessPacketWriter.Create(
+                    MagicProcessOpcode.Effecting,
+                    skillId,
+                    (short)caster.CharacterId,
+                    (short)recipient.CharacterId,
+                    [data[0], SkillSucceeded, data[2], duration, data[4], type4Data.Speed, data[6]]),
+                excludeSender: false);
+        }
+
+        if (!landed)
+            await SendMagicFailAsync(caster, skillId);
+    }
+
+    private bool ApplyBuff(
+        UserSession caster, UserSession target, int skillId, MagicType4Data type4Data, bool isDebuff, short duration)
+    {
+        var buffType = (BuffType)type4Data.BuffType;
         var buff = new ActiveBuff
         {
             MagicId = skillId,
@@ -204,13 +245,13 @@ public class MagicStatusEffectService(
             BonusAttackSpeed = type4Data.AttackSpeed
         };
 
-        var applied = target.WithLock(recipient =>
+        return target.WithLock(recipient =>
         {
-            if (recipient.Hp <= 0 || (!isDebuff && HoldsBuffOfType(recipient, buffType))
+            if (recipient.Hp <= 0 || (!isDebuff && buffRules.Blocks(recipient, skillId, type4Data))
                 || crowdControl.IsImmune(caster, recipient, type4Data))
                 return false;
 
-            if (isDebuff && buffType != BuffType.None)
+            if (buffType != BuffType.None)
             {
                 foreach (var existing in recipient.ActiveBuffs
                     .Where(entry => entry.Value.BuffType == buffType && !entry.Value.IsExpired)
@@ -226,36 +267,7 @@ public class MagicStatusEffectService(
             crowdControl.GrantImmunity(caster, recipient, type4Data, duration);
             return true;
         });
-
-        if (!applied)
-        {
-            await SendMagicFailAsync(caster, skillId);
-            return;
-        }
-
-        logger.LogDebug("Buff {SkillId} applied to {Name} type={BuffType} duration={Duration}s",
-            skillId, target.Name, buffType, duration);
-
-        await userNotificationService.SendStatUpdateAsync(target);
-
-        var statusType = GetPartyStatusCode(buffType);
-        if (statusType > 0 && isDebuff)
-            await combatNotificationService.SendPartyStatusUpdateAsync(target, statusType, applied: true);
-
-        await sessionManager.Regions.SendToRegion(
-            caster,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                (short)target.CharacterId,
-                [data[0], SkillSucceeded, data[2], duration, data[4], type4Data.Speed, data[6]]),
-            excludeSender: false);
     }
-
-    private static bool HoldsBuffOfType(UserSession session, BuffType buffType) =>
-        buffType != BuffType.None
-        && session.ActiveBuffs.Any(entry => entry.Value.BuffType == buffType && !entry.Value.IsExpired);
 
     private UserSession? ResolveBuffTarget(UserSession caster, MagicData magic, int targetId)
     {
@@ -296,41 +308,13 @@ public class MagicStatusEffectService(
             return;
         }
 
-        switch (special)
+        var cleansesAll = catalogSource.Current?.Skills.GetValueOrDefault(skillId)?.Cleanse == true;
+        if (cleansesAll || special == SpecialMagicType.RemoveDot)
+            await ClearHarmfulOverTimeAsync(target);
+        if (cleansesAll || special is SpecialMagicType.RemoveBuff or SpecialMagicType.RemoveBless)
         {
-            case SpecialMagicType.RemoveDot: // clear harmful DOTs (negative tick = damage)
-            {
-                var harmful = target.ActiveOverTimeEffects
-                    .Where(kv => kv.Value.TickAmount < 0)
-                    .ToList();
-                if (harmful.Count == 0) break;
-
-                // Capture distinct status codes BEFORE removing so we can clear each
-                // icon flavor that was actually present (poison + disease + generic).
-                var clearedCodes = harmful
-                    .Select(kv => kv.Value.PartyStatusCode)
-                    .Where(c => c > 0)
-                    .Distinct()
-                    .ToList();
-
-                foreach (var (id, _) in harmful)
-                    target.ActiveOverTimeEffects.TryRemove(id, out _);
-
-                await target.Client.SendPacket(MagicProcessPacketWriter.CreateDurationExpired(200));
-
-                // Drop one status-clear per distinct flavor that was active.
-                foreach (var code in clearedCodes)
-                    await combatNotificationService.SendPartyStatusUpdateAsync(target, code, applied: false);
-                break;
-            }
-
-            case SpecialMagicType.RemoveBuff: // clear all type-4 debuffs cast by others
-            case SpecialMagicType.RemoveBless: // same shape (single buff dispel)
-            {
-                if (await ClearDebuffsAsync(target))
-                    await userNotificationService.SendStatUpdateAsync(target);
-                break;
-            }
+            if (await ClearDebuffsAsync(target))
+                await userNotificationService.SendStatUpdateAsync(target);
         }
 
         await sessionManager.Regions.SendToRegion(
@@ -342,6 +326,29 @@ public class MagicStatusEffectService(
                 targetId,
                 [0, 1]),
             excludeSender: false);
+    }
+
+    private async Task ClearHarmfulOverTimeAsync(UserSession target)
+    {
+        var harmful = target.ActiveOverTimeEffects
+            .Where(kv => kv.Value.TickAmount < 0)
+            .ToList();
+        if (harmful.Count == 0)
+            return;
+
+        var clearedCodes = harmful
+            .Select(kv => kv.Value.PartyStatusCode)
+            .Where(c => c > 0)
+            .Distinct()
+            .ToList();
+
+        foreach (var (id, _) in harmful)
+            target.ActiveOverTimeEffects.TryRemove(id, out _);
+
+        await target.Client.SendPacket(MagicProcessPacketWriter.CreateDurationExpired(200));
+
+        foreach (var code in clearedCodes)
+            await combatNotificationService.SendPartyStatusUpdateAsync(target, code, applied: false);
     }
 
     private async Task ResurrectAsync(
@@ -418,13 +425,16 @@ public class MagicStatusEffectService(
     private bool CanRevive(UserSession corpse, int stoneItem, int stones) =>
         corpse.Hp <= 0 && (stones <= NoStones || magicItemUsageService.CanUseItem(corpse, stoneItem, stones));
 
+    private bool IsHelpful(int magicId) =>
+        gameDataService.MagicType4Table.GetValueOrDefault(magicId) is { } row && MagicBuffClassifier.IsBuff(row);
+
     private async Task<bool> ClearDebuffsAsync(UserSession target)
     {
         var removed = target.WithLock(session =>
         {
-            // A debuff is any type-4 buff cast by someone other than the target itself.
             var debuffIds = session.ActiveBuffs
-                .Where(kv => kv.Value.CasterId != session.CharacterId && kv.Value.BuffType != BuffType.None)
+                .Where(kv => kv.Value.CasterId != session.CharacterId && kv.Value.BuffType != BuffType.None
+                    && !IsHelpful(kv.Key))
                 .Select(kv => kv.Key)
                 .ToList();
 

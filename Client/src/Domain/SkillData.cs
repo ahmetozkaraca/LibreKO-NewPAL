@@ -89,7 +89,6 @@ public static class SkillData
 
         public int? ServerSpeed;
         public int IconId;
-        public int ExecuteBelowPct;
 
         public int MoveSpeedPercent =>
             BuffKind.MoveSpeedPercent(Type1, BuffType, ServerSpeed ?? (Effect.TryGetValue("Speed", out var v) ? (int)v : null));
@@ -116,12 +115,12 @@ public static class SkillData
         public float RecastSeconds => Recast / 10f;
 
         public void ApplyServerValues(
-            int primaryType, int msp, int recast, int duration, int buffType, int speed, int iconId, int belowHpPct,
+            int primaryType, int msp, int recast, int duration, int buffType, int speed, int iconId, int range,
             string title, string description)
         {
             ServerSpeed = speed;
             IconId = iconId;
-            ExecuteBelowPct = belowHpPct;
+            if (range > 0) Range = range;
             Type1 = primaryType;
             Msp = msp;
             Recast = recast;
@@ -217,17 +216,17 @@ public static class SkillData
         _ => "",
     };
 
-    public readonly record struct Page(int Category, string Label, List<Skill> Skills);
+    public readonly record struct Page(int Category, string Label, List<Skill?> Skills);
 
     public static List<Page> Pages(int classCode)
     {
-        var byPage = new Dictionary<int, List<Skill>>();
+        var byPage = new Dictionary<int, List<Skill?>>();
         foreach (var s in ForClass(classCode))
         {
             if (s.Id >= SkillPage.UsableItemFirstId) continue;
             int page = PageOf(s.Tree);
             if (page == SkillPage.Hidden) continue;
-            if (!byPage.TryGetValue(page, out var l)) byPage[page] = l = new List<Skill>();
+            if (!byPage.TryGetValue(page, out var l)) byPage[page] = l = new List<Skill?>();
             l.Add(s);
         }
         var pages = new List<Page>();

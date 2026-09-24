@@ -13,12 +13,15 @@ public interface ICrowdControlService
     bool IsImmune(UserSession caster, UserSession target, MagicType4Data row);
     short DurationAgainst(int skillId, short duration, UserSession target);
     void GrantImmunity(UserSession caster, UserSession target, MagicType4Data row, short duration);
+    bool CanDash(UserSession caster, int skillId, float targetX, float targetZ);
+    Task DashAsync(UserSession caster, int skillId, float targetX, float targetZ);
     Task<bool> TryCurseNpcAsync(UserSession caster, int skillId, int targetId, MagicType4Data row, int[] data, MagicCharge charge);
 }
 
 public sealed class CrowdControlService(
     SessionManager sessionManager,
     ICombatLifecycleService combatLifecycleService,
+    IWorldMovementService worldMovementService,
     IContentCatalogSource catalogSource,
     IOptions<GameServerSettings> settings,
     TimeProvider time) : ICrowdControlService
@@ -27,6 +30,8 @@ public sealed class CrowdControlService(
     private const short ShortestEffectSeconds = 1;
     private const int SkillSucceeded = 1;
     private const ushort Standing = 0;
+    private const float DashStopShort = 1.5f;
+    private const float PositionScale = 10f;
 
     public bool IsImmune(UserSession caster, UserSession target, MagicType4Data row) =>
         GroupOf(row) is { } group
@@ -60,11 +65,14 @@ public sealed class CrowdControlService(
             return false;
 
         if (!npc.IsAlive || npc.ZoneId != caster.ZoneId || !NpcHostility.IsAttackableBy(npc, caster)
+            || !CanDash(caster, skillId, npc.X, npc.Z)
             || !await charge.TryPayAsync())
         {
             await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
             return true;
         }
+
+        await DashAsync(caster, skillId, npc.X, npc.Z);
 
         var duration = Scaled(skillId, row.Duration, resist => resist switch
         {
@@ -91,6 +99,12 @@ public sealed class CrowdControlService(
                 case BuffType.ReduceTarget:
                     target.Ailments.BreakArmor(row.AcPct, until);
                     break;
+                case BuffType.Damage:
+                    target.Ailments.Weaken(row.Attack, until);
+                    break;
+                case BuffType.AttackSpeed:
+                    target.Ailments.Cripple(row.AttackSpeed, until);
+                    break;
             }
 
             return false;
@@ -114,6 +128,27 @@ public sealed class CrowdControlService(
             excludeSender: false);
         return true;
     }
+
+    public bool CanDash(UserSession caster, int skillId, float targetX, float targetZ) =>
+        DashOf(skillId) is not { } reach
+        || (caster.CanTeleport && Distance(caster, targetX, targetZ) <= reach + Reach.LatencyAllowance);
+
+    public async Task DashAsync(UserSession caster, int skillId, float targetX, float targetZ)
+    {
+        var distance = Distance(caster, targetX, targetZ);
+        if (DashOf(skillId) == null || distance <= DashStopShort)
+            return;
+
+        var travelled = (distance - DashStopShort) / distance;
+        var x = caster.X + (targetX - caster.X) * travelled;
+        var z = caster.Z + (targetZ - caster.Z) * travelled;
+        await worldMovementService.WarpAsync(caster, (ushort)(x * PositionScale), (ushort)(z * PositionScale));
+    }
+
+    private short? DashOf(int skillId) => catalogSource.Current?.Skills.GetValueOrDefault(skillId)?.Dash;
+
+    private static float Distance(UserSession caster, float x, float z) =>
+        MathF.Sqrt((caster.X - x) * (caster.X - x) + (caster.Z - z) * (caster.Z - z));
 
     private short Scaled(int skillId, short duration, Func<CatalogResist, int> resistOf)
     {

@@ -9,8 +9,8 @@ public class PlayStylesTests
     private const int Stroke = 101001, Slash = 101003, Hash = 105500, Defense = 101007, Scream = 106802;
     private const int Resist = 105610, Evading = 105655;
     private const int ResistLevel = 15, EvadingLevel = 55;
-    private const byte Guard = 2;
-    private const byte Blade = 1;
+    private const int LegCutting = 105520, Charge = 105535;
+    private const int ChargeLevel = 75;
     private const int ScreamLevel = 62;
     private const byte AttackUsable = 1 << 1;
 
@@ -19,11 +19,11 @@ public class PlayStylesTests
         var styles = new PlayStyles();
         styles.ApplyLayout(new[]
         {
-            new PlayStyles.Entry(Stroke, PlayStyles.Page.Basic, 0, 1, PlayStyles.NoChain),
-            new PlayStyles.Entry(Defense, PlayStyles.Page.Style, Defence, 1, PlayStyles.NoChain),
-            new PlayStyles.Entry(Slash, PlayStyles.Page.Style, Attack, 1, Blade),
-            new PlayStyles.Entry(Hash, PlayStyles.Page.Style, Attack, 5, Blade),
-            new PlayStyles.Entry(Scream, PlayStyles.Page.Mastery, 0, ScreamLevel, PlayStyles.NoChain),
+            new PlayStyles.Entry(Stroke, PlayStyles.Page.Basic, 0, 1, PlayStyles.Side.Any, Stroke),
+            new PlayStyles.Entry(Defense, PlayStyles.Page.Style, Defence, 1, PlayStyles.Side.Any, Defense),
+            new PlayStyles.Entry(Slash, PlayStyles.Page.Style, Attack, 1, PlayStyles.Side.Any, Slash),
+            new PlayStyles.Entry(Hash, PlayStyles.Page.Style, Attack, 5, PlayStyles.Side.Any, Slash),
+            new PlayStyles.Entry(Scream, PlayStyles.Page.Mastery, 0, ScreamLevel, PlayStyles.Side.Any, Scream),
         });
         return styles;
     }
@@ -38,26 +38,30 @@ public class PlayStylesTests
     }
 
     [Fact]
-    public void AChainRankIsNumberedFromItsFirstRank()
-    {
-        var styles = Warrior();
-
-        Assert.Equal(1, styles.RankOf(Slash));
-        Assert.Equal(2, styles.RankOf(Hash));
-        Assert.Equal(0, styles.RankOf(Scream));
-        Assert.Equal("II", PlayStyles.RankNumeral(styles.RankOf(Hash)));
-        Assert.Equal("", PlayStyles.RankNumeral(0));
-        Assert.Equal("IX", PlayStyles.RankNumeral(9));
-    }
-
-    [Fact]
-    public void TheRanksOfAChainShareTheirFirstRanksCooldown()
+    public void ASkillWaitsOnTheCooldownTheServerNamed()
     {
         var styles = Warrior();
 
         Assert.Equal(Slash, styles.CooldownKey(Slash));
         Assert.Equal(Slash, styles.CooldownKey(Hash));
         Assert.Equal(Defense, styles.CooldownKey(Defense));
+        Assert.Equal(LegCutting, styles.CooldownKey(LegCutting));
+    }
+
+    [Fact]
+    public void ASidedPageSetsSupportLeftAndStrikesRightRowByRow()
+    {
+        var styles = new PlayStyles();
+        styles.ApplyLayout(new[]
+        {
+            new PlayStyles.Entry(Slash, PlayStyles.Page.Style, Attack, 5, PlayStyles.Side.Right, Slash),
+            new PlayStyles.Entry(LegCutting, PlayStyles.Page.Style, Attack, 10, PlayStyles.Side.Left, LegCutting),
+            new PlayStyles.Entry(Hash, PlayStyles.Page.Style, Attack, 15, PlayStyles.Side.Right, Slash),
+            new PlayStyles.Entry(Charge, PlayStyles.Page.Style, Attack, ChargeLevel, PlayStyles.Side.Left, LegCutting),
+            new PlayStyles.Entry(Scream, PlayStyles.Page.Style, Attack, ChargeLevel + 1, PlayStyles.Side.Left, LegCutting),
+        });
+
+        Assert.Equal(new[] { LegCutting, Slash, Charge, Hash, Scream, PlayStyles.Gap }, styles.Pages()[0].SkillIds);
     }
 
     [Fact]
@@ -133,9 +137,9 @@ public class PlayStylesTests
         var styles = new PlayStyles();
         styles.ApplyLayout(new[]
         {
-            new PlayStyles.Entry(Defense, PlayStyles.Page.Style, Defence, 1, Guard),
-            new PlayStyles.Entry(Resist, PlayStyles.Page.Style, Defence, ResistLevel, PlayStyles.NoChain),
-            new PlayStyles.Entry(Evading, PlayStyles.Page.Style, Defence, EvadingLevel, Guard),
+            new PlayStyles.Entry(Defense, PlayStyles.Page.Style, Defence, 1, PlayStyles.Side.Any, Defense),
+            new PlayStyles.Entry(Resist, PlayStyles.Page.Style, Defence, ResistLevel, PlayStyles.Side.Any, Resist),
+            new PlayStyles.Entry(Evading, PlayStyles.Page.Style, Defence, EvadingLevel, PlayStyles.Side.Any, Evading),
         });
 
         Assert.Equal(new[] { Defense, Resist, Evading }, styles.Pages()[0].SkillIds);
@@ -147,7 +151,7 @@ public class PlayStylesTests
         const int legCutting = 105520, slowed = 60;
         var styles = Warrior();
         var skill = new SkillData.Skill { Id = legCutting, Type1 = MagicType.Melee };
-        styles.ApplyLayout(new[] { new PlayStyles.Entry(legCutting, PlayStyles.Page.Foreign, 0, 1, PlayStyles.NoChain) });
+        styles.ApplyLayout(new[] { new PlayStyles.Entry(legCutting, PlayStyles.Page.Foreign, 0, 1, PlayStyles.Side.Any, legCutting) });
 
         skill.ApplyServerValues(MagicType.Buff, 0, 0, 6, BuffKind.Speed, slowed, legCutting, 0, "", "");
 

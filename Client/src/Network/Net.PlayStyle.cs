@@ -29,7 +29,11 @@ public partial class Net
         for (int i = 0; i < count; i++)
         {
             if (p.RemainingBytes < PlayStyles.LayoutFixedBytes) return;
-            var entry = new PlayStyles.Entry(p.ReadInt(), (PlayStyles.Page)p.ReadByte(), p.ReadByte(), p.ReadByte(), p.ReadByte());
+            int skillId = p.ReadInt();
+            var page = (PlayStyles.Page)p.ReadByte();
+            int style = p.ReadByte();
+            int requirement = p.ReadByte();
+            var side = (PlayStyles.Side)p.ReadByte();
             int primaryType = p.ReadByte();
             int msp = p.ReadShort();
             int recast = p.ReadShort();
@@ -37,11 +41,12 @@ public partial class Net
             int buffType = p.ReadByte();
             int speed = p.ReadShort();
             int iconId = p.ReadInt();
-            int belowHpPct = p.ReadByte();
+            int cooldownKey = p.ReadInt();
+            int range = p.ReadShort();
             string title = p.ReadString();
             string description = p.ReadString();
-            SkillData.Get(entry.SkillId)?.ApplyServerValues(primaryType, msp, recast, duration, buffType, speed, iconId, belowHpPct, title, description);
-            entries.Add(entry);
+            SkillData.Get(skillId)?.ApplyServerValues(primaryType, msp, recast, duration, buffType, speed, iconId, range, title, description);
+            entries.Add(new PlayStyles.Entry(skillId, page, style, requirement, side, cooldownKey));
         }
         PlayStyles.ApplyLayout(entries);
         PlayStyleLayoutEvent?.Invoke();

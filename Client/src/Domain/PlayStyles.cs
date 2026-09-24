@@ -6,15 +6,17 @@ namespace LibreKO.Domain;
 public sealed class PlayStyles
 {
     public const int PerClass = 2;
-    public const byte NoChain = 0;
+    public const int Gap = 0;
 
     public const byte LayoutSubOpcode = 1;
     public const byte StateSubOpcode = 2;
-    public const int LayoutFixedBytes = 23;
+    public const int LayoutFixedBytes = 28;
 
     public enum Page : byte { Basic = 0, Style = 1, Mastery = 2, Foreign = 3 }
 
-    public readonly record struct Entry(int SkillId, Page Page, int Style, int Requirement, byte Chain);
+    public enum Side : byte { Any = 0, Left = 1, Right = 2 }
+
+    public readonly record struct Entry(int SkillId, Page Page, int Style, int Requirement, Side Side, int CooldownKey);
 
     private readonly List<Entry> _entries = new();
     private readonly Dictionary<int, Entry> _byId = new();
@@ -57,25 +59,8 @@ public sealed class PlayStyles
         return slot >= 0 && (UsableStyles & (1 << slot)) != 0;
     }
 
-    public int RankOf(int skillId)
-    {
-        if (!_byId.TryGetValue(skillId, out var entry) || entry.Chain == NoChain) return 0;
-        return _entries.Count(rank => rank.Chain == entry.Chain && rank.Requirement <= entry.Requirement);
-    }
-
-    public static string RankNumeral(int rank) => rank switch
-    {
-        <= 0 => "",
-        _ => RomanNumerals[System.Math.Min(rank, RomanNumerals.Length) - 1],
-    };
-
-    private static readonly string[] RomanNumerals = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII" };
-
-    public int CooldownKey(int skillId)
-    {
-        if (!_byId.TryGetValue(skillId, out var entry) || entry.Chain == NoChain) return skillId;
-        return _entries.Where(rank => rank.Chain == entry.Chain).MinBy(rank => rank.Requirement).SkillId;
-    }
+    public int CooldownKey(int skillId) =>
+        _byId.TryGetValue(skillId, out var entry) && entry.CooldownKey != Gap ? entry.CooldownKey : skillId;
 
     public List<(string Label, List<int> SkillIds)> Pages()
     {
@@ -112,7 +97,22 @@ public sealed class PlayStyles
 
     private void AddPage(List<(string, List<int>)> pages, string label, System.Func<Entry, bool> filter)
     {
-        var shown = _entries.Where(filter).OrderBy(entry => entry.Requirement).Select(entry => entry.SkillId).ToList();
-        if (shown.Count > 0) pages.Add((label, shown));
+        var shown = _entries.Where(filter).OrderBy(entry => entry.Requirement).ToList();
+        if (shown.Count == 0) return;
+        if (shown.TrueForAll(entry => entry.Side == Side.Any))
+        {
+            pages.Add((label, shown.ConvertAll(entry => entry.SkillId)));
+            return;
+        }
+
+        var left = shown.FindAll(entry => entry.Side == Side.Left);
+        var right = shown.FindAll(entry => entry.Side != Side.Left);
+        var rows = new List<int>();
+        for (int row = 0; row < System.Math.Max(left.Count, right.Count); row++)
+        {
+            rows.Add(row < left.Count ? left[row].SkillId : Gap);
+            rows.Add(row < right.Count ? right[row].SkillId : Gap);
+        }
+        pages.Add((label, rows));
     }
 }

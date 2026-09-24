@@ -17,7 +17,7 @@ public class ShippedCatalogTests
     private const short Rogue = 102;
     private const short Priest = 104;
 
-    private static readonly int[] BasicSkills = [101001, 101002, 107705, 109015, 491353, 491354];
+    private static readonly int[] BasicSkills = [101001, 101002, 107705, 109015, 491353];
 
     internal static readonly ContentCatalog Catalog = ContentCatalog.Load(CatalogFolder());
 

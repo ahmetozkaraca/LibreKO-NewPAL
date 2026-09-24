@@ -57,11 +57,6 @@ public partial class World
                 && InSkillRange(_selectedId, s);
             target = selectedInRange ? _selectedId : -1;
             if (target < 0) return;
-            if (TooHealthyFor(s, target))
-            {
-                CombatNotice($"{s.Name} needs a target below {s.ExecuteBelowPct}% health.");
-                return;
-            }
             FaceToward(_myId, target);
         }
         else if (s.IsDeadFriend)
@@ -80,14 +75,6 @@ public partial class World
         QueuePendingStage(id, target, s.NeedsFlying ? PendingFlying : PendingEffecting, CastDelay(s));
         BeginLocalCast(s);
     }
-
-    private const int WholePercent = 100;
-
-    private bool TooHealthyFor(SkillData.Skill s, int target) =>
-        s.ExecuteBelowPct > 0
-        && _ents.TryGetValue(target, out var victim)
-        && victim.MaxHp > 0
-        && (long)victim.Hp * WholePercent >= (long)s.ExecuteBelowPct * victim.MaxHp;
 
     private int FriendlyCastTarget(SkillData.Skill s)
     {

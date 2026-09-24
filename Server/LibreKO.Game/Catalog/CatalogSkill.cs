@@ -24,6 +24,15 @@ public enum CatalogCurseKind : byte
     Stun = 1,
     Silence = 2,
     ArmorBreak = 3,
+    Weaken = 4,
+    Cripple = 5,
+}
+
+public enum CatalogSide : byte
+{
+    Any = 0,
+    Left = 1,
+    Right = 2,
 }
 
 public enum CatalogResist : byte
@@ -36,9 +45,7 @@ public enum CatalogResist : byte
 
 public sealed record CatalogStrike(
     short Hit,
-    short TrueDamage = 0,
-    byte Hits = 1,
-    byte? BelowHpPct = null);
+    short TrueDamage = 0);
 
 public sealed record CatalogCurse(
     CatalogCurseKind Kind,
@@ -54,7 +61,9 @@ public sealed record CatalogBuff(
     short? Attack = null,
     short? Str = null,
     short? Resist = null,
-    short? Speed = null);
+    short? Speed = null,
+    short? AttackSpeed = null,
+    bool Party = false);
 
 public sealed record CatalogSkill(
     int Id,
@@ -70,7 +79,11 @@ public sealed record CatalogSkill(
     CatalogBuff? Buff = null,
     CatalogStrike? Strike = null,
     CatalogCurse? Curse = null,
-    int? Icon = null)
+    int? Icon = null,
+    CatalogSide Side = CatalogSide.Any,
+    string? CooldownGroup = null,
+    short? Dash = null,
+    bool Cleanse = false)
 {
     public bool IsOpenTo(short classId) => Class switch
     {
@@ -82,5 +95,6 @@ public sealed record CatalogSkill(
         _ => false,
     };
 
-    public bool IsTuned => Msp != null || Cooldown != null || Buff != null || Strike != null || Curse != null;
+    public bool IsTuned =>
+        Msp != null || Cooldown != null || Buff != null || Strike != null || Curse != null || Dash != null;
 }

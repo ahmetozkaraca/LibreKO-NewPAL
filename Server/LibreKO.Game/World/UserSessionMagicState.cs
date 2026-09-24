@@ -75,6 +75,7 @@ internal static class UserSessionMagicState
                     break;
                 case BuffType.ReduceTarget:
                 case BuffType.Undead:
+                case BuffType.AttackSpeed:
                     // Debuff: adjusts AC percentage (typically reduces AC)
                     if (buff.BonusAcPct > 0)
                         acPct += buff.BonusAcPct - 100;
