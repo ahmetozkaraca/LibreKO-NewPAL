@@ -45,9 +45,12 @@ public class AdminPacketCoordinator(
     INpcSummonService npcSummonService,
     ILotteryService lotteryService,
     IItemRemap itemRemap,
+    PhantomCrowd phantomCrowd,
     ILogger<AdminPacketCoordinator> logger) : IAdminPacketCoordinator
 {
     private const int MaxGmSummonCount = 50;
+    private const string CrowdCommand = "crowd";
+    private const string CrowdOff = "off";
     private const byte OperatorArrest = 1;
     private const byte OperatorCutoff = 5;
     private const byte OperatorSummon = 7;
@@ -102,7 +105,8 @@ public class AdminPacketCoordinator(
     }
 
     public bool IsOpenToEveryone(string command) =>
-        CommandWord(command) == "setlevel" && settings.Value.PublicDemo.GrantSetLevelToEveryone;
+        CommandWord(command) == "setlevel" && settings.Value.PublicDemo.GrantSetLevelToEveryone
+        || CommandWord(command) == CrowdCommand && phantomCrowd.Enabled;
 
     private static string CommandWord(string command)
     {
@@ -316,6 +320,8 @@ public class AdminPacketCoordinator(
                 await SendNoticeAsync(session,
                     "+setlevel <1-83> - Set level; resets stats + mastery, clears the skill bar");
                 await SendNoticeAsync(session, "+hp - Restore HP/MP");
+                if (phantomCrowd.Enabled)
+                    await SendNoticeAsync(session, "+crowd <count> | off - Summon or dismiss phantom players for load tests");
                 await SendNoticeAsync(session, "+gm - Toggle GM mode: the GM aura, one-hit kills, 1 damage taken");
                 await SendNoticeAsync(session, "+exp <amount> - Give experience");
                 await SendNoticeAsync(session, "+notice <text> - Server notice");
@@ -425,6 +431,10 @@ public class AdminPacketCoordinator(
 
             case "monsummon":
                 await HandleMonsterSummonAsync(session, arg);
+                break;
+
+            case CrowdCommand:
+                await HandleCrowdAsync(session, arg);
                 break;
 
             case "kill_all":
@@ -1201,6 +1211,32 @@ public class AdminPacketCoordinator(
 
         await SendNoticeAsync(session, $"{character.Name} is now {(mute ? "muted" : "unmuted")}.");
         logger.LogInformation("GM {Gm} {Action} {Target}", session.Name, mute ? "muted" : "unmuted", character.Name);
+    }
+
+    private async Task HandleCrowdAsync(UserSession session, string arg)
+    {
+        if (!phantomCrowd.Enabled)
+        {
+            await SendNoticeAsync(session, "Phantom players are disabled on this server.");
+            return;
+        }
+
+        if (arg.Trim().Equals(CrowdOff, StringComparison.OrdinalIgnoreCase))
+        {
+            var removed = await phantomCrowd.DismissAllAsync();
+            await SendNoticeAsync(session, $"Dismissed {removed} phantom players.");
+            return;
+        }
+
+        if (!int.TryParse(arg, out var count) || count <= 0)
+        {
+            await SendNoticeAsync(session,
+                $"Usage: +crowd <count> | +crowd off ({phantomCrowd.Count} active, {phantomCrowd.PacketsDelivered} packets delivered to them).");
+            return;
+        }
+
+        var made = await phantomCrowd.SummonAsync(session, count);
+        await SendNoticeAsync(session, $"Summoned {made} phantom players ({phantomCrowd.Count} active).");
     }
 
     private async Task HandleMonsterSummonAsync(UserSession session, string arg)

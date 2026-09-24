@@ -217,6 +217,7 @@ public partial class World
     private bool RunLocalCommand(string command)
     {
         string[] parts = command.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+        if (TryBenchCommand(parts)) return true;
         if (parts.Length == 0 || !parts[0].Equals("collision", System.StringComparison.OrdinalIgnoreCase))
             return false;
         if (!_isGm) return false;

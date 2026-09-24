@@ -52,6 +52,9 @@ public class GameServerSettings : IConnectionLimitsOwner
 
     [ValidateObjectMembers]
     public InterestSettings Interest { get; set; } = new();
+
+    [ValidateObjectMembers]
+    public PhantomSettings Phantoms { get; set; } = new();
 }
 
 public class AntiCheatSettings
