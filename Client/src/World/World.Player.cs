@@ -94,7 +94,7 @@ public partial class World
         if (onObject) grounded.Y = objY + _selfLift;
 
         bool mayOverlap = slid || onObject || MayHaveObjectFloor(koX, koZ);
-        var final = mayOverlap && CapsuleOverlaps(grounded) ? _lastFreePos : grounded;
+        var final = mayOverlap && CapsuleOverlaps(grounded) ? LedgeOrLastFree(grounded, resolved.Y) : grounded;
         _lastFreePos = final;
         if (_selfBody == null || final != resolved) _self.Position = final;
 
@@ -124,6 +124,13 @@ public partial class World
             Net.I.SendMove(koX, koZ, _myKoY, _selfMovingBackward ? -speed : speed);
             SendHeadingIfChanged(koX, koZ);
         }
+    }
+
+    private Vector3 LedgeOrLastFree(Vector3 below, float edgeY)
+    {
+        if (edgeY <= below.Y + StepUp) return _lastFreePos;
+        var ledge = new Vector3(below.X, edgeY, below.Z);
+        return CapsuleOverlaps(ledge) ? _lastFreePos : ledge;
     }
 
     private void SendHeadingIfChanged(float koX, float koZ)
