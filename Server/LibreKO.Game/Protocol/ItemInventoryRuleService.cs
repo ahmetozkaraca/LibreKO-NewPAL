@@ -1,7 +1,10 @@
 ﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
+using LibreKO.Game.Catalog;
+using LibreKO.Game.Configuration;
 using LibreKO.Game.World;
+using Microsoft.Extensions.Options;
 
 namespace LibreKO.Game.Protocol;
 
@@ -21,15 +24,19 @@ public interface IItemInventoryRuleService
     int GetItemLeavingEquipment(ItemMoveDirection direction, int sourceItemId, int destinationItemId);
     int GetItemEnteringEquipment(ItemMoveDirection direction, int sourceItemId, int destinationItemId);
     bool TryGetCospreVisualSlot(byte cosprePosition, out byte visualSlot);
+    bool IsValidHandPair(UserSession session, ItemData? right, ItemData? left);
 }
 
-public class ItemInventoryRuleService(IGameDataService gameDataService) : IItemInventoryRuleService
+public class ItemInventoryRuleService(
+    IGameDataService gameDataService,
+    IOptions<GameServerSettings> settings,
+    IContentCatalogSource catalogSource) : IItemInventoryRuleService
 {
     private const byte ItemSlot1HEitherHand = 0;
     private const byte ItemSlot1HRightHand = 1;
-    private const byte ItemSlot1HLeftHand = 2;
-    private const byte ItemSlot2HRightHand = 3;
-    private const byte ItemSlot2HLeftHand = 4;
+    internal const byte ItemSlot1HLeftHand = 2;
+    internal const byte ItemSlot2HRightHand = 3;
+    internal const byte ItemSlot2HLeftHand = 4;
     private const byte ItemSlotPauldron = 5;
     private const byte ItemSlotPads = 6;
     private const byte ItemSlotHelmet = 7;
@@ -59,6 +66,10 @@ public class ItemInventoryRuleService(IGameDataService gameDataService) : IItemI
     private const int NoClassFamily = 0;
     private const int ClassDecade = 10;
     private const byte NoLevelCeiling = 0;
+    private const byte HighestHandSlot = ItemSlot2HLeftHand;
+    private const byte WeaponSetRightPosition = 0;
+
+    private bool WeaponRulesOn => settings.Value.WeaponRules.Enabled;
 
     public bool TryResolveEquipmentPosition(byte position, out byte resolvedPosition)
     {
@@ -209,9 +220,49 @@ public class ItemInventoryRuleService(IGameDataService gameDataService) : IItemI
                 sourceIndex = InventoryConstants.MagicBagStart + sourcePosition;
                 destinationIndex = InventoryConstants.MagicBagStart + destinationPosition;
                 return true;
+
+            case ItemMoveDirection.InventoryToWeaponSet:
+                if (!WeaponRulesOn
+                    || destinationPosition >= InventoryConstants.WeaponSetMax
+                    || sourcePosition >= InventoryConstants.HaveMax
+                    || !FitsWeaponSet(session, itemData, destinationPosition))
+                {
+                    return false;
+                }
+
+                sourceIndex = InventoryConstants.InventoryStart + sourcePosition;
+                destinationIndex = WeaponSetSlotFor(destinationPosition);
+                return true;
+
+            case ItemMoveDirection.WeaponSetToInventory:
+                if (!WeaponRulesOn
+                    || destinationPosition >= InventoryConstants.HaveMax
+                    || sourcePosition >= InventoryConstants.WeaponSetMax)
+                {
+                    return false;
+                }
+
+                sourceIndex = WeaponSetSlotFor(sourcePosition);
+                destinationIndex = InventoryConstants.InventoryStart + destinationPosition;
+                return FitsWeaponSetInstead(session, session.Inventory[destinationIndex], sourcePosition);
         }
 
         return false;
+    }
+
+    public bool IsValidHandPair(UserSession session, ItemData? right, ItemData? left)
+    {
+        if (right != null && (!IsRightHandSlot(right.Slot) || !MeetsEquipRequirements(session, right)))
+            return false;
+
+        if (left != null && (!IsLeftHandSlot(left.Slot) || !MeetsEquipRequirements(session, left)
+                || !AllowsLeftHand(session.Class, left)))
+            return false;
+
+        if (right?.Slot == ItemSlot2HRightHand && left != null && !left.IsShield())
+            return false;
+
+        return left?.Slot != ItemSlot2HLeftHand || right == null;
     }
 
     public bool TryResolveRemoveIndex(byte type, byte position, out int absoluteIndex, out bool affectsEquipment)
@@ -303,7 +354,7 @@ public class ItemInventoryRuleService(IGameDataService gameDataService) : IItemI
 
             case ItemSlot2HRightHand:
                 if (destinationPosition != InventoryConstants.RightHand
-                    || session.Inventory[InventoryConstants.LeftHand].ItemId != 0)
+                    || !CanStayBesideTwoHanded(session.Inventory[InventoryConstants.LeftHand]))
                 {
                     return false;
                 }
@@ -379,6 +430,9 @@ public class ItemInventoryRuleService(IGameDataService gameDataService) : IItemI
                 return false;
         }
 
+        if (WeaponRulesOn && destinationPosition == InventoryConstants.LeftHand && !AllowsLeftHand(session.Class, itemData))
+            return false;
+
         if (!isOneHandedItem)
             return true;
 
@@ -390,7 +444,52 @@ public class ItemInventoryRuleService(IGameDataService gameDataService) : IItemI
             return true;
 
         var otherHandData = gameDataService.GetItem(otherHandItem.ItemId);
+        if (WeaponRulesOn && otherHandData?.Slot == ItemSlot2HRightHand && itemData.IsShield())
+            return true;
+
         return otherHandData?.Slot is not (ItemSlot2HRightHand or ItemSlot2HLeftHand);
+    }
+
+    private bool CanStayBesideTwoHanded(ItemSlot leftHand)
+    {
+        if (leftHand.IsEmpty)
+            return true;
+
+        return WeaponRulesOn && gameDataService.GetItem(leftHand.ItemId)?.IsShield() == true;
+    }
+
+    private static bool IsRightHandSlot(byte slot) =>
+        slot is ItemSlot1HEitherHand or ItemSlot1HRightHand or ItemSlot2HRightHand;
+
+    private static bool IsLeftHandSlot(byte slot) =>
+        slot is ItemSlot1HEitherHand or ItemSlot1HLeftHand or ItemSlot2HLeftHand;
+
+    private static bool AllowsLeftHand(short classId, ItemData itemData)
+    {
+        if (ClassIdHelper.IsWarrior(classId) || ClassIdHelper.IsPriest(classId))
+            return itemData.IsShield();
+
+        if (ClassIdHelper.IsRogue(classId))
+            return itemData.Category == ItemKind.Dagger || itemData.IsBow();
+
+        return !ClassIdHelper.IsMage(classId);
+    }
+
+    private static int WeaponSetSlotFor(byte position) =>
+        position == WeaponSetRightPosition ? InventoryConstants.WeaponSetRight : InventoryConstants.WeaponSetLeft;
+
+    private bool FitsWeaponSet(UserSession session, ItemData itemData, byte position) =>
+        position == WeaponSetRightPosition
+            ? IsValidHandPair(session, itemData, null)
+            : IsValidHandPair(session, null, itemData);
+
+    private bool FitsWeaponSetInstead(UserSession session, ItemSlot incoming, byte position)
+    {
+        if (incoming.IsEmpty)
+            return true;
+
+        var incomingData = gameDataService.GetItem(incoming.ItemId);
+        return incomingData != null && FitsWeaponSet(session, incomingData, position);
     }
 
     private static bool IsValidCospreDestination(ItemData itemData, byte destinationPosition)
@@ -457,11 +556,33 @@ public class ItemInventoryRuleService(IGameDataService gameDataService) : IItemI
     private bool IsBagOrEmpty(ItemSlot incoming) =>
         incoming.IsEmpty || gameDataService.GetItem(incoming.ItemId)?.Slot == ItemSlotBag;
 
-    private static bool MeetsEquipRequirements(UserSession session, ItemData itemData) =>
+    private bool MeetsEquipRequirements(UserSession session, ItemData itemData)
+    {
+        if (!WeaponRulesOn)
+            return MeetsRetailRequirements(session, itemData);
+
+        var catalog = catalogSource.Current;
+        var tierLevel = CatalogTier.RequiredLevel(catalog?.TierOf(itemData.Num) ?? CatalogTier.None);
+        if (session.Level < Math.Max(itemData.ReqLevel, tierLevel)
+            || (itemData.ReqLevelMax != NoLevelCeiling && session.Level > itemData.ReqLevelMax)
+            || FailsClassRequirement(itemData.Class, session.Class))
+            return false;
+
+        var style = catalog?.StyleOf(itemData.Num) ?? WeaponStyle.None;
+        if (style != WeaponStyle.None && !style.BelongsTo(session.Class))
+            return false;
+
+        return itemData.Slot <= HighestHandSlot || MeetsStatRequirements(session, itemData);
+    }
+
+    private static bool MeetsRetailRequirements(UserSession session, ItemData itemData) =>
         session.Level >= itemData.ReqLevel
         && (itemData.ReqLevelMax == NoLevelCeiling || session.Level <= itemData.ReqLevelMax)
         && !FailsClassRequirement(itemData.Class, session.Class)
-        && StatTotal(session.Strength, session.RebStr, session.Stats.StrBonus) >= itemData.ReqStr
+        && MeetsStatRequirements(session, itemData);
+
+    private static bool MeetsStatRequirements(UserSession session, ItemData itemData) =>
+        StatTotal(session.Strength, session.RebStr, session.Stats.StrBonus) >= itemData.ReqStr
         && StatTotal(session.Stamina, session.RebSta, session.Stats.StaBonus) >= itemData.ReqSta
         && StatTotal(session.Dexterity, session.RebDex, session.Stats.DexBonus) >= itemData.ReqDex
         && StatTotal(session.Intelligence, session.RebIntel, session.Stats.IntBonus) >= itemData.ReqIntel

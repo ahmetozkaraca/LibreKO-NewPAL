@@ -11,6 +11,7 @@ public interface IItemEquipmentEffectService
 {
     Task ApplyMoveEffectsAsync(UserSession session, ItemMoveDirection direction, int sourceItemIdBeforeMove, int destinationItemIdBeforeMove);
     Task ApplyRemovalEffectsAsync(UserSession session, int removedItemId);
+    Task ApplyWeaponSetSwapEffectsAsync(UserSession session, IReadOnlyList<int> removedItemIds, IReadOnlyList<int> equippedItemIds);
 }
 
 public class ItemEquipmentEffectService(
@@ -38,6 +39,18 @@ public class ItemEquipmentEffectService(
         {
             await TriggerItemOpsAsync(session, equippedItemId);
         }
+    }
+
+    public async Task ApplyWeaponSetSwapEffectsAsync(
+        UserSession session, IReadOnlyList<int> removedItemIds, IReadOnlyList<int> equippedItemIds)
+    {
+        RecalculateStats(session);
+
+        foreach (var removedItemId in removedItemIds.Where(id => id > 0))
+            await RemoveEquippedItemOpsAsync(session, removedItemId);
+
+        foreach (var equippedItemId in equippedItemIds.Where(id => id > 0))
+            await TriggerItemOpsAsync(session, equippedItemId);
     }
 
     public async Task ApplyRemovalEffectsAsync(UserSession session, int removedItemId)

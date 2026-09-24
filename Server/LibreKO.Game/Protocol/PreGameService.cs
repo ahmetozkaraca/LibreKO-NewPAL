@@ -361,6 +361,8 @@ public class PreGameService(
             {
                 packets.Add(BuildQuestClockPacket());
                 packets.Add(BuildQuestStatePacket(session));
+                if (settings.Value.WeaponRules.Enabled)
+                    packets.Add(ItemMovePacketMapper.BuildWeaponSetResponse(session, WeaponSetResult.State));
             }
 
             packets.Add(PreGamePacketWriter.GameStart());
@@ -414,7 +416,7 @@ public class PreGameService(
             ? AbilityCalculator.Calculate(
                 character.Level, character.Strength, character.Stamina,
                 character.Dexterity, character.Intelligence,
-                character.Class, coefficient, inventory, gameData, null, null,
+                character.Class, coefficient, ShieldRules.ForStats(inventory, gameData), gameData, null, null,
                 new RebirthBonus(character.RebStr, character.RebSta, character.RebDex,
                     character.RebIntel, character.RebMagic))
             : new DerivedStats();

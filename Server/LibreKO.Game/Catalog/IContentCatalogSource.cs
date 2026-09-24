@@ -1,6 +1,6 @@
 ﻿namespace LibreKO.Game.Catalog;
 
-internal interface IContentCatalogSource
+public interface IContentCatalogSource
 {
     ContentCatalog? Current { get; }
 }

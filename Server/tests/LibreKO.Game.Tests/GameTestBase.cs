@@ -4,6 +4,7 @@ using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Common.Infrastructure.Persistence;
 using LibreKO.Game;
+using LibreKO.Game.Catalog;
 using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.Startup;
@@ -86,6 +87,8 @@ public abstract class GameTestBase
         services.AddScoped<ISheriffReportRepository, SheriffReportRepository>();
         services.AddScoped<IRewardStateRepository, RewardStateRepository>();
         services.AddSingleton<IHostEnvironment>(TestHostEnvironmentFactory.Create());
+        services.AddSingleton<CatalogContentFilter>();
+        services.AddSingleton<IContentCatalogSource>(provider => provider.GetRequiredService<CatalogContentFilter>());
         services.AddScoped<IPreGameService, PreGameService>();
         services.AddScoped<IGameSessionInitializer, GameSessionInitializer>();
         services.AddSingleton<SessionManager>();

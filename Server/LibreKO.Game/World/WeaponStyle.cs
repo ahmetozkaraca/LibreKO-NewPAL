@@ -12,3 +12,15 @@ public enum WeaponStyle : byte
     PriestHealer = 7,
     PriestBattle = 8,
 }
+
+public static class WeaponStyles
+{
+    public static bool BelongsTo(this WeaponStyle style, short classId) => style switch
+    {
+        WeaponStyle.WarriorDefence or WeaponStyle.WarriorAttack => ClassIdHelper.IsWarrior(classId),
+        WeaponStyle.RogueAssassin or WeaponStyle.RogueArcher => ClassIdHelper.IsRogue(classId),
+        WeaponStyle.MageFire or WeaponStyle.MageIce => ClassIdHelper.IsMage(classId),
+        WeaponStyle.PriestHealer or WeaponStyle.PriestBattle => ClassIdHelper.IsPriest(classId),
+        _ => false,
+    };
+}

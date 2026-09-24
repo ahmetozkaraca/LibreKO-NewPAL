@@ -70,8 +70,8 @@ public partial class World : Node3D
         (InventoryConstants.CosHelmet, "Mask", 112.5f),
         (InventoryConstants.CosWing, "Wings", 157.5f),
         (InventoryConstants.CosTattoo, "Tattoo", -157.5f),
-        (InventoryConstants.CosGloveLeft, "Pathos", -112.5f),
-        (InventoryConstants.CosGloveRight, "Pathos", -67.5f),
+        (InventoryConstants.WeaponSetLeft, "Spare L", -112.5f),
+        (InventoryConstants.WeaponSetRight, "Spare R", -67.5f),
         (InventoryConstants.CosTalisman, "Talis", -22.5f),
     };
 
@@ -688,6 +688,8 @@ public partial class World : Node3D
             int s = InventoryConstants.VisualSlots[i];
             gear[i] = s < Inv.Length ? Inv[s].ItemId : 0;
         }
+        if (Inv.ShieldIsDormant(SlotTypeOf, IsShield))
+            gear[InventoryConstants.VisLeftHand] = 0;
         return gear;
     }
 

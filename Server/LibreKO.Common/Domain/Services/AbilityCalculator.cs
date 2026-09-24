@@ -112,6 +112,8 @@ public static class AbilityCalculator
                 continue; // inventory items don't give stat bonuses
             if (i >= InventoryConstants.MagicBagStart)
                 continue; // magic bag items don't give stat bonuses
+            if (InventoryConstants.IsWeaponSetSlot(i))
+                continue;
 
             var ac = (short)itemProto.Ac;
             if (slot.Durability == 0) ac /= 10; // broken items have reduced AC

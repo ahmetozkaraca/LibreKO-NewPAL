@@ -241,11 +241,14 @@ public partial class World : Node3D
         if (def.ReqCls > 0)
             lines.Add(new TooltipLine(FormatIntText(4542, "Required Class", def.ReqCls),
                 RequirementClassFailed(def.ReqCls) ? 13 : 0));
-        AddRequirement(lines, 4544, "Required Strength", def.ReqStr + (ext?.ReqStrBonus ?? 0), Sheet.Str);
-        AddRequirement(lines, 4543, "Required Health", def.ReqSta, Sheet.Sta);
-        AddRequirement(lines, 4538, "Required Dexterity", def.ReqDex, Sheet.Dex);
-        AddRequirement(lines, 4540, "Required Intelligence", def.ReqInt, Sheet.Intel);
-        AddRequirement(lines, 4537, "Required Magic Power", def.ReqCha, Sheet.Mag);
+        if (!Net.I.WeaponRulesActive || !Inventory.IsHandSlotType(def.Slot))
+        {
+            AddRequirement(lines, 4544, "Required Strength", def.ReqStr + (ext?.ReqStrBonus ?? 0), Sheet.Str);
+            AddRequirement(lines, 4543, "Required Health", def.ReqSta, Sheet.Sta);
+            AddRequirement(lines, 4538, "Required Dexterity", def.ReqDex, Sheet.Dex);
+            AddRequirement(lines, 4540, "Required Intelligence", def.ReqInt, Sheet.Intel);
+            AddRequirement(lines, 4537, "Required Magic Power", def.ReqCha, Sheet.Mag);
+        }
 
         string grade = RarityGradeLine(rarity);
         if (grade.Length > 0)
