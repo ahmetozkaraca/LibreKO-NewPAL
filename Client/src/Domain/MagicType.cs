@@ -50,6 +50,7 @@ public static class BuffKind
     public const int Speed2 = 40;
     public const int Stun = 47;
     public const int Silence = 152;
+    public const int ArmorBreak = 151;
 
     public const int NeutralPercent = 100;
     public const int Speed2Percent = 65;

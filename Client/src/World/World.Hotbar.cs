@@ -568,7 +568,7 @@ public partial class World
                 _icon.Texture = icon;
                 _name.Text = icon == null ? s.Name : "";
                 TooltipText = SkillTooltip(s);
-                _plus.Clear();
+                _plus.SetRank(PlayStyles.RankNumeral(Net.I.PlayStyles.RankOf(s.Id)));
             }
             else
             {

@@ -86,6 +86,22 @@ public partial class World
 
     private readonly List<int> _attackSpeedScratch = new();
 
+    private void ShowCurseLanded(SkillData.Skill s, int targetId, int seconds)
+    {
+        if (seconds <= 0 || CurseLabel(s) is not { } label) return;
+        Floaters.Status(targetId, $"{label} {seconds}s");
+    }
+
+    private static string? CurseLabel(SkillData.Skill s) =>
+        s.Type1 != MagicType.Buff || !s.IsEnemy ? null : s.BuffType switch
+        {
+            BuffKind.Stun => "Stunned",
+            BuffKind.Silence => "Silenced",
+            BuffKind.ArmorBreak => "Armor broken",
+            _ when s.MoveSpeedPercent < BuffKind.NeutralPercent => "Slowed",
+            _ => null,
+        };
+
     private bool SelfUnder(int buffKind)
     {
         double now = Now();

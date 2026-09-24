@@ -414,6 +414,8 @@ public partial class World
                     ApplyMoveSpeedBuff(s, BuffSeconds(s, data));
                 if (!miss && s != null)
                     RegisterBuff(s, affected, BuffSeconds(s, data));
+                if (!miss && s != null && affected != casterId)
+                    ShowCurseLanded(s, affected, BuffSeconds(s, data));
                 if (!miss && s?.IsResurrect == true) Revive(affected);
                 break;
 

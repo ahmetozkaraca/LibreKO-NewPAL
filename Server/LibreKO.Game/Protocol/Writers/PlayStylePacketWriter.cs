@@ -16,6 +16,8 @@ public static class PlayStylePacketWriter
         short Duration,
         byte BuffType,
         short Speed,
+        int IconId,
+        byte BelowHpPct,
         string Title,
         string Description);
 
@@ -37,6 +39,8 @@ public static class PlayStylePacketWriter
             packet.WriteShort(entry.Duration);
             packet.WriteByte(entry.BuffType);
             packet.WriteShort(entry.Speed);
+            packet.WriteInt(entry.IconId);
+            packet.WriteByte(entry.BelowHpPct);
             packet.WriteString(entry.Title);
             packet.WriteString(entry.Description);
         }
