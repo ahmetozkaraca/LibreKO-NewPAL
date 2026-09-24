@@ -116,7 +116,7 @@ public sealed class PlayStyleService(
                 magic.Type1,
                 magic.Msp,
                 magic.ReCastTime,
-                buff?.Duration ?? NoDuration,
+                buff?.Duration ?? OverTimeDuration(skill.Id),
                 buff?.BuffType ?? NoBuffType,
                 skill.Title ?? string.Empty,
                 skill.Description ?? string.Empty));
@@ -124,6 +124,9 @@ public sealed class PlayStyleService(
 
         return [PlayStylePacketWriter.Layout(layout), BuildState(session)];
     }
+
+    private short OverTimeDuration(int skillId) =>
+        gameData.MagicType3Table.TryGetValue(skillId, out var overTime) ? overTime.Duration : NoDuration;
 
     private static bool Unlocked(UserSession session, CatalogSkill skill) =>
         session.Level >= skill.Requirement
