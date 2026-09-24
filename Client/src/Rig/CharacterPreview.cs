@@ -219,7 +219,7 @@ public static partial class CharacterPreview
             if (!TryGetWeapon(gear[slot], out var w)) continue;
             string path = $"res://assets/items/weapon/{w.Stem}.glb";
             if (!ResourceLoader.Exists(path) || ResourceLoader.Load(path) is not PackedScene scene) continue;
-            int bone = HandBone(skel, right: slot == 6);
+            int bone = WeaponBones.For(skel, right: slot == 6, gear[slot]);
             if (bone < 0) continue;
             var attach = new BoneAttachment3D { Name = $"weapon_{slot}", BoneIdx = bone };
             skel.AddChild(attach);
@@ -228,18 +228,6 @@ public static partial class CharacterPreview
             attach.AddChild(mesh);
             if (enableShine) ItemShine.Apply(mesh, gear[slot], slot);
         }
-    }
-
-    private static int HandBone(Skeleton3D skel, bool right)
-    {
-        string wristKey = right ? "rightwrist" : "leftwrist";
-        for (int i = 0; i < skel.GetBoneCount(); i++)
-        {
-            if (skel.GetBoneName(i).Replace(" ", "").ToLower() != wristKey) continue;
-            var kids = skel.GetBoneChildren(i);
-            return kids.Length > 0 ? kids[0] : i;
-        }
-        return -1;
     }
 
     private static Dictionary<int, WeaponPlug> LoadWeapons()
