@@ -27,6 +27,7 @@ public partial class ItemShineLight : OmniLight3D
     private float _visibility;
     private bool _lit;
     private bool _shown;
+    private bool _forcedFar;
 
     public static void Refresh(Node3D body)
     {
@@ -77,6 +78,12 @@ public partial class ItemShineLight : OmniLight3D
         foreach (var child in node.GetChildren()) MarkScenery(child);
     }
 
+    public void SetDetail(bool near)
+    {
+        _forcedFar = !near;
+        _nextPick = 0;
+    }
+
     public override void _EnterTree()
     {
         Live.Add(this);
@@ -108,7 +115,7 @@ public partial class ItemShineLight : OmniLight3D
         {
             var light = Live[i];
             var body = light.GetParentOrNull<Node3D>();
-            _distances[i] = body == null ? float.PositiveInfinity
+            _distances[i] = light._forcedFar || body == null || !body.IsVisibleInTree() ? float.PositiveInfinity
                 : body == FxSystem.LocalBody || !FxSystem.InMainView(body) ? -1f
                 : FxSystem.HasCamera ? body.GlobalPosition.DistanceSquaredTo(FxSystem.CameraPosition)
                 : 0f;

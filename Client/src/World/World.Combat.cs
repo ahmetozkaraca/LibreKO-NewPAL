@@ -51,7 +51,7 @@ public partial class World
     private void CombatInit()
     {
         SkillData.EnsureLoaded();
-        FxSystem.Budget.Reset();
+        FxSystem.Budget.Suspend();
         Net.I.ItemStatsEvent += OnItemStats;
         _selfCombatStance = false;
         Net.I.SendCombatStance(false);
@@ -61,6 +61,7 @@ public partial class World
     private void CombatTick(double now)
     {
         FxSystem.LocalBody = _self;
+        if (_loadingLayer == null) FxSystem.Budget.Resume();
         PruneSkillFx(now);
         if (!_selfDead && Vitals.Known && Vitals.Hp <= 0) EnterSelfDeath();
 
@@ -342,7 +343,7 @@ public partial class World
     private void OnMagic(int sub, int skillId, int casterId, int targetId, short[] data)
     {
         var s = SkillData.Get(skillId);
-        var relation = FxRelationOf(casterId, targetId);
+        var cast = new FxCast(casterId, skillId, FxRelationOf(casterId, targetId));
         switch (sub)
         {
             case 1:
@@ -363,18 +364,18 @@ public partial class World
                 }
                 if (s?.SelfFx1 != null)
                 {
-                    SpawnOwnedFx(casterId, skillId, 1, s.SelfFx1, s.SelfPart1, relation);
+                    SpawnOwnedFx(casterId, SkillFxCastPhase, s.SelfFx1, s.SelfPart1, cast);
                     if (s.HasCastPhase) AudioFxAt(s.SelfFx1Id, casterId);
                 }
                 break;
 
             case 2:
-                if (s?.NeedsFlying == true) StopSkillFx(casterId, skillId, 1);
+                if (s?.NeedsFlying == true) StopSkillFx(casterId, skillId, SkillFxCastPhase);
                 int arrows = s is { NeedsFlying: true } ? Mathf.Max(1, s.NeedArrow) : 1;
                 if (s?.FlyingFx != null)
                 {
                     for (int k = 0; k < arrows; k++)
-                        SpawnFxProjectile(casterId, targetId, s.FlyingFx, relation, (k - (arrows - 1) * 0.5f) * VolleyLateralSpacing);
+                        SpawnFxProjectile(cast, targetId, s.FlyingFx, (k - (arrows - 1) * 0.5f) * VolleyLateralSpacing);
                     AudioFxAt(s.FlyingFxId, casterId);
                 }
                 if (casterId == _myId && s?.NeedsFlying == true)
@@ -389,7 +390,7 @@ public partial class World
                 bool miss = data.Length > 3 && data[3] <= -100;
                 int affected = targetId == 0 ? casterId : targetId;
                 if (Diag.SlowLog) GD.Print($"[fx] effecting skill={skillId} caster={casterId} target={targetId} miss={miss} targetFx={s?.TargetFx} part={s?.TargetPart} data3={(data.Length > 3 ? data[3] : 0)}");
-                StopSkillFx(casterId, skillId, 1);
+                StopSkillFx(casterId, skillId, SkillFxCastPhase);
                 if (s != null && (s.IsMelee || s.SelfAnim2 != 0))
                 {
                     PlaySkillAction(casterId, SkillAnim(casterId, s, true), ClipsForCast(s), ActionRankSkill);
@@ -397,15 +398,16 @@ public partial class World
                 }
                 if (s?.SelfFx2 != null)
                 {
-                    SpawnOwnedFx(casterId, skillId, 2, s.SelfFx2, s.SelfPart2, relation);
+                    SpawnOwnedFx(casterId, SkillFxEffectPhase, s.SelfFx2, s.SelfPart2, cast);
                     AudioFxAt(s.SelfFx2Id, casterId);
                 }
                 if (!miss && s?.TargetFx != null)
                 {
-                    if (SpawnFxAtImpact(casterId, targetId, s.TargetFx, s.TargetPart, data, relation)
+                    if (SpawnFxAtImpact(cast, targetId, s.TargetFx, s.TargetPart, data)
                         && !(casterId == _myId && s.IsPotion))
                         AudioFxAt(s.TargetFxId, targetId > 0 ? targetId : casterId);
                 }
+                _castGrades.Forget(casterId, skillId);
                 if (!miss && s != null && s.TargetAnim != 0 && targetId >= 0)
                     PlaySkillAction(affected, s.TargetAnim, StruckClips, ActionRankStruck);
                 if (casterId == _myId)
@@ -420,7 +422,7 @@ public partial class World
                     ApplyMoveSpeedBuff(s, BuffSeconds(s, data));
                 if (!miss && s != null)
                     RegisterBuff(s, affected, BuffSeconds(s, data));
-                if (!miss && s != null && affected != casterId && relation != FxRelation.Other)
+                if (!miss && s != null && affected != casterId && cast.Relation != FxRelation.Other)
                     ShowCurseLanded(s, affected, BuffSeconds(s, data));
                 if (!miss && s?.IsResurrect == true) Revive(affected);
                 break;

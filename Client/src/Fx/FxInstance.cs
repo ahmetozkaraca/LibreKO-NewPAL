@@ -101,10 +101,17 @@ public partial class FxInstance : Node3D, IFxTickSlot
         {
             _done[i] = false;
             var part = _parts[i];
+            if (part is GeometryInstance3D geometry) ClearBorrowedLook(geometry);
             part.Launch(_spawnAt);
             if (part.Animated) _animated++;
             _nextEnd = Mathf.Min(_nextEnd, part.Def.VisibleEnd);
         }
+    }
+
+    private static void ClearBorrowedLook(GeometryInstance3D geometry)
+    {
+        if (geometry.Transparency != 0f) geometry.Transparency = 0f;
+        if (geometry.VisibilityRangeEnd != 0f) geometry.VisibilityRangeEnd = 0f;
     }
 
     internal void Reveal()

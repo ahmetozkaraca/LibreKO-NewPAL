@@ -644,8 +644,6 @@ public partial class World
                          || name.StartsWith(FxPlugNodePrefix, StringComparison.Ordinal))
                     SetAttachmentShown(attach, full);
             }
-        foreach (var child in e.Body.GetChildren())
-            if (child is WeaponTrail or ItemShineLight) SetAttachmentShown((Node3D)child, full);
         FxSystem.SetCharacterDetail(e.Body, full);
     }
 

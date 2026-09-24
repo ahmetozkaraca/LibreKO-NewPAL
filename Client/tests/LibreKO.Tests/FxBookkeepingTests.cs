@@ -46,6 +46,53 @@ public class FxBookkeepingTests
     }
 
     [Fact]
+    public void AGrantedCastKeepsItsGradeForItsLaterPhases()
+    {
+        var grades = new FxCastGrades();
+        grades.Remember(caster: 7, skill: 101, FxGrade.Lite, now: 0.0);
+
+        Assert.True(grades.TryRecall(7, 101, 1.0, out var grade));
+        Assert.Equal(FxGrade.Lite, grade);
+        Assert.False(grades.TryRecall(7, 102, 1.0, out _));
+        Assert.False(grades.TryRecall(8, 101, 1.0, out _));
+    }
+
+    [Fact]
+    public void ASkippedCastIsDecidedAgainByItsLaterPhases()
+    {
+        var grades = new FxCastGrades();
+        grades.Remember(caster: 7, skill: 101, FxGrade.Skip, now: 0.0);
+
+        Assert.False(grades.TryRecall(7, 101, 0.1, out _));
+        Assert.Equal(0, grades.Count);
+    }
+
+    [Fact]
+    public void ACastGradeEndsWithTheCastOrAfterTheHold()
+    {
+        var grades = new FxCastGrades();
+        grades.Remember(caster: 7, skill: 101, FxGrade.Full, now: 0.0);
+        grades.Remember(caster: 9, skill: 101, FxGrade.Full, now: 0.0);
+
+        grades.Forget(7, 101);
+        Assert.False(grades.TryRecall(7, 101, 0.1, out _));
+        Assert.False(grades.TryRecall(9, 101, FxCastGrades.HoldSeconds, out _));
+    }
+
+    [Fact]
+    public void CastGradesDropExpiredCastsPastTheirPruneLimit()
+    {
+        var grades = new FxCastGrades();
+        for (int i = 0; i <= FxCastGrades.PruneAbove; i++)
+            grades.Remember(caster: i, skill: 1, FxGrade.Full, now: 0.0);
+
+        grades.Remember(caster: -1, skill: 1, FxGrade.Full, now: FxCastGrades.HoldSeconds);
+
+        Assert.Equal(1, grades.Count);
+        Assert.True(grades.TryRecall(-1, 1, FxCastGrades.HoldSeconds, out _));
+    }
+
+    [Fact]
     public void PoolHandsBackTheLastReturnedTreeOfTheSameKey()
     {
         var pool = new FxPool<string, object>(perKey: 4, total: 16);

@@ -11,10 +11,14 @@ public partial class FxSystem : Node
     private const float NearDistance = 45f;
     private const float FarDistance = 50f;
     private const int WarmFrames = 3;
+    private const double MsPerSecond = 1000.0;
 
     private static FxSystem? _instance;
     private static Viewport? _mainViewport;
+    private static float _targetFrameSeconds = FxAutoDegrade.FrameBudgetSeconds;
     private static readonly List<(Node Node, int Frames)> Warming = new();
+
+    private Node? _scene;
 
     internal static readonly FxBudget Budget = new();
     internal static readonly FxTickList<FxInstance> Roots = new();
@@ -48,6 +52,8 @@ public partial class FxSystem : Node
     {
         if (body is FxWeaponGlow glow) glow.SetDetail(near);
         else if (body is ItemShineDriver shine) shine.SetDetail(near);
+        else if (body is WeaponTrail trail) trail.SetDetail(near);
+        else if (body is ItemShineLight light) light.SetDetail(near);
         foreach (var child in body.GetChildren())
             if (child is not FxInstance) SetCharacterDetail(child, near);
     }
@@ -65,7 +71,20 @@ public partial class FxSystem : Node
         Glows.Clear();
     }
 
-    public override void _EnterTree() => _mainViewport = GetViewport();
+    public override void _EnterTree()
+    {
+        _mainViewport = GetViewport();
+        Config.GraphicsChanged += Retarget;
+        Retarget();
+    }
+
+    public override void _ExitTree() => Config.GraphicsChanged -= Retarget;
+
+    private static void Retarget() =>
+        _targetFrameSeconds = (float)(ResolutionGovernor.BudgetMs(
+            Config.FpsValue(Config.FpsLimit),
+            DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()),
+            Config.VSync) / ResolutionGovernor.GpuShareOfFrame / MsPerSecond);
 
     public override void _Process(double delta)
     {
@@ -74,7 +93,13 @@ public partial class FxSystem : Node
         var camera = GetViewport().GetCamera3D();
         HasCamera = camera != null;
         if (camera != null) CameraPosition = camera.GlobalPosition;
-        Budget.BeginFrame((float)delta);
+        var scene = GetTree().CurrentScene;
+        if (scene != _scene)
+        {
+            _scene = scene;
+            Budget.Suspend();
+        }
+        Budget.BeginFrame((float)delta, _targetFrameSeconds);
         double now = FxClock.Now;
 
         int roots = Roots.Count;

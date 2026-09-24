@@ -281,6 +281,7 @@ void vertex() {
 }
 
 void fragment() {
+    float fade = ALPHA;
     vec2 uv = UV * uv_scale.xy + uv_offset.xy;
     vec4 texel = albedo_color;
     if (use_texture) texel *= texture(albedo_texture, uv);
@@ -304,7 +305,7 @@ void fragment() {
     float filament = pow(max(flow, 0.0), 18.0);
     float glint = 0.9 + 0.1 * sin(TIME * 1.4 + surface_position.y * 3.0);
     float energy = ((rim * (0.6 + filament * 0.3) + detail * (0.055 + filament * 0.2)) * coverage
-        + edge * (1.1 + filament * 0.6) + halo * 0.7) * strength;
+        + edge * (1.1 + filament * 0.6) + halo * 0.7) * strength * fade;
     vec3 gold = mix(vec3(1.0, 0.65, 0.28), vec3(1.0, 0.94, 0.78), smoothstep(0.2, 1.2, energy));
     ALBEDO = gold * energy * glint;
     ALPHA = 1.0;

@@ -40,6 +40,7 @@ public partial class WeaponTrail : Node3D
     private string _clip = "";
     private bool _active;
     private bool _shown;
+    private bool _forcedFar;
 
     public static WeaponTrail? Create(Node3D body, AnimationPlayer? anim, Skeleton3D skel, int bone,
                                       Transform3D plug, float tr0, float tr1, uint traceColor)
@@ -99,6 +100,12 @@ public partial class WeaponTrail : Node3D
         return arrays;
     }
 
+    public void SetDetail(bool near)
+    {
+        _forcedFar = !near;
+        _nextPick = 0;
+    }
+
     public override void _EnterTree()
     {
         Live.Add(this);
@@ -132,8 +139,9 @@ public partial class WeaponTrail : Node3D
         }
         for (int i = 0; i < Live.Count; i++)
         {
-            var body = Live[i]._body;
-            _distances[i] = !IsInstanceValid(body) ? float.PositiveInfinity
+            var trail = Live[i];
+            var body = trail._body;
+            _distances[i] = trail._forcedFar || !IsInstanceValid(body) || !body.IsVisibleInTree() ? float.PositiveInfinity
                 : body == FxSystem.LocalBody || !FxSystem.InMainView(body) ? -1f
                 : FxSystem.HasCamera ? body.GlobalPosition.DistanceSquaredTo(FxSystem.CameraPosition)
                 : 0f;

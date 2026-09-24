@@ -87,7 +87,7 @@ internal static class FxBillboardMaterial
                 + (key.Layers ? "    texture_layer = part_layer(t);\n" : "")
                 + (key.Ground ? GroundPlacement : BillboardPlacement)
                 + "}\n\nvoid fragment() {\n    vec4 tex = " + sample + ";\n"
-                + "    ALBEDO = tex.rgb * tint.rgb;\n    ALPHA = tex.a * tint.a;\n}\n",
+                + "    ALBEDO = tex.rgb * tint.rgb;\n    ALPHA *= tex.a * tint.a;\n}\n",
         };
         Shaders[key] = shader;
         return shader;

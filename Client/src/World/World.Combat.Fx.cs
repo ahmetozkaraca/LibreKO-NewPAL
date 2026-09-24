@@ -10,11 +10,17 @@ public partial class World
     private const float ElementImpactScale = 0.22f;
     private const float CastFxMaxLife = 8f;
     private const double SkillFxPruneInterval = 1.0;
+    private const int SkillFxCastPhase = 1;
+    private const int SkillFxEffectPhase = 2;
+    private const int SkillFxImpactPhase = 3;
     private static readonly string[] ImpactElements = { "fire", "ice", "lighting", "poison" };
 
     private readonly FxImpactMerger _impactMerger = new();
+    private readonly FxCastGrades _castGrades = new();
     private readonly List<(int Caster, int Skill, int Phase)> _skillFxScratch = new();
     private double _skillFxPruneAt;
+
+    private readonly record struct FxCast(int Caster, int Skill, FxRelation Relation);
 
     private static string ElementImpactFx(string element) => $"{element}_sword_target0_1";
 
@@ -54,15 +60,30 @@ public partial class World
         return false;
     }
 
-    private FxGrade CombatFxGrade(FxRelation relation, Vector3 at, string fxName, bool merge)
+    private FxGrade CombatFxGrade(FxRelation relation, Vector3 at, string fxName, bool merge) =>
+        relation == FxRelation.Own ? FxGrade.Full : Merged(BudgetGrade(relation, at), at, fxName, merge);
+
+    private FxGrade CastFxGrade(FxCast cast, Vector3 at, string fxName, bool merge)
     {
-        if (relation == FxRelation.Own) return FxGrade.Full;
+        if (cast.Relation == FxRelation.Own) return FxGrade.Full;
+        double now = Now();
+        if (!_castGrades.TryRecall(cast.Caster, cast.Skill, now, out var grade))
+        {
+            grade = BudgetGrade(cast.Relation, at);
+            _castGrades.Remember(cast.Caster, cast.Skill, grade, now);
+        }
+        return Merged(grade, at, fxName, merge);
+    }
+
+    private FxGrade BudgetGrade(FxRelation relation, Vector3 at)
+    {
         bool onScreen = _camera == null || _camera.IsPositionInFrustum(at);
         float distance = _camera == null ? 0f : _camera.GlobalPosition.DistanceTo(at);
-        var grade = FxSystem.Budget.Decide(relation, distance, onScreen, Config.OthersFx);
-        if (grade != FxGrade.Skip && merge && !_impactMerger.Admit(fxName, at, Now())) return FxGrade.Skip;
-        return grade;
+        return FxSystem.Budget.Decide(relation, distance, onScreen, Config.OthersFx);
     }
+
+    private FxGrade Merged(FxGrade grade, Vector3 at, string fxName, bool merge) =>
+        grade != FxGrade.Skip && merge && !_impactMerger.Admit(fxName, at, Now()) ? FxGrade.Skip : grade;
 
     private void AddCombatWarmFx(HashSet<string> names)
     {
@@ -122,15 +143,15 @@ public partial class World
         return Mathf.Clamp(from.Value.DistanceTo(to.Value) / ProjectileSpeedFor(fxName), 0.08f, 1.5f);
     }
 
-    private void SpawnFxProjectile(int casterId, int targetId, string fxName, FxRelation relation, float lateral = 0f)
+    private void SpawnFxProjectile(FxCast cast, int targetId, string fxName, float lateral = 0f)
     {
-        var from = WorldPosOf(casterId);
+        var from = WorldPosOf(cast.Caster);
         var to = WorldPosOf(targetId);
         if (from == null || to == null)
         {
-            int anchorId = targetId == 0 ? casterId : targetId;
+            int anchorId = targetId == 0 ? cast.Caster : targetId;
             if (((IWorldContext)this).BodyOf(anchorId) is not { } parent) return;
-            var grade = CombatFxGrade(relation, parent.GlobalPosition, fxName, merge: false);
+            var grade = CastFxGrade(cast, parent.GlobalPosition, fxName, merge: false);
             Fx.Place(fxName, parent, new Vector3(0, ProjectileFxHeight, 0), oneShot: true, 1f, false, grade, budgeted: true);
             return;
         }
@@ -142,7 +163,7 @@ public partial class World
             var side = (end - start).Cross(Vector3.Up);
             if (side.LengthSquared() > 0.0001f) start += side.Normalized() * lateral;
         }
-        var flightGrade = CombatFxGrade(relation, start, fxName, merge: false);
+        var flightGrade = CastFxGrade(cast, start, fxName, merge: false);
         if (Fx.Place(fxName, this, start, oneShot: false, 1f, false, flightGrade, budgeted: true) is not { } flight)
             return;
         flight.Poolable = true;
@@ -153,45 +174,44 @@ public partial class World
         flight.GlobalBasis = FxInstance.AimBasis(end - start);
     }
 
-    private bool SpawnFxAtImpact(int casterId, int targetId, string fxName, int targetPart, short[] data,
-        FxRelation relation)
+    private bool SpawnFxAtImpact(FxCast cast, int targetId, string fxName, int targetPart, short[] data)
     {
         if (targetId >= 0 && SkillFxTarget.IsTerrain(targetPart))
         {
-            if (((IWorldContext)this).BodyOf(targetId == 0 ? casterId : targetId) is not { } body) return false;
+            if (((IWorldContext)this).BodyOf(targetId == 0 ? cast.Caster : targetId) is not { } body) return false;
             var at = body.GlobalPosition + new Vector3(0, 0.15f, 0);
-            Fx.Place(fxName, this, at, oneShot: true, 1f, false, CombatFxGrade(relation, at, fxName, merge: true), budgeted: true);
+            Fx.Place(fxName, this, at, oneShot: true, 1f, false, CastFxGrade(cast, at, fxName, merge: true), budgeted: true);
             return true;
         }
         if (!SkillFxTarget.MatchesPacket(targetPart, targetId)) return false;
         if (targetId >= 0)
         {
-            SpawnOwnedFx(targetId == 0 ? casterId : targetId, 0, 3, fxName, targetPart, relation, oneShot: true);
+            SpawnOwnedFx(targetId == 0 ? cast.Caster : targetId, SkillFxImpactPhase, fxName, targetPart, cast, oneShot: true);
             return true;
         }
 
         if (data.Length > 2)
         {
             var pos = GroundPos(data[0], data[2], 0f, 0f) + new Vector3(0, 0.15f, 0);
-            Fx.Place(fxName, this, pos, oneShot: true, 1f, false, CombatFxGrade(relation, pos, fxName, merge: true), budgeted: true);
+            Fx.Place(fxName, this, pos, oneShot: true, 1f, false, CastFxGrade(cast, pos, fxName, merge: true), budgeted: true);
             return true;
         }
 
         return false;
     }
 
-    private void SpawnOwnedFx(int entityId, int skillId, int phase, string fxName, int encodedPart,
-        FxRelation relation, bool oneShot = false)
+    private void SpawnOwnedFx(int entityId, int phase, string fxName, int encodedPart, FxCast cast,
+        bool oneShot = false)
     {
         if (((IWorldContext)this).BodyOf(entityId) is not { } body) return;
-        var grade = CombatFxGrade(relation, body.GlobalPosition, fxName, merge: oneShot);
+        var grade = CastFxGrade(cast, body.GlobalPosition, fxName, merge: oneShot);
         if (grade == FxGrade.Skip) return;
         int value = Mathf.Abs(encodedPart);
         int first = value % 1000;
         int second = value / 1000;
-        SpawnOwnedFxPart(body, entityId, skillId, phase, fxName, first, encodedPart < 0, oneShot, grade);
+        SpawnOwnedFxPart(body, entityId, cast.Skill, phase, fxName, first, encodedPart < 0, oneShot, grade);
         if (second > 0)
-            SpawnOwnedFxPart(body, entityId, skillId, phase, fxName, second, encodedPart < 0, oneShot, grade);
+            SpawnOwnedFxPart(body, entityId, cast.Skill, phase, fxName, second, encodedPart < 0, oneShot, grade);
     }
 
     private void SpawnOwnedFxPart(Node3D body, int entityId, int skillId, int phase, string fxName, int part,
@@ -226,6 +246,7 @@ public partial class World
 
     private void StopSkillFx(int casterId, int skillId, int? phase = null)
     {
+        if (!phase.HasValue) _castGrades.Forget(casterId, skillId);
         _skillFxScratch.Clear();
         foreach (var key in _skillFx.Keys)
             if (key.Caster == casterId && key.Skill == skillId && (!phase.HasValue || key.Phase == phase.Value))
