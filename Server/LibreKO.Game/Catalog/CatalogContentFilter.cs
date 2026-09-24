@@ -1,5 +1,6 @@
 ﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
+using LibreKO.Common.Enums;
 using LibreKO.Game.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -12,6 +13,9 @@ internal sealed class CatalogContentFilter(
     IHostEnvironment environment,
     ILogger<CatalogContentFilter> logger) : IGameContentFilter, IContentCatalogSource, IItemRemap
 {
+    private const short NeutralPercent = 100;
+    private const int NoItem = 0;
+
     public ContentCatalog? Current { get; private set; }
 
     public int Resolve(int itemId) => Current?.Resolve(itemId) ?? itemId;
@@ -51,6 +55,90 @@ internal sealed class CatalogContentFilter(
 
         logger.LogInformation("The content catalog keeps {Kept} of {Total} items", kept.Count, items.Count);
         return kept;
+    }
+
+    public IReadOnlyDictionary<int, MagicData> FilterMagic(IReadOnlyDictionary<int, MagicData> magic)
+    {
+        if (Current == null)
+            return magic;
+
+        var tuned = new Dictionary<int, MagicData>(magic);
+        foreach (var skill in Current.Skills.Values)
+        {
+            if (!magic.TryGetValue(skill.Id, out var retail))
+            {
+                if (skill.IsTuned)
+                    throw new InvalidOperationException($"The content catalog tunes skill {skill.Id}, which the magic table does not have.");
+                continue;
+            }
+
+            var needsRetiredItem = retail.UseItem != NoItem && !Current.Keeps(retail.UseItem);
+            if (!skill.IsTuned && !needsRetiredItem)
+                continue;
+
+            var copy = ShallowCopy(retail);
+            if (needsRetiredItem)
+                copy.UseItem = NoItem;
+            copy.Msp = skill.Msp ?? copy.Msp;
+            copy.ReCastTime = skill.Cooldown ?? copy.ReCastTime;
+            if (skill.Buff != null)
+            {
+                copy.Type1 = (byte)MagicSkillType.Buff;
+                copy.Type2 = (byte)MagicSkillType.None;
+            }
+
+            tuned[skill.Id] = copy;
+        }
+
+        return tuned;
+    }
+
+    public IReadOnlyDictionary<int, MagicType4Data> FilterBuffs(IReadOnlyDictionary<int, MagicType4Data> buffs)
+    {
+        if (Current == null)
+            return buffs;
+
+        var tuned = new Dictionary<int, MagicType4Data>(buffs);
+        foreach (var skill in Current.Skills.Values.Where(skill => skill.Buff != null))
+        {
+            var buff = skill.Buff!;
+            var row = buffs.TryGetValue(skill.Id, out var retail) ? ShallowCopy(retail) : NeutralBuff(skill.Id);
+            row.BuffType = buff.BuffType;
+            row.Duration = buff.Duration;
+            row.Ac = buff.Ac ?? row.Ac;
+            row.AcPct = buff.AcPct ?? row.AcPct;
+            row.Attack = buff.Attack ?? row.Attack;
+            row.Str = buff.Str ?? row.Str;
+            row.Speed = buff.Speed ?? row.Speed;
+            if (buff.Resist is { } resist)
+                row.FireR = row.ColdR = row.LightningR = row.MagicR = row.DiseaseR = row.PoisonR = resist;
+            tuned[skill.Id] = row;
+        }
+
+        return tuned;
+    }
+
+    private static MagicType4Data NeutralBuff(int skillId) => new()
+    {
+        Id = skillId,
+        AttackSpeed = NeutralPercent,
+        Speed = NeutralPercent,
+        AcPct = NeutralPercent,
+        Attack = NeutralPercent,
+        MagicAttack = NeutralPercent,
+        MaxHPPct = (byte)NeutralPercent,
+        MaxMPPct = (byte)NeutralPercent,
+        HitRate = NeutralPercent,
+        AvoidRate = NeutralPercent,
+        ExpPct = NeutralPercent,
+    };
+
+    private static T ShallowCopy<T>(T source) where T : class, new()
+    {
+        var copy = new T();
+        foreach (var property in typeof(T).GetProperties().Where(property => property.CanRead && property.CanWrite))
+            property.SetValue(copy, property.GetValue(source));
+        return copy;
     }
 
     private string ResolveDirectory(ContentCatalogSettings settings)

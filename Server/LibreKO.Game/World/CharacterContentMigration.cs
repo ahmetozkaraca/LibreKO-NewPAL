@@ -35,6 +35,7 @@ public sealed class CharacterContentMigration(
 
         characterChanged |= Remap(character.Items, InventoryConstants.InventoryTotal, items => character.Items = items);
         characterChanged |= CleanSkillBar(character, catalog);
+        characterChanged |= ClearSkillPoints(character);
         var warehouseChanged = Remap(warehouse.Items, UserSession.WarehouseMax, items => warehouse.Items = items);
         var accountChanged = Remap(account.VipWarehouseItems, UserSession.VipWarehouseMax, items => account.VipWarehouseItems = items);
         if (settings.Value.WeaponRules.Enabled && ArrangeHands(character, warehouse, catalog, out var warehouseTouched))
@@ -212,6 +213,15 @@ public sealed class CharacterContentMigration(
         if (changed)
             character.SkillData = cleaned;
         return changed;
+    }
+
+    private bool ClearSkillPoints(Character character)
+    {
+        if (!playStyles.Enabled || character.SkillPointData.All(points => points == 0))
+            return false;
+
+        character.SkillPointData = new byte[character.SkillPointData.Length];
+        return true;
     }
 
     private int KeptSkill(int skillId, ContentCatalog catalog) =>

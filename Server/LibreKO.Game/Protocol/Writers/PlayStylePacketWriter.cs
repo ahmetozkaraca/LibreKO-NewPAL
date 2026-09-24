@@ -1,12 +1,22 @@
-﻿using LibreKO.Common.Infrastructure.Network;
+﻿﻿using LibreKO.Common.Infrastructure.Network;
 
 namespace LibreKO.Game.Protocol.Writers;
 
 public static class PlayStylePacketWriter
 {
-    public readonly record struct LayoutEntry(int SkillId, byte Page, byte Style, byte Requirement);
-
-    public readonly record struct StyleEntry(byte Style, byte Level, long Experience, long RequiredExperience);
+    public readonly record struct LayoutEntry(
+        int SkillId,
+        byte Page,
+        byte Style,
+        byte Requirement,
+        byte Chain,
+        byte PrimaryType,
+        short Msp,
+        short Cooldown,
+        short Duration,
+        int UseItem,
+        string Title,
+        string Description);
 
     public static Packet Layout(IReadOnlyList<LayoutEntry> entries)
     {
@@ -19,25 +29,25 @@ public static class PlayStylePacketWriter
             packet.WriteByte(entry.Page);
             packet.WriteByte(entry.Style);
             packet.WriteByte(entry.Requirement);
+            packet.WriteByte(entry.Chain);
+            packet.WriteByte(entry.PrimaryType);
+            packet.WriteShort(entry.Msp);
+            packet.WriteShort(entry.Cooldown);
+            packet.WriteShort(entry.Duration);
+            packet.WriteInt(entry.UseItem);
+            packet.WriteString(entry.Title);
+            packet.WriteString(entry.Description);
         }
 
         return packet;
     }
 
-    public static Packet State(byte activeStyle, IReadOnlyList<StyleEntry> styles)
+    public static Packet State(byte activeStyle, byte usableStyles)
     {
         var packet = new Packet(GameOpcodes.GS_PLAY_STYLE);
         packet.WriteByte((byte)PlayStyleSubOpcode.State);
         packet.WriteByte(activeStyle);
-        packet.WriteByte((byte)styles.Count);
-        foreach (var style in styles)
-        {
-            packet.WriteByte(style.Style);
-            packet.WriteByte(style.Level);
-            packet.WriteLong(style.Experience);
-            packet.WriteLong(style.RequiredExperience);
-        }
-
+        packet.WriteByte(usableStyles);
         return packet;
     }
 }

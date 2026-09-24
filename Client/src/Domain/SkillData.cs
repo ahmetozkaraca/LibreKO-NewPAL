@@ -109,6 +109,18 @@ public static class SkillData
 
         public float CastSeconds => Cast / 10f;
         public float RecastSeconds => Recast / 10f;
+
+        public void ApplyServerValues(
+            int primaryType, int msp, int recast, int duration, int useItem, string title, string description)
+        {
+            Type1 = primaryType;
+            Msp = msp;
+            Recast = recast;
+            Duration = duration;
+            UseItem = useItem;
+            if (title.Length > 0) Name = title;
+            if (description.Length > 0) Desc = description;
+        }
     }
 
     private static readonly Dictionary<int, Skill> _skills = new();

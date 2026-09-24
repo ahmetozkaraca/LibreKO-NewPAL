@@ -2,6 +2,7 @@
 using FluentAssertions;
 using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
+using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Catalog;
 using LibreKO.Game.Protocol;
@@ -32,11 +33,17 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     private const short KarusRogue = 102;
     private const short KarusMage = 103;
 
+    private const int Slash = 101003;
+    private const int Hinder = 105605;
     private const byte HashRequirement = 5;
-    private const byte ScreamRequirement = 2;
-    private const long ExpPerLevel = 100;
-    private const byte DefenceSlot = 0;
-    private const byte AttackSlot = 1;
+    private const byte ScreamRequirement = 62;
+    private const byte MasterLevel = 65;
+    private const short HinderMsp = 40;
+    private const short HinderCooldown = 300;
+    private const short HinderDuration = 20;
+    private const short HinderAcPct = 120;
+    private const byte AcBuff = 2;
+    private const short NeutralPercent = 100;
 
     private readonly string _catalogRoot = Path.Combine(Path.GetTempPath(), "libreko-styles-" + Guid.NewGuid().ToString("N"));
 
@@ -47,12 +54,15 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     [Fact]
-    public void TheWeaponInHandDecidesTheStyle()
+    public void TheWarriorsStanceDecidesItsActiveStyle()
     {
         using var provider = Provider();
         var styles = Styles(provider);
+        var warrior = Holding(provider, 9401, KarusWarrior, right: Sword);
 
-        styles.ActiveStyle(Holding(provider, 9401, KarusWarrior, right: Sword)).Should().Be(WeaponStyle.WarriorDefence);
+        styles.ActiveStyle(warrior).Should().Be(WeaponStyle.WarriorAttack, "any warrior weapon fights in the attack style");
+        warrior.ShieldRaised = true;
+        styles.ActiveStyle(warrior).Should().Be(WeaponStyle.WarriorDefence);
         styles.ActiveStyle(Holding(provider, 9402, KarusRogue, left: Bow)).Should().Be(WeaponStyle.RogueArcher);
         styles.ActiveStyle(Holding(provider, 9403, KarusWarrior)).Should().Be(WeaponStyle.None);
         styles.ActiveStyle(Holding(provider, 9404, KarusMage, right: Sword)).Should().Be(WeaponStyle.None,
@@ -74,20 +84,51 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     [Fact]
-    public void AStyleSkillNeedsItsWeaponAndItsStyleLevel()
+    public void AWarriorAttacksWithAnyWeaponAndDefendsBehindARaisedShield()
     {
         using var provider = Provider();
         var styles = Styles(provider);
         var warrior = Holding(provider, 9406, KarusNoviceWarrior);
-        warrior.Styles.Set(AttackSlot, HashRequirement, 0);
+        warrior.Level = HashRequirement;
 
-        styles.IsLearned(warrior, Magic(Hash)).Should().BeFalse("no weapon of the Attack style is held");
+        styles.IsLearned(warrior, Magic(Hash)).Should().BeFalse("an unarmed warrior has no attack page");
+        styles.IsLearned(warrior, Magic(Defense)).Should().BeFalse("the shield is lowered");
 
-        Hold(warrior, InventoryConstants.RightHand, TwoHander);
+        Hold(warrior, InventoryConstants.RightHand, Sword);
+        styles.IsLearned(warrior, Magic(Hash)).Should().BeTrue("a one-handed sword fights in the attack style too");
+
+        warrior.ShieldRaised = true;
+        styles.IsLearned(warrior, Magic(Defense)).Should().BeTrue();
+        styles.IsLearned(warrior, Magic(Hash)).Should().BeTrue("a raised shield does not stop the attacks");
+    }
+
+    [Fact]
+    public void AStyleSkillOpensWithTheCharacterLevel()
+    {
+        using var provider = Provider();
+        var styles = Styles(provider);
+        var warrior = Holding(provider, 9407, KarusNoviceWarrior, right: TwoHander);
+
+        warrior.Level = HashRequirement - 1;
+        styles.IsLearned(warrior, Magic(Hash)).Should().BeFalse();
+
+        warrior.Level = HashRequirement;
         styles.IsLearned(warrior, Magic(Hash)).Should().BeTrue();
+    }
 
-        warrior.Styles.Set(AttackSlot, HashRequirement - 1, 0);
-        styles.IsLearned(warrior, Magic(Hash)).Should().BeFalse("the style level is below the requirement");
+    [Fact]
+    public void AChainKeepsOnlyItsHighestOpenRank()
+    {
+        using var provider = Provider();
+        var styles = Styles(provider);
+        var warrior = Holding(provider, 9408, KarusNoviceWarrior, right: TwoHander);
+
+        warrior.Level = HashRequirement - 1;
+        styles.IsLearned(warrior, Magic(Slash)).Should().BeTrue();
+
+        warrior.Level = HashRequirement;
+        styles.IsLearned(warrior, Magic(Slash)).Should().BeFalse("Hash replaces Slash once it opens");
+        styles.IsLearned(warrior, Magic(Hash)).Should().BeTrue();
     }
 
     [Fact]
@@ -95,83 +136,35 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     {
         using var provider = Provider();
         var styles = Styles(provider);
-        var warrior = Holding(provider, 9407, KarusNoviceWarrior);
-        warrior.Level = 65;
+        var warrior = Holding(provider, 9409, KarusNoviceWarrior);
+        warrior.Level = MasterLevel;
 
-        styles.IsLearned(warrior, Magic(Defense)).Should().BeTrue();
+        styles.IsLearned(warrior, Magic(Stroke)).Should().BeTrue();
         styles.IsLearned(warrior, Magic(Scream)).Should().BeFalse("only a master can use the mastery page");
 
         warrior.Class = KarusMasterWarrior;
         styles.IsLearned(warrior, Magic(Scream)).Should().BeTrue();
 
-        warrior.Level = (byte)(ProgressionTable.MasteryMasterLevel + ScreamRequirement - 1);
+        warrior.Level = ScreamRequirement - 1;
         styles.IsLearned(warrior, Magic(Scream)).Should().BeFalse();
     }
 
     [Fact]
-    public async Task KillExperienceTrainsTheStyleInHandUpToTheCharacterLevel()
+    public void ATunedSkillReachesTheMagicAndBuffTables()
     {
         using var provider = Provider();
-        var warrior = Holding(provider, 9408, KarusWarrior, right: Sword, out var sent);
-        warrior.Level = 3;
-        warrior.Styles.Set(DefenceSlot, 1, 0);
-        warrior.Styles.Set(AttackSlot, 1, 0);
+        var filter = provider.GetRequiredService<CatalogContentFilter>();
 
-        await Styles(provider).CreditKillExperienceAsync(warrior, ExpPerLevel * 10);
+        var magic = filter.FilterMagic(new Dictionary<int, MagicData> { [Hinder] = new() { Id = Hinder } });
+        var buffs = filter.FilterBuffs(new Dictionary<int, MagicType4Data>());
 
-        warrior.Styles.LevelAt(DefenceSlot).Should().Be(3);
-        warrior.Styles.ExperienceAt(DefenceSlot).Should().Be(ExpPerLevel, "experience is held at the cap");
-        warrior.Styles.LevelAt(AttackSlot).Should().Be(1, "the other style was not in hand");
-        Last(sent, GameOpcodes.GS_PLAY_STYLE).Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task KillExperienceWithoutAStyledWeaponTrainsNothing()
-    {
-        using var provider = Provider();
-        var warrior = Holding(provider, 9409, KarusWarrior, right: 0, out var sent);
-        warrior.Styles.Set(DefenceSlot, 1, 0);
-
-        await Styles(provider).CreditKillExperienceAsync(warrior, ExpPerLevel * 10);
-
-        warrior.Styles.LevelAt(DefenceSlot).Should().Be(1);
-        Last(sent, GameOpcodes.GS_PLAY_STYLE).Should().BeNull();
-    }
-
-    [Fact]
-    public void OldMasteryPointsSeedTheStyleLevelsOnce()
-    {
-        using var provider = Provider();
-        var warrior = Holding(provider, 9410, KarusNoviceWarrior);
-        warrior.Level = 40;
-        warrior.SkillPoints[5] = 30;
-        warrior.SkillPoints[6] = 55;
-
-        Styles(provider).EnsureSeeded(warrior);
-
-        warrior.Styles.LevelAt(DefenceSlot).Should().Be(40, "defence points are capped by the level");
-        warrior.Styles.LevelAt(AttackSlot).Should().Be(30);
-
-        warrior.SkillPoints[5] = 1;
-        Styles(provider).EnsureSeeded(warrior);
-        warrior.Styles.LevelAt(AttackSlot).Should().Be(30, "seeding happens only once");
-    }
-
-    [Fact]
-    public void StyleProgressSurvivesAReload()
-    {
-        var progress = new StyleProgress();
-        progress.Set(DefenceSlot, 12, 345);
-        progress.Set(AttackSlot, 7, 0);
-
-        var reloaded = new StyleProgress();
-        reloaded.Load(progress.Serialize());
-
-        reloaded.IsSeeded.Should().BeTrue();
-        reloaded.LevelAt(DefenceSlot).Should().Be(12);
-        reloaded.ExperienceAt(DefenceSlot).Should().Be(345);
-        reloaded.LevelAt(AttackSlot).Should().Be(7);
-        new StyleProgress().Serialize().Should().BeEmpty("an unseeded character keeps no style data");
+        magic[Hinder].Msp.Should().Be(HinderMsp);
+        magic[Hinder].ReCastTime.Should().Be(HinderCooldown);
+        magic[Hinder].PrimaryType.Should().Be(MagicSkillType.Buff, "a retail passive becomes an active buff");
+        buffs[Hinder].BuffType.Should().Be(AcBuff);
+        buffs[Hinder].Duration.Should().Be(HinderDuration);
+        buffs[Hinder].AcPct.Should().Be(HinderAcPct);
+        buffs[Hinder].Attack.Should().Be(NeutralPercent, "untouched multipliers stay neutral");
     }
 
     [Fact]
@@ -191,9 +184,9 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
         for (var index = 0; index < count; index++)
         {
             ids.Add(layout.ReadInt());
-            layout.ReadByte();
-            layout.ReadByte();
-            layout.ReadByte();
+            layout.ReadBytes(LayoutFixedBytes);
+            layout.ReadString();
+            layout.ReadString();
         }
 
         ids.Should().Contain([Stroke, Flame]).And.NotContain([Hash, Defense]);
@@ -248,6 +241,7 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     private const int TwoHander = 125310000;
+    private const int LayoutFixedBytes = 15;
 
     private ServiceProvider Provider()
     {
@@ -255,8 +249,8 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
             _ => { },
             gameData =>
             {
-                gameData.GetMaxExpForLevel(Arg.Any<byte>()).Returns(ExpPerLevel);
                 gameData.GetItem(HealingPotion).Returns(new ItemData { Num = HealingPotion });
+                gameData.GetMagic(Arg.Any<int>()).Returns(call => new MagicData { Id = call.Arg<int>() });
             },
             settings =>
             {
@@ -278,8 +272,12 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
         File.WriteAllText(Path.Combine(_catalogRoot, ContentCatalog.SkillsFile), $$"""
             [
               { "Id": {{Stroke}}, "Class": "All", "Page": "Basic", "Requirement": 1 },
-              { "Id": {{Defense}}, "Class": "Warrior", "Page": "Basic", "Requirement": 1 },
-              { "Id": {{Hash}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": {{HashRequirement}} },
+              { "Id": {{Defense}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorDefence", "Requirement": 1 },
+              { "Id": {{Slash}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": 1, "Chain": "Blade" },
+              { "Id": {{Hash}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorAttack", "Requirement": {{HashRequirement}}, "Chain": "Blade" },
+              { "Id": {{Hinder}}, "Class": "Warrior", "Page": "Style", "Style": "WarriorDefence", "Requirement": 10,
+                "Msp": {{HinderMsp}}, "Cooldown": {{HinderCooldown}},
+                "Buff": { "BuffType": {{AcBuff}}, "Duration": {{HinderDuration}}, "AcPct": {{HinderAcPct}} } },
               { "Id": {{Scream}}, "Class": "Warrior", "Page": "Mastery", "Requirement": {{ScreamRequirement}} },
               { "Id": {{Flame}}, "Class": "Mage", "Page": "Style", "Style": "MageFire", "Requirement": 0 }
             ]

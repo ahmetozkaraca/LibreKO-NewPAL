@@ -305,7 +305,7 @@ public partial class World
         for (int i = 0; i < _hotCells.Count; i++)
             if (GodotObject.IsInstanceValid(_hotCells[i]))
             {
-                _hotCells[i].Set(_hotbar[page + i]);
+                _hotCells[i].Set(RankedSkill(_hotbar[page + i]));
                 _hotCells[i].SetSelected(_hotSelected == page + i);
             }
         if (_hotPageLbl != null && GodotObject.IsInstanceValid(_hotPageLbl))
@@ -320,7 +320,7 @@ public partial class World
         {
             var cell = _hotCells[i];
             if (!GodotObject.IsInstanceValid(cell)) continue;
-            int id = _hotbar[_hotPage * HotSlotsPerPage + i];
+            int id = RankedSkill(_hotbar[_hotPage * HotSlotsPerPage + i]);
             if (id == 0) { cell.SetDim(false); cell.SetCooldown(0f); cell.SetCount(-1, true); continue; }
 
             var s = SkillData.Get(id);
@@ -329,7 +329,7 @@ public partial class World
             float cd = s == null ? 0f : SkillCooldown(s, now);
             cell.SetCooldown(cd);
             if (i < TouchControls.ActionSlots) _touchActions?.SetCooldown(i, cd);
-            cell.SetDim(s != null && cd <= 0f && (!SkillReady(s, now) || !SkillRequirementMet(s)));
+            cell.SetDim(s != null && cd <= 0f && (!SkillReady(s, now) || !SkillRequirementMet(s) || !SkillUsableNow(s)));
 
             int needId = SkillData.IsSkill(id) ? s?.ConsumedItem ?? 0 : id;
             if (needId != 0 && ItemData.Get(needId) != null)

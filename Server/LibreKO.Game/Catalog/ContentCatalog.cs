@@ -55,6 +55,11 @@ public sealed class ContentCatalog
 
     public IReadOnlyDictionary<int, CatalogSkill> Skills { get; }
 
+    public IReadOnlyList<CatalogSkill> RanksOf(CatalogSkill skill) =>
+        skill.Chain == null
+            ? [skill]
+            : Skills.Values.Where(rank => rank.Chain == skill.Chain).OrderBy(rank => rank.Requirement).ToList();
+
     public WeaponStyle StyleOf(int itemId) =>
         WeaponStyles.TryGetValue(itemId, out var style) ? style : WeaponStyle.None;
 
@@ -142,6 +147,15 @@ public sealed class ContentCatalog
                 || (skill.Page == CatalogSkillPage.Mastery && skill.Class == CatalogClass.All))
                 throw new InvalidOperationException(
                     $"Skill {skill.Id} in {SkillsFile} has page {skill.Page}, class {skill.Class} and style {skill.Style}, which do not fit together.");
+        }
+
+        foreach (var chain in skills.Values.Where(skill => skill.Chain != null).GroupBy(skill => skill.Chain))
+        {
+            var first = chain.First();
+            if (chain.Any(rank => rank.Class != first.Class || rank.Page != first.Page || rank.Style != first.Style)
+                || chain.Select(rank => rank.Requirement).Distinct().Count() != chain.Count())
+                throw new InvalidOperationException(
+                    $"Chain {chain.Key} in {SkillsFile} mixes pages, classes or styles, or repeats a level.");
         }
 
         return skills;

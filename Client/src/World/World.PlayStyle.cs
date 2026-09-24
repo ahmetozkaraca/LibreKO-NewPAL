@@ -1,5 +1,6 @@
-﻿using System.Collections.Generic;
+﻿﻿using System.Collections.Generic;
 using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -7,22 +8,33 @@ public partial class World
 {
     private readonly Dictionary<int, int> _hotPageByStyle = new();
     private int _hotPageStyle;
-    private VBoxContainer? _styleBlock;
 
     private void PlayStyleInit()
     {
         _hotPageStyle = Net.I.PlayStyles.ActiveStyle;
         Net.I.PlayStyleLayoutEvent += OnPlayStyleLayout;
         Net.I.PlayStyleStateEvent += OnPlayStyleState;
+        Net.I.LevelChangeEvent += OnPlayStyleLevel;
     }
 
     private void PlayStyleDispose()
     {
         Net.I.PlayStyleLayoutEvent -= OnPlayStyleLayout;
         Net.I.PlayStyleStateEvent -= OnPlayStyleState;
+        Net.I.LevelChangeEvent -= OnPlayStyleLevel;
     }
 
-    private void OnPlayStyleLayout() => RebuildSkillWindow();
+    private void OnPlayStyleLevel(int level, int statPoints, int skillPool, long maxExp, long exp, int maxHp, int hp, int maxMp, int mp)
+    {
+        if (!Net.I.PlayStyles.HasLayout) return;
+        Callable.From(OnPlayStyleLayout).CallDeferred();
+    }
+
+    private void OnPlayStyleLayout()
+    {
+        RebuildSkillWindow();
+        RefreshHotbar();
+    }
 
     private void OnPlayStyleState(bool styleChanged)
     {
@@ -39,48 +51,10 @@ public partial class World
             SetHotPage(slot);
     }
 
-    private void BuildStyleBlock(VBoxContainer root)
-    {
-        root.AddChild(UiTheme.SectionTitle("Play Styles"));
-        _styleBlock = new VBoxContainer();
-        _styleBlock.AddThemeConstantOverride("separation", 3);
-        root.AddChild(_styleBlock);
-        root.AddChild(new HSeparator());
-        RefreshStyleBlock();
-    }
+    private bool IsMasterClass => CharacterClassCatalog.Tier(_selfClass) == CharacterClassCatalog.TierMaster;
 
-    private void RefreshStyleBlock()
-    {
-        if (_styleBlock == null || !IsInstanceValid(_styleBlock)) return;
-        foreach (var child in _styleBlock.GetChildren())
-        {
-            _styleBlock.RemoveChild(child);
-            child.QueueFree();
-        }
+    private int RankedSkill(int id) => Net.I.PlayStyles.CurrentRank(id, Sheet.Level, IsMasterClass);
 
-        var styles = Net.I.PlayStyles;
-        foreach (var progress in styles.Styles)
-        {
-            var row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 8);
-            var name = HudStyle.Label(13);
-            name.Text = progress.Style == styles.ActiveStyle
-                ? $"{PlayStyles.StyleName(progress.Style)} (in hand)"
-                : PlayStyles.StyleName(progress.Style);
-            name.CustomMinimumSize = new Vector2(150, 0);
-            row.AddChild(name);
-            var level = HudStyle.Label(13, HorizontalAlignment.Right);
-            level.Text = $"Lv {progress.Level}";
-            level.CustomMinimumSize = new Vector2(48, 0);
-            row.AddChild(level);
-            var bar = new ProgressBar
-            {
-                MinValue = 0, MaxValue = 1, Step = 0.001, Value = progress.Fraction,
-                ShowPercentage = false, CustomMinimumSize = new Vector2(110, 12),
-                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-            };
-            row.AddChild(bar);
-            _styleBlock.AddChild(row);
-        }
-    }
+    private bool SkillUsableNow(SkillData.Skill s) =>
+        !Net.I.PlayStyles.TryGet(s.Id, out var styled) || Net.I.PlayStyles.IsUsable(styled);
 }

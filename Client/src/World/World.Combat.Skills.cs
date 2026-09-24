@@ -8,12 +8,18 @@ public partial class World
     private void CastSkill(int id)
     {
         if (_selfDead) return;
-        var s = SkillData.Get(id);
+        var s = SkillData.Get(RankedSkill(id));
         if (s == null) return;
+        id = s.Id;
 
         if (!SkillRequirementMet(s))
         {
             CombatNotice($"You have not learned {s.Name}. {SkillRequirementText(s)}.");
+            return;
+        }
+        if (!SkillUsableNow(s))
+        {
+            CombatNotice($"{s.Name} cannot be used in your current stance.");
             return;
         }
 
@@ -263,6 +269,10 @@ public partial class World
 
     private static string SkillRequirementText(SkillData.Skill s)
     {
+        if (Net.I.PlayStyles.TryGet(s.Id, out var styled))
+            return styled.Page == PlayStyles.Page.Mastery
+                ? $"Requires level {styled.Requirement} as a master"
+                : $"Requires level {styled.Requirement}";
         int mastery = SkillData.MasteryType(s.Tree);
         return mastery > 0
             ? $"Requires {SkillData.PageName(SkillData.ClassPrefix(s.Id), mastery)} mastery {s.Level}"

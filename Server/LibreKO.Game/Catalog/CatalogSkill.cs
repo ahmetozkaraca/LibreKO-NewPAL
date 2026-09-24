@@ -1,4 +1,4 @@
-﻿using LibreKO.Game.World;
+﻿﻿using LibreKO.Game.World;
 
 namespace LibreKO.Game.Catalog;
 
@@ -18,12 +18,28 @@ public enum CatalogSkillPage : byte
     Mastery = 2,
 }
 
+public sealed record CatalogBuff(
+    byte BuffType,
+    short Duration,
+    short? Ac = null,
+    short? AcPct = null,
+    short? Attack = null,
+    short? Str = null,
+    short? Resist = null,
+    short? Speed = null);
+
 public sealed record CatalogSkill(
     int Id,
     CatalogClass Class,
     CatalogSkillPage Page,
     WeaponStyle Style,
-    byte Requirement)
+    byte Requirement,
+    string? Chain = null,
+    string? Title = null,
+    string? Description = null,
+    short? Msp = null,
+    short? Cooldown = null,
+    CatalogBuff? Buff = null)
 {
     public bool IsOpenTo(short classId) => Class switch
     {
@@ -34,4 +50,6 @@ public sealed record CatalogSkill(
         CatalogClass.Priest => ClassIdHelper.IsPriest(classId),
         _ => false,
     };
+
+    public bool IsTuned => Msp != null || Cooldown != null || Buff != null;
 }

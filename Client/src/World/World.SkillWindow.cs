@@ -68,9 +68,7 @@ public partial class World
     {
         var root = _skillsContent;
 
-        if (Net.I.PlayStyles.HasLayout)
-            BuildStyleBlock(root);
-        else
+        if (!Net.I.PlayStyles.HasLayout)
             BuildMasteryBlock(root);
 
         var tabBar = new HBoxContainer();
@@ -226,13 +224,12 @@ public partial class World
         if (Net.I.PlayStyles.TryGet(s.Id, out var styled))
         {
             _skillPointLbl.Visible = styled.Page == PlayStyles.Page.Style;
-            _skillPointLbl.Text = $"Required {PlayStyles.StyleName(styled.Style)} level : {styled.Requirement}";
-            _skillLevelLbl.Text = styled.Page switch
-            {
-                PlayStyles.Page.Mastery => $"Required Level : {PlayStyles.MasteryLevel + styled.Requirement} (master)",
-                PlayStyles.Page.Style => $"Wield a {PlayStyles.StyleName(styled.Style)} weapon",
-                _ => $"Required Level : {styled.Requirement}",
-            };
+            _skillPointLbl.Text = Net.I.PlayStyles.IsUsable(styled)
+                ? $"{PlayStyles.StyleName(styled.Style)} : ready"
+                : $"{PlayStyles.StyleName(styled.Style)} : not in this stance";
+            _skillLevelLbl.Text = styled.Page == PlayStyles.Page.Mastery
+                ? $"Required Level : {styled.Requirement} (master)"
+                : $"Required Level : {styled.Requirement}";
         }
         else
         {
@@ -255,14 +252,14 @@ public partial class World
     {
         RefreshSkillPage();
         RefreshMasteryUI();
-        RefreshStyleBlock();
+        RefreshHotbar();
     }
 
     private List<SkillData.Page> StylePages()
     {
         var pages = new List<SkillData.Page>();
         int category = 0;
-        foreach (var (label, ids) in Net.I.PlayStyles.Pages())
+        foreach (var (label, ids) in Net.I.PlayStyles.Pages(Sheet.Level, IsMasterClass))
         {
             var skills = new List<SkillData.Skill>();
             foreach (int id in ids)
@@ -275,7 +272,7 @@ public partial class World
     private bool SkillRequirementMet(SkillData.Skill s)
     {
         if (Net.I.PlayStyles.TryGet(s.Id, out var styled))
-            return Net.I.PlayStyles.IsLearned(styled, Sheet.Level, CharacterClassCatalog.Tier(_selfClass) == CharacterClassCatalog.TierMaster);
+            return PlayStyles.IsUnlocked(styled, Sheet.Level, IsMasterClass);
         int mastery = SkillData.MasteryType(s.Tree);
         if (mastery > 0) return Mastery.InTree(mastery) >= s.Level;
         return Sheet.Level <= 0 || Sheet.Level >= s.Level;

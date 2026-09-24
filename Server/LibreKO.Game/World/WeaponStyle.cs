@@ -13,6 +13,15 @@ public enum WeaponStyle : byte
     PriestBattle = 8,
 }
 
+public enum StyleGate : byte
+{
+    Wielded = 0,
+    Armed = 1,
+    ShieldRaised = 2,
+}
+
+public readonly record struct StyleReport(WeaponStyle Active, byte Usable);
+
 public static class WeaponStyles
 {
     public const int PerClass = 2;
@@ -38,6 +47,13 @@ public static class WeaponStyles
             : WeaponStyle.None;
         return first == WeaponStyle.None || slot is < 0 or >= PerClass ? WeaponStyle.None : (WeaponStyle)((byte)first + slot);
     }
+
+    public static StyleGate GateOf(this WeaponStyle style) => style switch
+    {
+        WeaponStyle.WarriorAttack => StyleGate.Armed,
+        WeaponStyle.WarriorDefence => StyleGate.ShieldRaised,
+        _ => StyleGate.Wielded,
+    };
 
     public static bool BelongsTo(this WeaponStyle style, short classId) => style switch
     {

@@ -13,10 +13,9 @@ public interface IPlayStyleService
 {
     bool Enabled { get; }
     WeaponStyle ActiveStyle(UserSession session);
+    bool IsUsable(UserSession session, WeaponStyle style);
     MagicAccess Access(UserSession session, MagicData magic);
     bool IsLearned(UserSession session, MagicData magic);
-    void EnsureSeeded(UserSession session);
-    Task CreditKillExperienceAsync(UserSession session, long experience);
     Task RefreshActiveStyleAsync(UserSession session);
     IReadOnlyList<Packet> BuildLoginPackets(UserSession session);
 }
@@ -26,21 +25,27 @@ public sealed class PlayStyleService(
     IContentCatalogSource catalogSource,
     IGameDataService gameData) : IPlayStyleService
 {
-    private const int FirstClassTree = 5;
-    private const int SecondClassTree = 6;
-    private const int ThirdClassTree = 7;
+    private const byte NoChain = 0;
 
     public bool Enabled => settings.Value.PlayStyles.Enabled && catalogSource.Current != null;
 
     public WeaponStyle ActiveStyle(UserSession session)
     {
-        var catalog = catalogSource.Current;
-        if (catalog == null)
-            return WeaponStyle.None;
+        var wielded = WieldedStyle(session);
+        var guard = ClassStyles(session.Class).FirstOrDefault(style => style.GateOf() == StyleGate.ShieldRaised);
+        if (guard != WeaponStyle.None && session.ShieldRaised)
+            return guard;
 
-        var style = StyleIn(catalog, session, InventoryConstants.RightHand);
-        return style != WeaponStyle.None ? style : StyleIn(catalog, session, InventoryConstants.LeftHand);
+        var armed = ClassStyles(session.Class).FirstOrDefault(style => style.GateOf() == StyleGate.Armed);
+        return armed != WeaponStyle.None && wielded != WeaponStyle.None ? armed : wielded;
     }
+
+    public bool IsUsable(UserSession session, WeaponStyle style) => style.GateOf() switch
+    {
+        StyleGate.ShieldRaised => session.ShieldRaised,
+        StyleGate.Armed => WieldedStyle(session) != WeaponStyle.None,
+        _ => WieldedStyle(session) == style,
+    };
 
     public MagicAccess Access(UserSession session, MagicData magic)
     {
@@ -59,66 +64,15 @@ public sealed class PlayStyleService(
         if (SkillOf(magic) is not { } skill)
             return MagicSkillRequirement.IsMet(magic, session.Level, session.SkillPoints);
 
-        return skill.Page switch
-        {
-            CatalogSkillPage.Basic => session.Level >= skill.Requirement,
-            CatalogSkillPage.Style => ActiveStyle(session) == skill.Style
-                && session.Styles.LevelAt(skill.Style.SlotOf()) >= skill.Requirement,
-            CatalogSkillPage.Mastery => ClassIdHelper.IsMastered(session.Class)
-                && session.Level >= ProgressionTable.MasteryMasterLevel + skill.Requirement,
-            _ => false,
-        };
-    }
-
-    public void EnsureSeeded(UserSession session)
-    {
-        if (!Enabled || session.Styles.IsSeeded)
-            return;
-
-        var points = session.SkillPoints;
-        var (first, second) = ClassIdHelper.IsWarrior(session.Class) || ClassIdHelper.IsRogue(session.Class)
-            ? (points[SecondClassTree], points[FirstClassTree])
-            : ClassIdHelper.IsMage(session.Class)
-                ? (points[FirstClassTree], Math.Max(points[SecondClassTree], points[ThirdClassTree]))
-                : (Math.Max(points[FirstClassTree], points[SecondClassTree]), points[ThirdClassTree]);
-
-        session.Styles.Set(0, Math.Min(first, session.Level), 0);
-        session.Styles.Set(1, Math.Min(second, session.Level), 0);
-    }
-
-    public async Task CreditKillExperienceAsync(UserSession session, long experience)
-    {
-        if (!Enabled || experience <= 0)
-            return;
-
-        var slot = ActiveStyle(session).SlotOf();
-        if (slot < 0)
-            return;
-
-        session.WithLock(s =>
-        {
-            var level = s.Styles.LevelAt(slot);
-            var banked = s.Styles.ExperienceAt(slot) + experience;
-            while (level < s.Level && banked >= RequiredExperience(level))
-            {
-                banked -= RequiredExperience(level);
-                level++;
-            }
-
-            s.Styles.Set(slot, level, Math.Min(banked, RequiredExperience(level)));
-            return true;
-        });
-
-        await session.Client.SendPacket(BuildState(session));
+        return Unlocked(session, skill)
+            && (skill.Page != CatalogSkillPage.Style || IsUsable(session, skill.Style))
+            && !catalogSource.Current!.RanksOf(skill).Any(rank =>
+                rank.Requirement > skill.Requirement && Unlocked(session, rank));
     }
 
     public async Task RefreshActiveStyleAsync(UserSession session)
     {
-        if (!Enabled)
-            return;
-
-        var active = ActiveStyle(session);
-        if (active == session.ReportedStyle)
+        if (!Enabled || ReportFor(session) == session.ReportedStyle)
             return;
 
         await session.Client.SendPacket(BuildState(session));
@@ -129,39 +83,78 @@ public sealed class PlayStyleService(
         if (!Enabled)
             return [];
 
-        EnsureSeeded(session);
-        var layout = catalogSource.Current!.Skills.Values
+        var skills = catalogSource.Current!.Skills.Values
             .Where(skill => skill.IsOpenTo(session.Class))
             .OrderBy(skill => skill.Page)
             .ThenBy(skill => skill.Style)
             .ThenBy(skill => skill.Requirement)
             .ThenBy(skill => skill.Id)
-            .Select(skill => new PlayStylePacketWriter.LayoutEntry(
-                skill.Id, (byte)skill.Page, (byte)skill.Style, skill.Requirement))
             .ToList();
+        var chains = skills
+            .Select(skill => skill.Chain)
+            .OfType<string>()
+            .Distinct()
+            .Select((chain, index) => (chain, Index: (byte)(index + 1)))
+            .ToDictionary(entry => entry.chain, entry => entry.Index);
+
+        var layout = new List<PlayStylePacketWriter.LayoutEntry>(skills.Count);
+        foreach (var skill in skills)
+        {
+            if (gameData.GetMagic(skill.Id) is not { } magic)
+                continue;
+
+            layout.Add(new PlayStylePacketWriter.LayoutEntry(
+                skill.Id,
+                (byte)skill.Page,
+                (byte)skill.Style,
+                skill.Requirement,
+                skill.Chain is { } chain ? chains[chain] : NoChain,
+                magic.Type1,
+                magic.Msp,
+                magic.ReCastTime,
+                gameData.MagicType4Table.TryGetValue(skill.Id, out var buff) ? buff.Duration : (short)0,
+                magic.UseItem,
+                skill.Title ?? string.Empty,
+                skill.Description ?? string.Empty));
+        }
 
         return [PlayStylePacketWriter.Layout(layout), BuildState(session)];
     }
 
+    private static bool Unlocked(UserSession session, CatalogSkill skill) =>
+        session.Level >= skill.Requirement
+        && (skill.Page != CatalogSkillPage.Mastery || ClassIdHelper.IsMastered(session.Class));
+
     private Packet BuildState(UserSession session)
     {
-        var active = ActiveStyle(session);
-        session.ReportedStyle = active;
-        var styles = new List<PlayStylePacketWriter.StyleEntry>(WeaponStyles.PerClass);
-        for (var slot = 0; slot < WeaponStyles.PerClass; slot++)
-        {
-            var level = session.Styles.LevelAt(slot);
-            styles.Add(new PlayStylePacketWriter.StyleEntry(
-                (byte)WeaponStyles.StyleAt(session.Class, slot),
-                level,
-                session.Styles.ExperienceAt(slot),
-                RequiredExperience(level)));
-        }
-
-        return PlayStylePacketWriter.State((byte)active, styles);
+        session.ReportedStyle = ReportFor(session);
+        return PlayStylePacketWriter.State((byte)session.ReportedStyle.Active, session.ReportedStyle.Usable);
     }
 
-    private long RequiredExperience(byte level) => gameData.GetMaxExpForLevel(level);
+    private StyleReport ReportFor(UserSession session)
+    {
+        byte usable = 0;
+        for (var slot = 0; slot < WeaponStyles.PerClass; slot++)
+        {
+            if (IsUsable(session, WeaponStyles.StyleAt(session.Class, slot)))
+                usable |= (byte)(1 << slot);
+        }
+
+        return new StyleReport(ActiveStyle(session), usable);
+    }
+
+    private static IEnumerable<WeaponStyle> ClassStyles(short classId) =>
+        Enumerable.Range(0, WeaponStyles.PerClass).Select(slot => WeaponStyles.StyleAt(classId, slot));
+
+    private WeaponStyle WieldedStyle(UserSession session)
+    {
+        var catalog = catalogSource.Current;
+        if (catalog == null)
+            return WeaponStyle.None;
+
+        var style = StyleIn(catalog, session, InventoryConstants.RightHand);
+        return style != WeaponStyle.None ? style : StyleIn(catalog, session, InventoryConstants.LeftHand);
+    }
 
     private CatalogSkill? SkillOf(MagicData magic) =>
         catalogSource.Current?.Skills.GetValueOrDefault(magic.Id);

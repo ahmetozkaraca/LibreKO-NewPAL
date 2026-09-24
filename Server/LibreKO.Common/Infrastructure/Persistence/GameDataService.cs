@@ -276,11 +276,13 @@ public class GameDataService(
             var upgradeRecipes = await LoadListAsync(db.ItemUpgradeRecipes, "item upgrade recipe entries", cancellationToken);
             UpgradeRecipesByOrigin = upgradeRecipes.ToLookup(x => x.OriginNumber);
             UpgradeSettings = await LoadListAsync(db.ItemUpgradeSettings, "item upgrade setting entries", cancellationToken);
-            MagicTable = await LoadDictionaryAsync(db.Magic, x => x.Id, "magic entries", cancellationToken);
+            MagicTable = contentFilter.FilterMagic(
+                await LoadDictionaryAsync(db.Magic, x => x.Id, "magic entries", cancellationToken));
             MagicType1Table = await LoadDictionaryAsync(db.MagicType1, x => x.Id, "magic type 1 entries", cancellationToken);
             MagicType2Table = await LoadDictionaryAsync(db.MagicType2, x => x.Id, "magic type 2 entries", cancellationToken);
             MagicType3Table = await LoadDictionaryAsync(db.MagicType3, x => x.Id, "magic type 3 entries", cancellationToken);
-            MagicType4Table = await LoadDictionaryAsync(db.MagicType4, x => x.Id, "magic type 4 entries", cancellationToken);
+            MagicType4Table = contentFilter.FilterBuffs(
+                await LoadDictionaryAsync(db.MagicType4, x => x.Id, "magic type 4 entries", cancellationToken));
             MagicType5Table = await LoadDictionaryAsync(db.MagicType5, x => x.Id, "magic type 5 entries", cancellationToken);
             MagicType6Table = await LoadDictionaryAsync(db.MagicType6, x => x.Id, "magic type 6 entries", cancellationToken);
             MagicType7Table = await LoadDictionaryAsync(db.MagicType7, x => x.Id, "magic type 7 entries", cancellationToken);
