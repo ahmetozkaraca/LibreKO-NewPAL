@@ -86,7 +86,7 @@ public partial class World
         BuildFxOwnerLookup();
         foreach (var fx in FxRegistry.Live)
         {
-            if (fx.Node == _fxPreview || fx.Node == _fxDebug) continue;
+            if (fx.Node == _fxDebug) continue;
             var box = FxBounds(fx);
             var centre = box.GetCenter();
             float dist = cam.DistanceTo(centre);

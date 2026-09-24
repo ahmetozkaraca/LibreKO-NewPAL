@@ -124,7 +124,6 @@ public partial class World : Node3D
         if (Config.Development)
         {
             DevHotkey(Key.H, ToggleInfoPanel);
-            DevHotkey(Key.V, () => PreviewNextFx());
             _hotkeys[new KeyChord(Key.J, true, false, false)] = PreviewFloaters;
         }
     }

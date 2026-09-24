@@ -63,21 +63,10 @@ public partial class World : Node3D
         (InventoryConstants.Breast, "Pauldron", 124f),
     };
 
-    private static readonly (int Slot, string Label, float Angle)[] DollInnerRing =
-    {
-        (InventoryConstants.CosEmblem, "Emblem", 22.5f),
-        (InventoryConstants.CosPauldron, "Top", 67.5f),
-        (InventoryConstants.CosHelmet, "Mask", 112.5f),
-        (InventoryConstants.CosWing, "Wings", 157.5f),
-        (InventoryConstants.CosTattoo, "Tattoo", -157.5f),
-        (InventoryConstants.ShieldSlot, "Shield", -112.5f),
-        (InventoryConstants.CosTalisman, "Talis", -22.5f),
-    };
-
     private static readonly (int Slot, string Label)[] DollCenter =
     {
-        (InventoryConstants.CosFairy, "Fairy"),
-        (InventoryConstants.Pet, "Pet"),
+        (InventoryConstants.CosWing, "Wings"),
+        (InventoryConstants.ShieldSlot, "Shield"),
     };
 
     private static int TooltipFontHeight => Config.TooltipHeight;
@@ -326,8 +315,7 @@ public partial class World : Node3D
 
     private const float DollCell = 42f;
     private const float DollOuterRadius = 146f;
-    private const float DollInnerRadius = 77f;
-    private const float DollCenterOffset = 25f;
+    private const float DollCenterOffset = 30f;
     private const float DollRingWidth = 1f;
     private const int DollRingSegments = 128;
     private static readonly Color DollRingColor = new(UiTheme.Gold, 0.4f);
@@ -340,8 +328,6 @@ public partial class World : Node3D
 
         foreach (var (slot, label, angle) in DollOuterRing)
             board.AddChild(DollCellAt(slot, label, center + DollOffset(DollOuterRadius, angle)));
-        foreach (var (slot, label, angle) in DollInnerRing)
-            board.AddChild(DollCellAt(slot, label, center + DollOffset(DollInnerRadius, angle)));
         for (int i = 0; i < DollCenter.Length; i++)
         {
             var (slot, label) = DollCenter[i];
@@ -383,7 +369,6 @@ public partial class World : Node3D
         {
             var center = Size / 2f;
             DrawArc(center, DollOuterRadius, 0f, Mathf.Tau, DollRingSegments, DollRingColor, DollRingWidth, true);
-            DrawArc(center, DollInnerRadius, 0f, Mathf.Tau, DollRingSegments, DollRingColor, DollRingWidth, true);
         }
     }
 
@@ -870,6 +855,7 @@ public partial class World : Node3D
                 _emptyHint = value;
                 _hint.Text = value;
                 _emptyIcon.Texture = UiIcons.Equipment(Slot);
+                _emptyIcon.FlipH = UiIcons.IsMirrored(Slot);
                 if (!Current.IsEmpty) return;
                 _emptyIcon.Visible = _emptyIcon.Texture != null;
                 _hint.Visible = _emptyIcon.Texture == null && value.Length > 0;
