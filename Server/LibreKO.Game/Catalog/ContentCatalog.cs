@@ -7,6 +7,7 @@ namespace LibreKO.Game.Catalog;
 public sealed class ContentCatalog
 {
     public const string ItemsFolder = "Items";
+    public const string SkillsFile = "Skills.json";
     private const string FilePattern = "*.json";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -20,11 +21,13 @@ public sealed class ContentCatalog
     private ContentCatalog(
         IReadOnlySet<int> itemIds,
         IReadOnlyDictionary<int, WeaponStyle> weaponStyles,
-        IReadOnlyDictionary<int, byte> tiers)
+        IReadOnlyDictionary<int, byte> tiers,
+        IReadOnlyDictionary<int, CatalogSkill> skills)
     {
         ItemIds = itemIds;
         WeaponStyles = weaponStyles;
         Tiers = tiers;
+        Skills = skills;
     }
 
     public IReadOnlySet<int> ItemIds { get; }
@@ -32,6 +35,8 @@ public sealed class ContentCatalog
     public IReadOnlyDictionary<int, WeaponStyle> WeaponStyles { get; }
 
     public IReadOnlyDictionary<int, byte> Tiers { get; }
+
+    public IReadOnlyDictionary<int, CatalogSkill> Skills { get; }
 
     public WeaponStyle StyleOf(int itemId) =>
         WeaponStyles.TryGetValue(itemId, out var style) ? style : WeaponStyle.None;
@@ -71,7 +76,29 @@ public sealed class ContentCatalog
         if (itemIds.Count == 0)
             throw new InvalidOperationException($"The content catalog in {itemsDirectory} lists no items.");
 
-        return new ContentCatalog(itemIds, weaponStyles, tiers);
+        return new ContentCatalog(itemIds, weaponStyles, tiers, LoadSkills(Path.Combine(directory, SkillsFile)));
+    }
+
+    private static Dictionary<int, CatalogSkill> LoadSkills(string file)
+    {
+        var skills = new Dictionary<int, CatalogSkill>();
+        if (!File.Exists(file))
+            return skills;
+
+        foreach (var skill in Read<CatalogSkill>(file))
+        {
+            if (!skills.TryAdd(skill.Id, skill))
+                throw new InvalidOperationException($"Skill {skill.Id} is listed more than once in {SkillsFile}.");
+
+            var needsStyle = skill.Page == CatalogSkillPage.Style;
+            if (needsStyle != (skill.Style != WeaponStyle.None)
+                || (needsStyle && skill.Style.ClassOf() != skill.Class)
+                || (skill.Page == CatalogSkillPage.Mastery && skill.Class == CatalogClass.All))
+                throw new InvalidOperationException(
+                    $"Skill {skill.Id} in {SkillsFile} has page {skill.Page}, class {skill.Class} and style {skill.Style}, which do not fit together.");
+        }
+
+        return skills;
     }
 
     private static List<T> Read<T>(string file)

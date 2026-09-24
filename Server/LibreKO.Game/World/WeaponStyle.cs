@@ -15,6 +15,30 @@ public enum WeaponStyle : byte
 
 public static class WeaponStyles
 {
+    public const int PerClass = 2;
+
+    public static int SlotOf(this WeaponStyle style) =>
+        style == WeaponStyle.None ? -1 : ((byte)style - 1) % PerClass;
+
+    public static Catalog.CatalogClass ClassOf(this WeaponStyle style) => style switch
+    {
+        WeaponStyle.WarriorDefence or WeaponStyle.WarriorAttack => Catalog.CatalogClass.Warrior,
+        WeaponStyle.RogueAssassin or WeaponStyle.RogueArcher => Catalog.CatalogClass.Rogue,
+        WeaponStyle.MageFire or WeaponStyle.MageIce => Catalog.CatalogClass.Mage,
+        WeaponStyle.PriestHealer or WeaponStyle.PriestBattle => Catalog.CatalogClass.Priest,
+        _ => Catalog.CatalogClass.All,
+    };
+
+    public static WeaponStyle StyleAt(short classId, int slot)
+    {
+        var first = ClassIdHelper.IsWarrior(classId) ? WeaponStyle.WarriorDefence
+            : ClassIdHelper.IsRogue(classId) ? WeaponStyle.RogueAssassin
+            : ClassIdHelper.IsMage(classId) ? WeaponStyle.MageFire
+            : ClassIdHelper.IsPriest(classId) ? WeaponStyle.PriestHealer
+            : WeaponStyle.None;
+        return first == WeaponStyle.None || slot is < 0 or >= PerClass ? WeaponStyle.None : (WeaponStyle)((byte)first + slot);
+    }
+
     public static bool BelongsTo(this WeaponStyle style, short classId) => style switch
     {
         WeaponStyle.WarriorDefence or WeaponStyle.WarriorAttack => ClassIdHelper.IsWarrior(classId),

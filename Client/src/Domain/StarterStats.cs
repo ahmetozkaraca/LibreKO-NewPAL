@@ -76,16 +76,14 @@ public static class StarterStats
 
     public static string Blurb(int cls) => (cls % 100) switch
     {
-        1 => "Front-line fighter. Becomes a Blade for critical damage, or a Protector "
-             + "who shields the party's casters.",
-        2 => "Ranged specialist. Becomes a Hunter with the bow, or an Assassin who "
-             + "strikes from stealth.",
-        3 => "Elemental caster. Becomes a Mage of raw destruction, or an Enchanter who "
-             + "weakens and controls the enemy.",
-        4 => "Support caster. Becomes a Priest who heals and resurrects, or a Pikeman "
-             + "who fights with the spear.",
-        13 => "Close-quarters summoner. Fights with clawed gauntlets and calls on the "
-              + "spirits that bind them.",
+        1 => "Front-line fighter. A two-handed sword makes an attacker; a sword and "
+             + "shield make the party's defender.",
+        2 => "Twin daggers strike from the shadows as an assassin; a bow picks enemies "
+             + "off from afar as an archer.",
+        3 => "Elemental caster. A fire staff burns everything down; an ice staff slows, "
+             + "stuns and controls the field.",
+        4 => "A mace and shield heal, bless and resurrect; a two-handed club turns the "
+             + "priest into a battle priest who weakens foes.",
         _ => "",
     };
 }

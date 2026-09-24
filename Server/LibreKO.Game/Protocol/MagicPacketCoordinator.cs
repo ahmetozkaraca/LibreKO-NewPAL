@@ -22,6 +22,7 @@ public class MagicPacketCoordinator(
     IMagicCostService magicCostService,
     IMagicTargetingService magicTargetingService,
     IViolationMonitor violationMonitor,
+    IPlayStyleService playStyles,
     TimeProvider timeProvider,
     ILogger<MagicPacketCoordinator> logger) : IMagicPacketCoordinator
 {
@@ -296,7 +297,8 @@ public class MagicPacketCoordinator(
         if ((session.Hp <= 0 && !IsSelfRevival(magic)) || !session.CanUseSkills)
             return false;
 
-        switch (MagicSkillRequirement.AccessFor(magic, session.Class))
+        var styled = playStyles.Enabled;
+        switch (styled ? playStyles.Access(session, magic) : MagicSkillRequirement.AccessFor(magic, session.Class))
         {
             case MagicAccess.Forged:
                 logger.LogWarning(
@@ -309,7 +311,7 @@ public class MagicPacketCoordinator(
                 return false;
         }
 
-        if (!MagicSkillRequirement.IsMet(magic, session.Level, session.SkillPoints))
+        if (styled ? !playStyles.IsLearned(session, magic) : !MagicSkillRequirement.IsMet(magic, session.Level, session.SkillPoints))
         {
             logger.LogWarning(
                 "Refusing unlearned skill {SkillId} from {Name}: needs {Requirement}, has level {Level} and mastery [{Mastery}]",

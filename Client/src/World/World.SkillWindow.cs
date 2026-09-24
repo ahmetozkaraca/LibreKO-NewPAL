@@ -68,13 +68,16 @@ public partial class World
     {
         var root = _skillsContent;
 
-        BuildMasteryBlock(root);
+        if (Net.I.PlayStyles.HasLayout)
+            BuildStyleBlock(root);
+        else
+            BuildMasteryBlock(root);
 
         var tabBar = new HBoxContainer();
         tabBar.AddThemeConstantOverride("separation", 4);
         root.AddChild(tabBar);
 
-        _skillPages = SkillData.Pages(_selfClass);
+        _skillPages = Net.I.PlayStyles.HasLayout ? StylePages() : SkillData.Pages(_selfClass);
         foreach (var page in _skillPages)
         {
             int tab = page.Category;
@@ -220,9 +223,23 @@ public partial class World
 
         _skillDescLbl.Text = s.Desc.Replace('|', '\n');
         _skillMpLbl.Text = $"MP consumed : {s.Msp}";
-        _skillPointLbl.Visible = SkillData.MasteryType(s.Tree) > 0;
-        _skillPointLbl.Text = $"Required Skill Point : {s.Level}";
-        _skillLevelLbl.Text = $"Required Level : {s.Level}";
+        if (Net.I.PlayStyles.TryGet(s.Id, out var styled))
+        {
+            _skillPointLbl.Visible = styled.Page == PlayStyles.Page.Style;
+            _skillPointLbl.Text = $"Required {PlayStyles.StyleName(styled.Style)} level : {styled.Requirement}";
+            _skillLevelLbl.Text = styled.Page switch
+            {
+                PlayStyles.Page.Mastery => $"Required Level : {PlayStyles.MasteryLevel + styled.Requirement} (master)",
+                PlayStyles.Page.Style => $"Wield a {PlayStyles.StyleName(styled.Style)} weapon",
+                _ => $"Required Level : {styled.Requirement}",
+            };
+        }
+        else
+        {
+            _skillPointLbl.Visible = SkillData.MasteryType(s.Tree) > 0;
+            _skillPointLbl.Text = $"Required Skill Point : {s.Level}";
+            _skillLevelLbl.Text = $"Required Level : {s.Level}";
+        }
 
         string weapon = SkillData.WeaponRequirementName(s.NeedWeapon);
         _skillItem0Lbl.Text = weapon.Length > 0 ? $"Basic item : Required Item : {weapon}" : "No basic item";
@@ -238,10 +255,27 @@ public partial class World
     {
         RefreshSkillPage();
         RefreshMasteryUI();
+        RefreshStyleBlock();
+    }
+
+    private List<SkillData.Page> StylePages()
+    {
+        var pages = new List<SkillData.Page>();
+        int category = 0;
+        foreach (var (label, ids) in Net.I.PlayStyles.Pages())
+        {
+            var skills = new List<SkillData.Skill>();
+            foreach (int id in ids)
+                if (SkillData.Get(id) is { } skill) skills.Add(skill);
+            pages.Add(new SkillData.Page(category++, label, skills));
+        }
+        return pages;
     }
 
     private bool SkillRequirementMet(SkillData.Skill s)
     {
+        if (Net.I.PlayStyles.TryGet(s.Id, out var styled))
+            return Net.I.PlayStyles.IsLearned(styled, Sheet.Level, CharacterClassCatalog.Tier(_selfClass) == CharacterClassCatalog.TierMaster);
         int mastery = SkillData.MasteryType(s.Tree);
         if (mastery > 0) return Mastery.InTree(mastery) >= s.Level;
         return Sheet.Level <= 0 || Sheet.Level >= s.Level;
@@ -328,7 +362,7 @@ public partial class World
 
     private void RefreshMasteryUI()
     {
-        if (_masteryPoolLbl == null) return;
+        if (_masteryPoolLbl == null || !IsInstanceValid(_masteryPoolLbl)) return;
         _masteryPoolLbl.Text = $"Mastery points: {Mastery.Pool}";
         for (int type = MasteryPoints.FirstTree; type <= MasteryPoints.LastTree; type++)
         {

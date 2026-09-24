@@ -89,6 +89,7 @@ public abstract class GameTestBase
         services.AddSingleton<IHostEnvironment>(TestHostEnvironmentFactory.Create());
         services.AddSingleton<CatalogContentFilter>();
         services.AddSingleton<IContentCatalogSource>(provider => provider.GetRequiredService<CatalogContentFilter>());
+        services.AddSingleton<IPlayStyleService, PlayStyleService>();
         services.AddScoped<IPreGameService, PreGameService>();
         services.AddScoped<IGameSessionInitializer, GameSessionInitializer>();
         services.AddSingleton<SessionManager>();

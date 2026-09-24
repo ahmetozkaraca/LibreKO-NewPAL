@@ -23,6 +23,7 @@ public class CharacterDevelopmentPacketCoordinator(
     IGameDataService gameDataService,
     IJobChangeService jobChangeService,
     IUserNotificationService userNotificationService,
+    IPlayStyleService playStyles,
     ILogger<CharacterDevelopmentPacketCoordinator> logger) : ICharacterDevelopmentPacketCoordinator
 {
     private const byte JobChangeMinimumLevel = 10;
@@ -92,6 +93,7 @@ public class CharacterDevelopmentPacketCoordinator(
         var isClassSlot = type is >= ProgressionTable.MasteryClassFirstSlot
             and <= ProgressionTable.MasteryMasterSlot;
         if (!isClassSlot
+            || playStyles.Enabled
             || session.SkillPoints[ProgressionTable.MasteryPoolSlot] < 1
             || session.SkillPoints[type] + 1 > session.Level
             || ClassIdHelper.IsBeginner(session.Class)
