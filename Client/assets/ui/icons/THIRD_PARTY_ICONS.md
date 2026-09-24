@@ -75,7 +75,31 @@ drawn as a single filled silhouette so it survives being tinted and scaled to 20
 
 | Local file | Skill |
 |---|---|
+| `skills/900001.png` | Stroke |
+| `skills/900002.png` | Sprint |
+| `skills/900003.png` | Minor Healing |
+| `skills/900004.png` | Gate |
+| `skills/900005.png` | Cure |
 | `skills/900101.png` | Ward |
 | `skills/900102.png` | Ward+ |
-| `skills/900201.png` | Scream |
-| `skills/900202.png` | Charge |
+| `skills/900201.png` | Leg Cutting |
+| `skills/900202.png` | Exceed Break |
+| `skills/900203.png` | Weaken |
+| `skills/900204.png` | Shock Stun |
+| `skills/900205.png` | Cripple |
+| `skills/900206.png` | Scream |
+| `skills/900207.png` | Binding |
+| `skills/900208.png` | Charge |
+| `skills/900301.png` | Slash |
+| `skills/900302.png` | Slash+ |
+| `skills/900303.png` | Shear |
+| `skills/900304.png` | Shear+ |
+| `skills/900305.png` | Sever |
+| `skills/900306.png` | Sever+ |
+| `skills/900307.png` | Hell Blade |
+| `skills/900308.png` | Hell Blade+ |
+| `skills/900401.png` | Might |
+| `skills/900402.png` | Battle Cry |
+| `skills/900403.png` | Berserker |
+| `skills/900404.png` | Might+ |
+| `skills/900405.png` | Wall Of Iron |
