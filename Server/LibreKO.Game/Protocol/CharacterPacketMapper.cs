@@ -121,8 +121,10 @@ public class CharacterPacketMapper
             TotalHit = (short)context.Stats.TotalHit,
             TotalAc = context.Stats.TotalAc,
             Money = context.Character.Money,
-            Authority = (byte)context.Account.Authority,
-            NoClanCapeId = GetNoClanMyInfoCapeId(context.Account),
+            Authority = GameMasterAuthority.Holds(context.Account, context.Character)
+                ? (byte)AccountAuthority.GameMaster
+                : (byte)context.Account.Authority,
+            NoClanCapeId = GameMasterAuthority.Holds(context.Account, context.Character) ? GameMasterCapeId : NoCapeId,
             HasPremium = context.PremiumHours > 0,
             GenieTime = context.Character.GenieHours,
             IsChicken = context.Character.Level < ChickenLevelLimit,
@@ -176,11 +178,6 @@ public class CharacterPacketMapper
         }
 
         return writer.Build();
-    }
-
-    private static ushort GetNoClanMyInfoCapeId(Account account)
-    {
-        return account.Authority == AccountAuthority.GameMaster ? GameMasterCapeId : NoCapeId;
     }
 
     private static byte CalculateClanGrade(int points)
