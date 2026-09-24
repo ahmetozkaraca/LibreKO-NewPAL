@@ -17,6 +17,7 @@ public partial class World
     private const float StallSignLift = 0.62f;
     private const float StallSignRange = 34f;
     private const int StallSignLayerIndex = 55;
+    private const double StallSignIdleRefresh = 0.5;
 
     private sealed class Stall
     {
@@ -28,12 +29,15 @@ public partial class World
         public bool NodePremium;
         public PanelContainer? Sign;
         public MerchantCell[] SignCells = System.Array.Empty<MerchantCell>();
+        public Vector2 SignAt;
+        public bool SignShown;
     }
 
     private readonly Dictionary<int, Stall> _stalls = new();
     private readonly Dictionary<string, PackedScene?> _stallScenes = new();
     private CanvasLayer _stallSignCanvas = null!;
     private Control _stallSignLayer = null!;
+    private readonly ViewGate _stallSignGate = new(StallSignIdleRefresh);
 
     private bool _merchantLocked;
     private Notice? _merchantMoveConfirm;
@@ -166,6 +170,10 @@ public partial class World
             FreeStallSign(stall);
             stall.Sign = UiTheme.Section();
             stall.Sign.MouseFilter = Control.MouseFilterEnum.Pass;
+            stall.Sign.Visible = false;
+            stall.Sign.Resized += _stallSignGate.Invalidate;
+            stall.SignShown = false;
+            stall.SignAt = Vector2.Zero;
             _stallSignLayer.AddChild(stall.Sign);
 
             var grid = MerchantGrid(Net.MerchantStallDisplaySlots, 3);
@@ -192,42 +200,68 @@ public partial class World
             stall.SignCells[i].Set(itemId == 0 ? default : TooltipItem(itemId), note);
         }
 
-        PositionStallSign(charId, stall);
+        _stallSignGate.Invalidate();
     }
 
     private void StallSignTick()
     {
         if (_stalls.Count == 0 || _camera == null) return;
+        if (!_stallSignGate.ShouldRefresh(new Vector2(_myKoX, _myKoZ), _camera.GlobalTransform, Now())) return;
+        var view = CameraView();
         foreach (var (charId, stall) in _stalls)
-            PositionStallSign(charId, stall);
+            PositionStallSign(charId, stall, view);
     }
 
-    private void PositionStallSign(int charId, Stall stall)
+    private void PositionStallSign(int charId, Stall stall, in ScreenProjector view)
     {
-        if (stall.Sign == null || !GodotObject.IsInstanceValid(stall.Sign) || _camera == null) return;
+        if (stall.Sign == null || !GodotObject.IsInstanceValid(stall.Sign)) return;
 
-        var body = charId == _myId ? _self : _ents.TryGetValue(charId, out var ent) ? ent.Body : null;
         bool anyItem = false;
         foreach (int id in stall.ItemIds) if (id != 0) { anyItem = true; break; }
-
-        if (body == null || !GodotObject.IsInstanceValid(body) || !anyItem)
+        if (!anyItem || !StallInSignRange(charId))
         {
-            stall.Sign.Visible = false;
+            ShowStallSign(stall, false);
+            return;
+        }
+
+        var body = charId == _myId ? _self : _ents.TryGetValue(charId, out var ent) ? ent.Body : null;
+        if (body == null || !GodotObject.IsInstanceValid(body))
+        {
+            ShowStallSign(stall, false);
             return;
         }
 
         var head = body.GlobalPosition + new Vector3(0, HeadHeightOf(charId) + StallSignLift, 0);
-        if (_camera.IsPositionBehind(head)
-            || (_self != null && body.GlobalPosition.DistanceTo(_self.Position) > StallSignRange))
+        if (view.IsBehind(head))
         {
-            stall.Sign.Visible = false;
+            ShowStallSign(stall, false);
             return;
         }
 
         var size = stall.Sign.Size;
         if (size.X <= 1) size = stall.Sign.GetCombinedMinimumSize();
-        stall.Sign.Position = _camera.UnprojectPosition(head) - new Vector2(size.X * 0.5f, size.Y);
-        stall.Sign.Visible = true;
+        var at = view.Project(head) - new Vector2(size.X * 0.5f, size.Y);
+        if (at != stall.SignAt)
+        {
+            stall.SignAt = at;
+            stall.Sign.Position = at;
+        }
+        ShowStallSign(stall, true);
+    }
+
+    private bool StallInSignRange(int charId)
+    {
+        if (charId == _myId || _self == null) return true;
+        if (!_ents.TryGetValue(charId, out var e)) return false;
+        float dx = e.KoX - _myKoX, dy = e.KoY - _myKoY, dz = e.KoZ - _myKoZ;
+        return dx * dx + dy * dy + dz * dz <= StallSignRange * StallSignRange;
+    }
+
+    private static void ShowStallSign(Stall stall, bool shown)
+    {
+        if (stall.SignShown == shown) return;
+        stall.SignShown = shown;
+        stall.Sign!.Visible = shown;
     }
 
     private bool TryOpenStallAt(Vector2 mouse)

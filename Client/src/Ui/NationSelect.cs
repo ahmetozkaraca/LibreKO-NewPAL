@@ -34,6 +34,7 @@ public partial class NationSelect : Control
 
     public override void _Ready()
     {
+        BenchRunner.Log("this account has no nation yet");
         Ui.MenuScale(true);
         var backdrop = Ui.Background(this, "res://assets/backgrounds/nation_select.jpg");
         _split = Shaders.Material("nation_split");

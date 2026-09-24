@@ -1,6 +1,5 @@
 ﻿using LibreKO.Common.Infrastructure.Network;
 using Microsoft.Extensions.Logging;
-using LibreKO.Game.Protocol.Writers;
 
 using LibreKO.Common.Enums;
 
@@ -18,6 +17,7 @@ public interface INpcAiMovementService
 public class NpcAiMovementService(
     SessionManager sessionManager,
     INpcAiTargetingService npcAiTargetingService,
+    MovementFanout movementFanout,
     ILogger<NpcAiMovementService> logger) : INpcAiMovementService
 {
     private const float SpawnReturnDistSq = 1.0f;
@@ -81,7 +81,7 @@ public class NpcAiMovementService(
             npc.State = NpcState.Standing;
             npc.Hp = npc.MaxHp;
             npc.ForgetDamagers();
-            sessionManager.Regions.UpdateNpcRegion(npc);
+            ShiftRegion(npc);
             sessionManager.Regions.MarkNpcIdle(npc);
             return;
         }
@@ -276,13 +276,24 @@ public class NpcAiMovementService(
             npc.Y = sessionManager.Maps.GetHeight(npc.ZoneId, newX, newZ);
         npc.IsMoving = true;
 
-        sessionManager.Regions.UpdateNpcRegion(npc);
+        ShiftRegion(npc);
         var movedDistance = MathF.Sqrt((newX - startX) * (newX - startX) + (newZ - startZ) * (newZ - startZ));
         var moveRate = (ushort)Math.Clamp((int)MathF.Round((movedDistance / AiTickSeconds) * 10.0f), 0, ushort.MaxValue);
 
-        var movePacket = NpcSpawnPacketWriter.Move(
-            npc.UniqueId, npc.GetPosX, npc.GetPosZ, npc.GetPosY, moveRate);
-        await sessionManager.Regions.BroadcastFromNpc(npc, movePacket);
+        await movementFanout.PublishNpcMoveAsync(npc, moveRate);
+    }
+
+    private void ShiftRegion(NpcInstance npc)
+    {
+        if (sessionManager.Regions.UpdateNpcRegion(npc) is not { } origin)
+            return;
+
+        sessionManager.Regions.BroadcastNpcRegionShift(
+            npc,
+            origin.X,
+            origin.Z,
+            Protocol.NpcPacketMapper.BuildInOutPacket(npc, InOutType.Out),
+            Protocol.NpcPacketMapper.BuildInOutPacket(npc, InOutType.In));
     }
 
     private static float GetStepSize(NpcInstance npc)

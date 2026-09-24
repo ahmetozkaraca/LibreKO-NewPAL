@@ -1,5 +1,6 @@
 ﻿using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
+using LibreKO.Common.Gameplay;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
@@ -19,6 +20,7 @@ public class ClientSettingsPacketCoordinator(
     public const byte SubGetLanguage = 1;
     public const byte SubSetLanguage = 2;
     public const byte SubDisabledFeatures = 3;
+    public const byte SubCapabilities = 4;
 
     public async Task HandleAsync(IClient client, Packet packet)
     {
@@ -35,6 +37,12 @@ public class ClientSettingsPacketCoordinator(
 
             case SubSetLanguage:
                 await SetLanguageAsync(client, session, packet);
+                return;
+
+            case SubCapabilities:
+                if (packet.RemainingBytes >= sizeof(uint))
+                    session.Interest.AcceptsMoveBatch =
+                        ((ClientCapabilities)packet.ReadUInt()).HasFlag(ClientCapabilities.MoveBatch);
                 return;
 
             default:

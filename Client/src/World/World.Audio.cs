@@ -10,6 +10,7 @@ public partial class World
 
     private readonly Dictionary<Node3D, AudioStreamPlayer3D> _fxAmbient = new();
     private string? _selfStepClip;
+    private int _selfStepPlays;
     private double _selfStepPos;
     private int _selfStepPhase;
     private int _strikeTargetSelf = -1;
@@ -195,17 +196,25 @@ public partial class World
         public bool None => Swings == 0 && Strikes == 0;
     }
 
-    private static AnimBeats AnimEventCrossings(AnimationPlayer? anim, ref string? clip, ref double prev)
+    private static AnimBeats AnimEventCrossings(AnimationPlayer? anim, ref string? clip, ref int plays, ref double prev)
     {
-        if (anim == null) { clip = null; return default; }
-        string name = anim.CurrentAnimation.ToString();
-        if (name.Length == 0) { clip = null; return default; }
+        if (anim == null || TrackOf(anim) is not { } track || track.Playing.Length == 0)
+        {
+            clip = null;
+            return default;
+        }
         double pos = anim.CurrentAnimationPosition;
-        if (name != clip) { clip = name; prev = pos; return default; }
+        if (track.Plays != plays || !string.Equals(track.Playing, clip, System.StringComparison.Ordinal))
+        {
+            clip = track.Playing;
+            plays = track.Plays;
+            prev = pos;
+            return default;
+        }
 
         double last = prev;
         prev = pos;
-        if (AnimationMetaFor(anim, name) is not { } meta) return default;
+        if (!track.Clips.ByName.TryGetValue(track.Playing, out var meta)) return default;
 
         int swings = 0, strikes = 0;
         for (int slot = 0; slot < SoundSlots; slot++)
@@ -220,7 +229,7 @@ public partial class World
 
     private void AudioFootstepTick()
     {
-        var beats = AnimEventCrossings(_selfAnim, ref _selfStepClip, ref _selfStepPos);
+        var beats = AnimEventCrossings(_selfAnim, ref _selfStepClip, ref _selfStepPlays, ref _selfStepPos);
         if (beats.None) return;
 
         if (_gathering && !_gatherFishing)
@@ -257,10 +266,15 @@ public partial class World
         return (phase % 3) switch { 0 => s.Run1, 1 => s.Run2, _ => s.Run3 };
     }
 
-    private void AudioEntityStepTick(Ent e, double now, Vector3 selfPos)
+    private static bool NeedsAnimEvents(Ent e, double now, Vector3 selfPos) =>
+        e.Anim != null && !e.AnimPaused
+        && ((e.Gathering && !e.GatherFishing) || EntityStriking(e, now)
+            || (EntityMoving(e) && e.Pos.DistanceSquaredTo(selfPos) <= FootstepEntityDist * FootstepEntityDist));
+
+    private void AudioEntityStepTick(Ent e, double now)
     {
         if (!GodotObject.IsInstanceValid(e.Body)) return;
-        var beats = AnimEventCrossings(e.Anim, ref e.StepClip, ref e.StepPos);
+        var beats = AnimEventCrossings(e.Anim, ref e.StepClip, ref e.StepPlays, ref e.StepPos);
         if (beats.None) return;
 
         if (e.Gathering && !e.GatherFishing)
@@ -279,7 +293,6 @@ public partial class World
         }
 
         if (!EntityMoving(e)) return;
-        if (e.Body.GlobalPosition.DistanceSquaredTo(selfPos) > FootstepEntityDist * FootstepEntityDist) return;
 
         bool running = e.Speed >= RunThreshold;
         for (int i = 0; i < beats.Swings; i++)

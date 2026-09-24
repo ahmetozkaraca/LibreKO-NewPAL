@@ -16,6 +16,13 @@ public static class LibreKOProtocol
         Enum.IsDefined(typeof(GameLanguage), raw) ? (GameLanguage)raw : GameLanguage.English;
 }
 
+[Flags]
+public enum ClientCapabilities : uint
+{
+    None = 0,
+    MoveBatch = 1,
+}
+
 public enum GameLanguage : byte
 {
     English = 0,

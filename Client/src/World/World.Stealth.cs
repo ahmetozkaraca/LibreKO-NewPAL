@@ -13,6 +13,7 @@ public partial class World
     private const float StealthSelfAlpha = 0.40f;
     private const float StealthHideAlpha = 0.02f;
     private const float StealthSeenAlpha = 0.25f;
+    private const float StealthCullAlpha = 0.05f;
     private const string StealthFx = "stealth_cast";
 
     private void StealthInit()
@@ -48,9 +49,8 @@ public partial class World
         {
             if (id == _myId) continue;
 
-            var body = StealthBodyOf(id);
-            bool seen = _sightRadius > 0f && body != null
-                && body.Position.DistanceSquaredTo(selfPos) <= radiusSq;
+            bool seen = _sightRadius > 0f && _ents.TryGetValue(id, out var e)
+                && e.Pos.DistanceSquaredTo(selfPos) <= radiusSq;
             if (seen == _stealthDetected.Contains(id)) continue;
 
             if (seen) _stealthDetected.Add(id);
@@ -104,15 +104,26 @@ public partial class World
 
     private void ApplyStealthFade(int charId, bool stealthed)
     {
-        var body = StealthBodyOf(charId);
-        if (body == null) return;
-
         float alpha;
         if (!stealthed) alpha = 1f;
         else if (charId == _myId) alpha = StealthSelfAlpha;
         else alpha = _stealthDetected.Contains(charId) ? StealthSeenAlpha : StealthHideAlpha;
 
-        StealthSetBodyAlpha(body, alpha);
+        if (charId != _myId)
+        {
+            if (_ents.TryGetValue(charId, out var e) && GodotObject.IsInstanceValid(e.Body))
+                ApplyEntityAlpha(e, alpha);
+        }
+        else if (GodotObject.IsInstanceValid(_self))
+            StealthSetBodyAlpha(_self, alpha);
+    }
+
+    private static void ApplyEntityAlpha(Ent e, float alpha)
+    {
+        if (alpha == e.Alpha) return;
+        e.Alpha = alpha;
+        if (alpha >= StealthCullAlpha) StealthSetBodyAlpha(e.Body, alpha);
+        RefreshBodyVisible(e);
     }
 
     private void StealthSpawnFx(int charId)

@@ -23,6 +23,7 @@ public partial class World : Node3D
     private Label? _expBarStats;
     private Label? _expBarClock;
     private double _expBarStatsAt;
+    private Color _expBarStatsColor;
 
     private void ExpBarInit()
     {
@@ -99,6 +100,7 @@ public partial class World : Node3D
         _expBarLabel = StripText(row, UiTheme.GoldBright);
         _expBarClock = StripText(row, UiTheme.TextHi);
         _expBarStats = StripText(row, UiTheme.Good);
+        _expBarStatsColor = UiTheme.Good;
 
         UpdateExpBar();
     }
@@ -157,9 +159,11 @@ public partial class World : Node3D
         int fps = (int)Engine.GetFramesPerSecond();
         int ping = Net.I is { } net ? net.PingMs : -1;
         _expBarStats.Text = ping < 0 ? $"{fps} fps" : $"{fps} fps  {ping} ms";
-        _expBarStats.AddThemeColorOverride("font_color",
-            Grade(fps >= FpsGood && (ping < 0 || ping <= PingGood),
-                  fps >= FpsFair && (ping < 0 || ping <= PingFair)));
+        var grade = Grade(fps >= FpsGood && (ping < 0 || ping <= PingGood),
+                          fps >= FpsFair && (ping < 0 || ping <= PingFair));
+        if (grade == _expBarStatsColor) return;
+        _expBarStatsColor = grade;
+        _expBarStats.AddThemeColorOverride("font_color", grade);
     }
 
     private static Color Grade(bool good, bool fair) =>

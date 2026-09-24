@@ -182,9 +182,9 @@ public partial class World
     {
         if (ring == null) return;
         foreach (var node in ring.Pointers)
-            if (GodotObject.IsInstanceValid(node)) node.QueueFree();
+            if (GodotObject.IsInstanceValid(node)) Fx.Recycle(node);
         ring.Pointers.Clear();
-        if (ring.Marker != null && GodotObject.IsInstanceValid(ring.Marker)) ring.Marker.QueueFree();
+        if (ring.Marker != null && GodotObject.IsInstanceValid(ring.Marker)) Fx.Recycle(ring.Marker);
         ring.Marker = null;
     }
 

@@ -24,12 +24,13 @@ public partial class Net
         float y = p.ReadUShort() / 10f;
         short speed = p.ReadShort();
         byte echo = p.RemainingBytes >= 1 ? p.ReadByte() : MoveEchoFinish;
-        EntityMoveEvent?.Invoke(id, x, z, y, speed / 10f, echo != MoveEchoFinish);
+        RaiseMove(id, x, z, y, speed / 10f, echo != MoveEchoFinish);
     }
 
     private void HandleRotate(Packet p)
     {
         int id = p.ReadInt();
+        FlushMove(id);
         EntityRotateEvent?.Invoke(id, Coord.HeadingFromWire(p.ReadShort()));
     }
 
@@ -53,7 +54,7 @@ public partial class Net
             float z = p.ReadUShort() / 10f;
             float y = p.ReadUShort() / 10f;
             var e = LastEnter; e.Zone = zone; e.X = x; e.Z = z; e.Y = y; LastEnter = e;
-            _known.Clear();
+            ForgetKnownEntities();
             ForgetKnownStalls();
             _zoneChanging = true;
             GetTree().ChangeSceneToFile(WorldScene);
@@ -93,7 +94,7 @@ public partial class Net
         float z = p.ReadShort() / 10f;
         float y = p.ReadShort() / 10f;
         ushort rate = p.ReadUShort();
-        EntityMoveEvent?.Invoke(id, x, z, y, rate / 10f, true);
+        RaiseMove(id, x, z, y, rate / 10f, true);
     }
 
     private void HandleTime(Packet p)
@@ -138,48 +139,39 @@ public partial class Net
         return title.Length > 0 && message.Length > 0 ? $"{title}: {message}" : title + message;
     }
 
+    private const byte RegionListSub = 1;
+    private const int RegionListMax = 999;
+
     private void ParseRegionUserList(Packet p)
     {
         byte sub = p.ReadByte();
-        if (sub != 1) return;
-        int count = p.ReadUShort();
-        var visible = new HashSet<int>();
-        for (int i = 0; i < count && p.RemainingBytes >= 4; i++)
-            visible.Add(p.ReadInt());
-
-        DropUnlistedPlayers(visible);
-        if (visible.Count == 0) return;
-
-        var req = new Packet(GameOpcodes.GS_REQ_USERIN);
-        req.WriteShort((short)visible.Count);
-        foreach (int id in visible)
-            req.WriteInt(id);
-        _conn.Send(req);
+        if (sub != RegionListSub) return;
+        ApplyRegionList(ReadRegionIds(p, p.ReadUShort()), npcs: false, GameOpcodes.GS_REQ_USERIN);
     }
 
-    // The list is the whole set of visible players, so anything else we hold is a lost-INOUT_OUT ghost.
-    private void DropUnlistedPlayers(HashSet<int> visible)
-    {
-        List<int>? stale = null;
-        foreach (var known in _known.Values)
-        {
-            if (known.IsNpc || known.Id == MyCharId || visible.Contains(known.Id)) continue;
-            (stale ??= new List<int>()).Add(known.Id);
-        }
+    private void ParseNpcRegionList(Packet p) =>
+        ApplyRegionList(ReadRegionIds(p, p.ReadShort()), npcs: true, GameOpcodes.GS_REQ_NPCIN);
 
-        if (stale == null) return;
-        foreach (int id in stale)
+    private static List<int> ReadRegionIds(Packet p, int count)
+    {
+        var ids = new List<int>(Math.Max(0, count));
+        for (int i = 0; i < count && p.RemainingBytes >= sizeof(int); i++)
+            ids.Add(p.ReadInt());
+        return ids;
+    }
+
+    // A full list is the whole visible set, so anything else we hold is a lost-OUT ghost.
+    private void ApplyRegionList(List<int> listed, bool npcs, GameOpcodes request)
+    {
+        var roster = RegionRoster.Diff(listed, listed.Count < RegionListMax, _known, npcs, MyCharId, _deadNpcs);
+        foreach (int id in roster.Drop)
             RaiseOut(id);
-    }
+        if (roster.Request.Count == 0) return;
 
-    private void ParseNpcRegionList(Packet p)
-    {
-        int count = p.ReadShort();
-        if (count <= 0) return;
-        var req = new Packet(GameOpcodes.GS_REQ_NPCIN);
-        req.WriteShort((short)count);
-        for (int i = 0; i < count && p.RemainingBytes >= 4; i++)
-            req.WriteInt(p.ReadInt());
+        var req = new Packet(request);
+        req.WriteShort((short)roster.Request.Count);
+        foreach (int id in roster.Request)
+            req.WriteInt(id);
         _conn.Send(req);
     }
 

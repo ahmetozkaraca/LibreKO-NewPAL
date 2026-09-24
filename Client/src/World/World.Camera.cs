@@ -30,6 +30,7 @@ public partial class World
     private const int CamTerrainSteps = 10;
     private const float CamReturnSpeed = 6f;
     private float _camDistClear = MaxDist;
+    private PhysicsRayQueryParameters3D? _cameraObstacleRay;
 
     private static float CameraHalfTurnDuration =>
         180f / Mathf.Max(1f, Config.CamTurnSpeed);
@@ -92,9 +93,6 @@ public partial class World
             }
         }
 
-        _terrain?.SetDistanceCull(true);
-        _camera.Projection = Camera3D.ProjectionType.Perspective;
-
         float aimT = Mathf.Clamp((_camDist - MinDist) / (MaxDist - MinDist), 0f, 1f);
         float aimHeight = Mathf.Lerp(CamMinAimHeight, CamAimHeight, aimT);
         var target = _self.Position + Vector3.Up * aimHeight;
@@ -125,12 +123,22 @@ public partial class World
         return _camDist;
     }
 
+    private void ApplyCameraRange()
+    {
+        if (_camera == null) return;
+        _camera.Far = _terrain?.CameraFar ?? RenderRange.CameraFar(RenderRange.Terrain(Config.ViewDistance));
+    }
+
     private float ObstacleClearDist(Vector3 target, Vector3 dir, float dist)
     {
         if (NoClip) return dist;
-        var query = PhysicsRayQueryParameters3D.Create(target, target + dir * dist, WorldCollisionLayer);
-        if (_selfBody != null)
-            query.Exclude = new Godot.Collections.Array<Rid> { _selfBody.GetRid() };
+        var query = _cameraObstacleRay ??= new PhysicsRayQueryParameters3D
+        {
+            CollisionMask = WorldCollisionLayer,
+            Exclude = _selfBody != null ? SelfExclude() : new Godot.Collections.Array<Rid>(),
+        };
+        query.From = target;
+        query.To = target + dir * dist;
         var hit = GetWorld3D().DirectSpaceState.IntersectRay(query);
         if (hit.Count == 0) return dist;
         float atHit = target.DistanceTo((Vector3)hit["position"]);

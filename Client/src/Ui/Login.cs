@@ -65,7 +65,14 @@ public partial class Login : Control
         Net.I.KickResultEvent += OnKickResult;
         Net.I.ErrorEvent += OnError;
 
-        if (StartAtServers)
+        if (BenchRunner.Active is { AutoLogin: true } bench && !StartAtServers)
+        {
+            _user.Text = bench.Account;
+            _pass.Text = bench.Password;
+            BenchRunner.Log($"signing in as {bench.Account}");
+            OnLoginPressed();
+        }
+        else if (StartAtServers)
         {
             StartAtServers = false;
             EnterServerMode("Loading servers…");
@@ -361,11 +368,15 @@ public partial class Login : Control
 
         if (!ok)
         {
+            BenchRunner.Log($"sign-in refused: {LoginResults.Describe(result)}");
             Notice.Show(this, LoginResults.Describe(result));
             return;
         }
-        if (_remember.ButtonPressed) SavedAccount.Save(_user.Text.StripEdges(), _pass.Text);
-        else SavedAccount.Forget();
+        if (BenchRunner.Active is not { AutoLogin: true })
+        {
+            if (_remember.ButtonPressed) SavedAccount.Save(_user.Text.StripEdges(), _pass.Text);
+            else SavedAccount.Forget();
+        }
         EnterServerMode("Loading servers…");
         LoginNet.I.RequestServerList();
     }
@@ -465,6 +476,12 @@ public partial class Login : Control
         }
         foreach (var s in servers) _serverBox.AddChild(BuildServerCard(s));
         OnServerListShown();
+        if (BenchRunner.Active is { AutoLogin: true })
+        {
+            BenchRunner.Log($"joining {servers[0].Name}");
+            Pick(servers[0]);
+            return;
+        }
 
         if (!_session.Visible) return;
         _sessionStatus.Text = "Continue to server selection.";
@@ -610,6 +627,7 @@ public partial class Login : Control
 
     private void OnError(string e)
     {
+        BenchRunner.Log($"error: {e}");
         _loginPending = false;
         CloseBusy();
         if (_resuming && _session.Visible)

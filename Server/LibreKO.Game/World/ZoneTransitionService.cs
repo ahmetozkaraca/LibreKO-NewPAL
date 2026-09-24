@@ -193,9 +193,7 @@ public class ZoneTransitionService(
         if (outcome != ZoneEntryResult.Allowed)
             return outcome;
 
-        var outPacket = VisibilityPacketWriter.UserOut(session.CharacterId);
-        foreach (var watcher in watchers)
-            await watcher.Client.SendPacket(outPacket);
+        await worldVisibilityService.HideFromAsync(session, watchers);
 
         sessionManager.Regions.DropAggroOn(session.CharacterId);
 

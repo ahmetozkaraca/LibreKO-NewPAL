@@ -1,0 +1,77 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace LibreKO.Domain;
+
+public sealed record BenchPlan(
+    string Account,
+    string Password,
+    string Character,
+    int Crowd,
+    double WarmupSeconds,
+    double RecordSeconds,
+    bool QuitWhenDone)
+{
+    public const int DefaultCrowd = 300;
+    public const double DefaultWarmupSeconds = 20;
+    public const double DefaultRecordSeconds = 60;
+    public const int MaxCrowd = 1000;
+    public const double MaxSeconds = 600;
+
+    private const string Prefix = "--bench-";
+    private const string LoginKey = "login";
+    private const string CharacterKey = "char";
+    private const string CrowdKey = "crowd";
+    private const string WarmupKey = "warmup";
+    private const string SecondsKey = "seconds";
+    private const string QuitKey = "quit";
+    private const char CredentialSeparator = ':';
+
+    public bool AutoLogin => Account.Length > 0 && Password.Length > 0;
+
+    public static BenchPlan Manual(double recordSeconds, int crowd) =>
+        new("", "", "", Math.Clamp(crowd, 0, MaxCrowd), DefaultWarmupSeconds,
+            Math.Clamp(recordSeconds, 1, MaxSeconds), false);
+
+    public static BenchPlan? FromArgs(IEnumerable<string> args)
+    {
+        bool any = false;
+        string account = "", password = "", character = "";
+        int crowd = DefaultCrowd;
+        double warmup = DefaultWarmupSeconds, seconds = DefaultRecordSeconds;
+        bool quit = false;
+        foreach (string arg in args)
+        {
+            if (!arg.StartsWith(Prefix, StringComparison.Ordinal)) continue;
+            any = true;
+            string body = arg[Prefix.Length..];
+            int eq = body.IndexOf('=');
+            string key = eq < 0 ? body : body[..eq];
+            string value = eq < 0 ? "" : body[(eq + 1)..];
+            switch (key)
+            {
+                case LoginKey:
+                    int split = value.IndexOf(CredentialSeparator);
+                    if (split > 0)
+                    {
+                        account = value[..split];
+                        password = value[(split + 1)..];
+                    }
+                    break;
+                case CharacterKey: character = value; break;
+                case CrowdKey: crowd = Math.Clamp(ParseInt(value, crowd), 0, MaxCrowd); break;
+                case WarmupKey: warmup = Math.Clamp(ParseDouble(value, warmup), 0, MaxSeconds); break;
+                case SecondsKey: seconds = Math.Clamp(ParseDouble(value, seconds), 1, MaxSeconds); break;
+                case QuitKey: quit = true; break;
+            }
+        }
+        return any ? new BenchPlan(account, password, character, crowd, warmup, seconds, quit) : null;
+    }
+
+    private static int ParseInt(string value, int fallback) =>
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
+
+    private static double ParseDouble(string value, double fallback) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fallback;
+}

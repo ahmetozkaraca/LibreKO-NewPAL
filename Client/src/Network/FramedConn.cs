@@ -1,5 +1,8 @@
 ﻿using System;
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,6 +20,8 @@ public class FramedConn
     private readonly object _sendLock = new();
 
     private const int ConnectTimeoutMs = 5000;
+    private const int FramePrefixLength = 4;
+    private const int ReceiveBufferLength = 64 * 1024;
 
     public readonly ConcurrentQueue<Packet> Incoming = new();
     public volatile bool Connected;
@@ -26,7 +31,7 @@ public class FramedConn
     public void Connect(string host, int port)
     {
         Close();
-        while (Incoming.TryDequeue(out _)) { }
+        while (Incoming.TryDequeue(out var stale)) stale.Release();
         ResetProtocolState();
         ConnectFailed = false;
         LastError = null;
@@ -82,28 +87,18 @@ public class FramedConn
 
     private void ReceiveLoop(CancellationToken ct)
     {
-        var two = new byte[2];
+        var prefix = new byte[FramePrefixLength];
         try
         {
-            var s = _stream!;
+            var s = new BufferedStream(_stream!, ReceiveBufferLength);
             while (!ct.IsCancellationRequested && Connected)
             {
-                s.ReadExactly(two, 0, 2);
-                if (two[0] != Header[0] || two[1] != Header[1])
-                    throw new InvalidOperationException($"bad header {two[0]:X2}{two[1]:X2}");
+                s.ReadExactly(prefix);
+                if (prefix[0] != Header[0] || prefix[1] != Header[1])
+                    throw new InvalidOperationException($"bad header {prefix[0]:X2}{prefix[1]:X2}");
 
-                s.ReadExactly(two, 0, 2);
-                int len = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(two);
-                var body = new byte[len];
-                s.ReadExactly(body, 0, len);
-
-                s.ReadExactly(two, 0, 2);
-                if (two[0] != Tail[0] || two[1] != Tail[1])
-                    throw new InvalidOperationException($"bad tail {two[0]:X2}{two[1]:X2}");
-
-                if (body.Length == 0) continue;
-
-                var packet = BuildIncoming(body);
+                int len = BinaryPrimitives.ReadUInt16LittleEndian(prefix.AsSpan(Header.Length));
+                var packet = ReadFrame(s, len);
                 if (packet != null) Incoming.Enqueue(packet);
             }
         }
@@ -118,20 +113,46 @@ public class FramedConn
         }
     }
 
+    private Packet? ReadFrame(Stream s, int length)
+    {
+        var frame = ArrayPool<byte>.Shared.Rent(length + Tail.Length);
+        try
+        {
+            s.ReadExactly(frame, 0, length + Tail.Length);
+            if (frame[length] != Tail[0] || frame[length + 1] != Tail[1])
+                throw new InvalidOperationException($"bad tail {frame[length]:X2}{frame[length + 1]:X2}");
+        }
+        catch
+        {
+            ArrayPool<byte>.Shared.Return(frame);
+            throw;
+        }
+
+        if (length == 0)
+        {
+            ArrayPool<byte>.Shared.Return(frame);
+            return null;
+        }
+
+        var raw = Packet.WrapPooled(frame, length);
+        try
+        {
+            var built = BuildIncoming(raw);
+            if (!ReferenceEquals(built, raw)) raw.Release();
+            return built;
+        }
+        catch
+        {
+            raw.Release();
+            throw;
+        }
+    }
+
     protected virtual byte[] TransformOutgoing(byte[] body) => body;
 
     protected virtual void ResetProtocolState() { }
 
-    protected virtual Packet? BuildIncoming(byte[] body) => BuildPacket(body);
-
-    protected static Packet BuildPacket(byte[] data)
-    {
-        var p = new Packet(data[0]);
-        if (data.Length > 1)
-            p.WriteBytes(data[1..]);
-        p.ResetOffset();
-        return p;
-    }
+    protected virtual Packet? BuildIncoming(Packet raw) => raw;
 
     public void Close()
     {

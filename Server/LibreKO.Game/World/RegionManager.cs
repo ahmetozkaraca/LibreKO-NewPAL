@@ -236,10 +236,12 @@ public class RegionManager
         return Task.CompletedTask;
     }
 
-    public void UpdateNpcRegion(NpcInstance npc)
+    public (int X, int Z)? UpdateNpcRegion(NpcInstance npc)
     {
         if (npc.NewRegionX == npc.RegionX && npc.NewRegionZ == npc.RegionZ)
-            return;
+            return null;
+
+        var origin = (npc.RegionX, npc.RegionZ);
 
         // Remove from old region
         var oldKey = RegionKey(npc.Room, npc.ZoneId, npc.RegionX, npc.RegionZ);
@@ -248,6 +250,40 @@ public class RegionManager
 
         // Add to new region
         AddNpcToRegion(npc);
+        return origin;
+    }
+
+    public void BroadcastNpcRegionShift(NpcInstance npc, int oldRegionX, int oldRegionZ, Packet outPacket, Packet? inPacket)
+    {
+        foreach (var user in GetUsersSeeingOnly(npc.Room, npc.ZoneId, oldRegionX, oldRegionZ, npc.RegionX, npc.RegionZ))
+            _ = user.Client.SendPacket(outPacket);
+
+        if (inPacket == null)
+            return;
+
+        foreach (var user in GetUsersSeeingOnly(npc.Room, npc.ZoneId, npc.RegionX, npc.RegionZ, oldRegionX, oldRegionZ))
+            _ = user.Client.SendPacket(inPacket);
+    }
+
+    private IEnumerable<UserSession> GetUsersSeeingOnly(
+        ushort room, byte zoneId, int regionX, int regionZ, int otherRegionX, int otherRegionZ)
+    {
+        for (var dx = -ViewDistance; dx <= ViewDistance; dx++)
+        {
+            for (var dz = -ViewDistance; dz <= ViewDistance; dz++)
+            {
+                var x = regionX + dx;
+                var z = regionZ + dz;
+                if (Math.Abs(x - otherRegionX) <= ViewDistance && Math.Abs(z - otherRegionZ) <= ViewDistance)
+                    continue;
+
+                if (_regions.TryGetValue(RegionKey(room, zoneId, x, z), out var region))
+                {
+                    foreach (var kvp in region)
+                        yield return kvp.Value;
+                }
+            }
+        }
     }
 
     public IEnumerable<NpcInstance> GetNearbyNpcsForNpc(NpcInstance npc)

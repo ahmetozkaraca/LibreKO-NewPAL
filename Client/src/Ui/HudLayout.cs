@@ -7,7 +7,20 @@ public sealed partial class HudLayout : Node
 {
     public enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
 
-    public static bool EditMode { get; set; }
+    private static bool _editMode;
+
+    public static bool EditMode
+    {
+        get => _editMode;
+        set
+        {
+            if (_editMode == value) return;
+            _editMode = value;
+            EditModeChanged?.Invoke();
+        }
+    }
+
+    private static event Action? EditModeChanged;
 
     private readonly Control _target;
     private readonly Control? _dragHandle;
@@ -113,6 +126,10 @@ public sealed partial class HudLayout : Node
 
         GetViewport().SizeChanged += KeepOnScreen;
         _target.VisibilityChanged += KeepOnScreen;
+        _target.VisibilityChanged += RefreshOverlays;
+        _target.ItemRectChanged += RefreshOverlays;
+        EditModeChanged += RefreshOverlays;
+        SetProcessInput(false);
 
         Callable.From(InstallOverlays).CallDeferred();
         Callable.From(ApplySavedLayout).CallDeferred();
@@ -139,6 +156,7 @@ public sealed partial class HudLayout : Node
             _corner = new ResizeCorner(this, _resizeCorner);
             _target.AddSibling(_corner);
         }
+        RefreshOverlays();
     }
 
     public void SetAnchorMargin(Vector2 margin)
@@ -227,16 +245,18 @@ public sealed partial class HudLayout : Node
         }
     }
 
-    public override void _Process(double delta)
+    private void RefreshOverlays()
     {
-        if (_moveGrip != null)
+        if (!GodotObject.IsInstanceValid(_target) || !_target.IsInsideTree()) return;
+        bool shown = _target.IsVisibleInTree();
+        if (_moveGrip != null && GodotObject.IsInstanceValid(_moveGrip))
         {
-            _moveGrip.Visible = (_moveGripAlwaysVisible || EditMode) && _target.IsVisibleInTree();
+            _moveGrip.Visible = (_moveGripAlwaysVisible || EditMode) && shown;
             _moveGrip.GlobalPosition = OverlayPosition(_moveGrip.Size, _moveCorner);
         }
-        if (_corner != null)
+        if (_corner != null && GodotObject.IsInstanceValid(_corner))
         {
-            _corner.Visible = _target.IsVisibleInTree();
+            _corner.Visible = shown;
             _corner.GlobalPosition = OverlayPosition(_corner.Size, _resizeCorner) + _resizeGripOffset;
         }
     }
@@ -256,7 +276,13 @@ public sealed partial class HudLayout : Node
     public override void _ExitTree()
     {
         GetViewport().SizeChanged -= KeepOnScreen;
-        if (GodotObject.IsInstanceValid(_target)) _target.VisibilityChanged -= KeepOnScreen;
+        EditModeChanged -= RefreshOverlays;
+        if (GodotObject.IsInstanceValid(_target))
+        {
+            _target.VisibilityChanged -= KeepOnScreen;
+            _target.VisibilityChanged -= RefreshOverlays;
+            _target.ItemRectChanged -= RefreshOverlays;
+        }
         if (_moveGrip != null && GodotObject.IsInstanceValid(_moveGrip))
             _moveGrip.QueueFree();
         if (_corner != null && GodotObject.IsInstanceValid(_corner))
@@ -266,6 +292,7 @@ public sealed partial class HudLayout : Node
     private void BeginDrag(Vector2 mouse)
     {
         _dragging = true;
+        SetProcessInput(true);
         _dragMoved = false;
         _dragOriginMouse = mouse;
         _dragOriginPosition = _target.Position;
@@ -276,6 +303,7 @@ public sealed partial class HudLayout : Node
     {
         if (!_dragging) return;
         _dragging = false;
+        SetProcessInput(_resizing);
         if (!_dragMoved)
         {
             _target.Position = _dragOriginPosition;
@@ -295,6 +323,7 @@ public sealed partial class HudLayout : Node
     private void BeginResize(Vector2 mouse)
     {
         _resizing = true;
+        SetProcessInput(true);
         _resizeOriginMouse = mouse;
         _resizeOriginSize = _target.Size;
         _resizeOriginPosition = _target.Position;
@@ -304,6 +333,7 @@ public sealed partial class HudLayout : Node
     {
         if (!_resizing) return;
         _resizing = false;
+        SetProcessInput(_dragging);
         if (!_persist) return;
         if (_anchor == null) Config.SaveWindowPos(_id, _target.Position);
         Config.SaveWindowSize(_id, _target.Size);

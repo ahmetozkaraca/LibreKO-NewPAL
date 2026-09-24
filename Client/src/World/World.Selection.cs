@@ -181,59 +181,29 @@ public partial class World
         }
     }
 
+    private readonly List<PickBody> _pickBodies = new();
+    private Func<int, Aabb>? _pickBoxOf;
+
+    private ScreenProjector CameraView() => new(
+        _camera.GetCameraTransform(), _camera.GlobalTransform, _camera.GetCameraProjection(),
+        GetViewport().GetVisibleRect().Size, _camera.Near);
+
     private Ent? PickEntityAt(Vector2 mouse, float radius, out int id, out float pixels)
     {
-        Ent? best = null;
-        Ent? boxed = null;
-        int boxedId = -1;
-        float boxedDepth = float.MaxValue;
         id = -1;
         pixels = radius;
         if (_camera == null) return null;
-        var eye = _camera.GlobalPosition;
+        _pickBodies.Clear();
         foreach (var kv in _ents)
-        {
-            var e = kv.Value;
-            if (!Selectable(e)) continue;
-            var world = e.Body.GlobalPosition + Vector3.Up;
-            if (_camera.IsPositionBehind(world)) continue;
+            if (Selectable(kv.Value))
+                _pickBodies.Add(new PickBody(kv.Key, kv.Value.Body.GlobalTransform));
 
-            if (BodyScreenRect(e) is { } rect && rect.HasPoint(mouse))
-            {
-                float depth = eye.DistanceSquaredTo(e.Body.GlobalPosition);
-                if (depth < boxedDepth) { boxedDepth = depth; boxed = e; boxedId = kv.Key; }
-            }
-
-            float d = _camera.UnprojectPosition(world).DistanceTo(mouse);
-            if (d < pixels) { pixels = d; best = e; id = kv.Key; }
-        }
-        if (boxed == null) return best;
-        id = boxedId;
-        pixels = 0f;
-        return boxed;
-    }
-
-    private Rect2? BodyScreenRect(Ent e)
-    {
-        var box = EntityLocalBox(e);
-        var t = e.Body.GlobalTransform;
-        var lo = new Vector2(float.MaxValue, float.MaxValue);
-        var hi = new Vector2(float.MinValue, float.MinValue);
-        for (int c = 0; c < 8; c++)
-        {
-            var corner = t * (box.Position + new Vector3(
-                (c & 1) != 0 ? box.Size.X : 0f,
-                (c & 2) != 0 ? box.Size.Y : 0f,
-                (c & 4) != 0 ? box.Size.Z : 0f));
-            if (_camera.IsPositionBehind(corner)) return null;
-            var p = _camera.UnprojectPosition(corner);
-            lo = new Vector2(Mathf.Min(lo.X, p.X), Mathf.Min(lo.Y, p.Y));
-            hi = new Vector2(Mathf.Max(hi.X, p.X), Mathf.Max(hi.Y, p.Y));
-        }
-        var size = hi - lo;
-        float gx = Mathf.Max(BodyPickPadPx, (BodyPickMinPx - size.X) * 0.5f);
-        float gy = Mathf.Max(BodyPickPadPx, (BodyPickMinPx - size.Y) * 0.5f);
-        return new Rect2(lo - new Vector2(gx, gy), size + new Vector2(gx, gy) * 2f);
+        var hit = EntityPicker.Pick(CameraView(), mouse, radius, _pickBodies,
+            _pickBoxOf ??= entityId => EntityLocalBox(_ents[entityId]), BodyPickPadPx, BodyPickMinPx);
+        pixels = hit.Pixels;
+        if (hit.Id < 0 || !_ents.TryGetValue(hit.Id, out var picked)) return null;
+        id = hit.Id;
+        return picked;
     }
 
     private bool TryPickAt(Vector2 mouse)
@@ -648,6 +618,10 @@ public partial class World
         UpdateEntHpBar(e);
     }
 
+    private int _targetHudId = -1;
+    private string _targetHudName = "";
+    private int _targetHudLevel;
+
     private void UpdateTargetHud()
     {
         int show = _selectedId >= 0 && _ents.ContainsKey(_selectedId)
@@ -655,10 +629,16 @@ public partial class World
             : (_lastHitId >= 0 && Now() <= _lastHitAt + LastHitHudDur ? _lastHitId : -1);
         if (show >= 0 && _ents.TryGetValue(show, out var e))
         {
-            _targetName.Text = e.Level > 0 ? $"{e.Name}   Lv {e.Level}" : e.Name;
+            if (show != _targetHudId || e.Name != _targetHudName || e.Level != _targetHudLevel)
+            {
+                _targetHudId = show;
+                _targetHudName = e.Name;
+                _targetHudLevel = e.Level;
+                _targetName.Text = e.Level > 0 ? $"{e.Name}   Lv {e.Level}" : e.Name;
+            }
             if (e.MaxHp > 0) _targetHp.Set(e.Hp, e.MaxHp); else _targetHp.SetFull();
-            _targetBox.Visible = true;
+            if (!_targetBox.Visible) _targetBox.Visible = true;
         }
-        else _targetBox.Visible = false;
+        else if (_targetBox.Visible) _targetBox.Visible = false;
     }
 }

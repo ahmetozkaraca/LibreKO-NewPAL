@@ -18,6 +18,9 @@ public partial class Boot : Control
             return;
         }
 
+        if (LibreKO.Domain.BenchPlan.FromArgs(cli) is { } bench)
+            BenchRunner.Start(this, bench);
+
         Config.ApplyVideo();
         GameCursor.Enable();
         if (Platform.BundledContent && !Packs.ContentReady)

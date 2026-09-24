@@ -9,8 +9,10 @@ public static class Diag
     private const int MaxLogBytes = 1 << 20;
     private const int TraceRing = 64;
 
+    private readonly record struct TraceEntry(long At, string What, string? Detail);
+
     private static readonly object Gate = new();
-    private static readonly string[] _trace = new string[TraceRing];
+    private static readonly TraceEntry[] _trace = new TraceEntry[TraceRing];
     private static int _traceAt;
     private static string _path = "";
     private static bool _installed;
@@ -46,11 +48,12 @@ public static class Diag
         };
     }
 
-    public static void Step(string what)
+    public static void Step(string what, string? detail = null)
     {
+        long at = System.Diagnostics.Stopwatch.GetTimestamp();
         lock (Gate)
         {
-            _trace[_traceAt] = $"{DateTime.Now:HH:mm:ss.fff} {what}";
+            _trace[_traceAt] = new TraceEntry(at, what, detail);
             _traceAt = (_traceAt + 1) % TraceRing;
         }
     }
@@ -79,10 +82,15 @@ public static class Diag
                 sb.Append("  ").Append(x.GetType().FullName).Append(": ").AppendLine(x.Message);
                 if (x.StackTrace != null) sb.AppendLine(x.StackTrace);
             }
+            var now = DateTime.Now;
             for (int i = 0; i < TraceRing; i++)
             {
-                string? line = _trace[(_traceAt + i) % TraceRing];
-                if (line != null) sb.Append("  · ").AppendLine(line);
+                var entry = _trace[(_traceAt + i) % TraceRing];
+                if (entry.What == null) continue;
+                var when = now - System.Diagnostics.Stopwatch.GetElapsedTime(entry.At);
+                sb.Append("  · ").Append(when.ToString("HH:mm:ss.fff")).Append(' ').Append(entry.What);
+                if (entry.Detail != null) sb.Append(' ').Append(entry.Detail);
+                sb.AppendLine();
             }
             text = sb.ToString();
         }

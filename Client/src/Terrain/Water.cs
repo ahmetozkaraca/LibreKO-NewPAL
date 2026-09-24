@@ -1,10 +1,18 @@
 ﻿using System.Collections.Generic;
+using System.Threading.Tasks;
 using Godot;
 
 namespace LibreKO;
 
 public partial class Water : Node3D
 {
+    private const ulong WaveSeedA = 1337;
+    private const ulong WaveSeedB = 7919;
+    private const float WaveStrengthA = 2.2f;
+    private const float WaveStrengthB = 1.6f;
+    private const string RefractingShader = "water";
+    private const string SimpleShader = "water_simple";
+
     private readonly List<MeshInstance3D> _patches = new();
     private ShaderMaterial? _riverMat, _stillMat;
 
@@ -25,90 +33,55 @@ public partial class Water : Node3D
         _riverMat = MakeWaterMaterial(flowing: true);
         _stillMat = MakeWaterMaterial(flowing: false);
 
-        int verts = 0;
         foreach (var p in water.Patches)
         {
-            var mi = new MeshInstance3D
+            var corners = new Vector3[p.Verts.Length];
+            for (int i = 0; i < corners.Length; i++)
             {
-                Mesh = BuildPatchMesh(terrain, p),
-                MaterialOverride = IsStill(p.Tex) ? _stillMat : _riverMat,
-                GIMode = GeometryInstance3D.GIModeEnum.Disabled,
-            };
-            AddChild(mi);
-            _patches.Add(mi);
-            verts += p.Verts.Length;
+                var ko = p.Verts[i];
+                corners[i] = terrain.KoToWorld(ko.X, ko.Y, ko.Z);
+            }
+            var material = IsStill(p.Tex) ? _stillMat : _riverMat;
+            foreach (var tile in WaterMesher.Build(corners, p.Cols, p.Rows))
+            {
+                var mi = new MeshInstance3D
+                {
+                    Mesh = MeshOf(tile),
+                    MaterialOverride = material,
+                    GIMode = GeometryInstance3D.GIModeEnum.Disabled,
+                    VisibilityRangeEndMargin = RenderRange.Hysteresis,
+                    VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled,
+                };
+                AddChild(mi);
+                _patches.Add(mi);
+            }
         }
 
+        ApplyRange(terrain.RenderDistance);
         return true;
     }
 
-    private const float TargetQuad = 2.5f;
-    private const int MaxSubdiv = 8;
-
-    private static ArrayMesh BuildPatchMesh(Terrain terrain, KoWater.Patch p)
+    public void ApplyRange(float renderDistance)
     {
-        int cols = p.Cols, rows = p.Rows;
-        var w = new Vector3[p.Verts.Length];
-        for (int i = 0; i < w.Length; i++)
-        {
-            var ko = p.Verts[i];
-            w[i] = terrain.KoToWorld(ko.X, ko.Y, ko.Z);
-        }
+        foreach (var mi in _patches)
+            mi.VisibilityRangeEnd = renderDistance;
+    }
 
-        float edgeSum = 0f; int edgeCount = 0;
-        for (int r = 0; r < rows; r++)
-            for (int c = 0; c < cols - 1; c++)
-            {
-                edgeSum += w[r * cols + c].DistanceTo(w[r * cols + c + 1]);
-                edgeCount++;
-            }
-        float avgEdge = edgeCount > 0 ? edgeSum / edgeCount : TargetQuad;
-        int s = Mathf.Clamp(Mathf.RoundToInt(avgEdge / TargetQuad), 1, MaxSubdiv);
+    public void ApplyQuality()
+    {
+        var shader = Shaders.Get(Config.WaterRefraction ? RefractingShader : SimpleShader);
+        if (_riverMat != null) _riverMat.Shader = shader;
+        if (_stillMat != null) _stillMat.Shader = shader;
+    }
 
-        int nc = (cols - 1) * s + 1;
-        int nr = (rows - 1) * s + 1;
-        var verts = new Vector3[nc * nr];
-        var uvs = new Vector2[nc * nr];
-        var normals = new Vector3[nc * nr];
-        for (int R = 0; R < nr; R++)
-        {
-            int rr = Mathf.Min(R / s, rows - 2);
-            float fz = (R - rr * s) / (float)s;
-            for (int C = 0; C < nc; C++)
-            {
-                int cc = Mathf.Min(C / s, cols - 2);
-                float fx = (C - cc * s) / (float)s;
-                var a = w[rr * cols + cc].Lerp(w[rr * cols + cc + 1], fx);
-                var b = w[(rr + 1) * cols + cc].Lerp(w[(rr + 1) * cols + cc + 1], fx);
-                var pos = a.Lerp(b, fz);
-                int idx = R * nc + C;
-                verts[idx] = pos;
-                uvs[idx] = new Vector2(pos.X, pos.Z) * 0.25f;
-                normals[idx] = Vector3.Up;
-            }
-        }
-
-        var indices = new int[(nc - 1) * (nr - 1) * 6];
-        int k = 0;
-        for (int R = 0; R < nr - 1; R++)
-        {
-            for (int C = 0; C < nc - 1; C++)
-            {
-                int v00 = R * nc + C;
-                int v10 = R * nc + C + 1;
-                int v01 = (R + 1) * nc + C;
-                int v11 = (R + 1) * nc + C + 1;
-                indices[k++] = v00; indices[k++] = v01; indices[k++] = v10;
-                indices[k++] = v10; indices[k++] = v01; indices[k++] = v11;
-            }
-        }
-
+    private static ArrayMesh MeshOf(WaterTile tile)
+    {
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = verts;
-        arrays[(int)Mesh.ArrayType.TexUV] = uvs;
-        arrays[(int)Mesh.ArrayType.Normal] = normals;
-        arrays[(int)Mesh.ArrayType.Index] = indices;
+        arrays[(int)Mesh.ArrayType.Vertex] = tile.Vertices;
+        arrays[(int)Mesh.ArrayType.TexUV] = tile.Uvs;
+        arrays[(int)Mesh.ArrayType.Normal] = tile.Normals;
+        arrays[(int)Mesh.ArrayType.Index] = tile.Indices;
 
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
@@ -118,9 +91,9 @@ public partial class Water : Node3D
     private static bool IsStill(string tex)
         => tex.Contains("pond") || tex.Contains("nomaldark");
 
-    private ShaderMaterial MakeWaterMaterial(bool flowing)
+    private static ShaderMaterial MakeWaterMaterial(bool flowing)
     {
-        var mat = new ShaderMaterial { Shader = _waterShader ??= Shaders.Get("water") };
+        var mat = Shaders.Material(Config.WaterRefraction ? RefractingShader : SimpleShader);
         var (nA, nB) = WaveNormals();
         mat.SetShaderParameter("wave_normal_a", nA);
         mat.SetShaderParameter("wave_normal_b", nB);
@@ -141,72 +114,48 @@ public partial class Water : Node3D
         return mat;
     }
 
-    private static Shader? _waterShader;
+    private static Task<(byte[] A, byte[] B)>? _waveBake;
     private static (Texture2D, Texture2D)? _waveNormals;
+
+    public static void WarmNormals()
+    {
+        if (_waveBake != null) return;
+        var a = PlanWaves(WaveSeedA);
+        var b = PlanWaves(WaveSeedB);
+        _waveBake = Task.Run(() => (a.Bake(WaveStrengthA), b.Bake(WaveStrengthB)));
+    }
+
+    private static WaveNormalMap PlanWaves(ulong seed)
+    {
+        var rng = new RandomNumberGenerator { Seed = seed };
+        var jitter = new float[WaveNormalMap.Layers];
+        var phase = new float[WaveNormalMap.Layers];
+        for (int i = 0; i < WaveNormalMap.Layers; i++)
+        {
+            jitter[i] = rng.RandfRange(-WaveNormalMap.AngleJitter, WaveNormalMap.AngleJitter);
+            phase[i] = rng.RandfRange(0f, Mathf.Tau);
+        }
+        return new WaveNormalMap(jitter, phase);
+    }
 
     private static (Texture2D, Texture2D) WaveNormals()
     {
         if (_waveNormals.HasValue) return _waveNormals.Value;
-        _waveNormals = (MakeWaterNormal(seed: 1337, strength: 2.2f),
-                        MakeWaterNormal(seed: 7919, strength: 1.6f));
+        WarmNormals();
+        var (a, b) = _waveBake!.Result;
+        _waveNormals = (NormalTexture(a), NormalTexture(b));
         return _waveNormals.Value;
     }
 
-    private static ImageTexture MakeWaterNormal(int seed, float strength)
+    private static ImageTexture NormalTexture(byte[] rgba)
     {
-        const int N = 512;
-        const int Layers = 40;
-        var rng = new RandomNumberGenerator { Seed = (ulong)seed };
-        var kx = new float[Layers];
-        var ky = new float[Layers];
-        var amp = new float[Layers];
-        var ph = new float[Layers];
-        float ampSum = 0f;
-        for (int i = 0; i < Layers; i++)
-        {
-            int harmonic = 1 + (i * 7) % 16;
-            float ang = i * 2.39996323f + rng.RandfRange(-0.25f, 0.25f);
-            kx[i] = Mathf.Round(harmonic * Mathf.Cos(ang));
-            ky[i] = Mathf.Round(harmonic * Mathf.Sin(ang));
-            amp[i] = 1f / harmonic;
-            ph[i] = rng.RandfRange(0f, Mathf.Tau);
-            ampSum += amp[i];
-        }
-        float k = strength / ampSum;
-
-        var buf = new byte[N * N * 4];
-        for (int y = 0; y < N; y++)
-        {
-            float v = (float)y / N;
-            for (int x = 0; x < N; x++)
-            {
-                float u = (float)x / N;
-                float dhdx = 0f, dhdy = 0f;
-                for (int i = 0; i < Layers; i++)
-                {
-                    float c = Mathf.Cos(Mathf.Tau * (kx[i] * u + ky[i] * v) + ph[i]) * amp[i];
-                    dhdx += kx[i] * c;
-                    dhdy += ky[i] * c;
-                }
-                var n = new Vector3(-dhdx * k, -dhdy * k, 1f).Normalized();
-                int o = (y * N + x) * 4;
-                buf[o] = (byte)(n.X * 127.5f + 127.5f);
-                buf[o + 1] = (byte)(n.Y * 127.5f + 127.5f);
-                buf[o + 2] = (byte)(n.Z * 127.5f + 127.5f);
-                buf[o + 3] = 255;
-            }
-        }
-        var img = Image.CreateFromData(N, N, false, Image.Format.Rgba8, buf);
+        var img = Image.CreateFromData(WaveNormalMap.Size, WaveNormalMap.Size, false, Image.Format.Rgba8, rgba);
         img.GenerateMipmaps();
         return ImageTexture.CreateFromImage(img);
     }
 
-    
-
     public override void _ExitTree()
     {
-        foreach (var mi in _patches)
-            mi.QueueFree();
         _patches.Clear();
     }
 }

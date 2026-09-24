@@ -1,17 +1,18 @@
-﻿using LibreKO.Common.Infrastructure.Network;
-using LibreKO.Game.Configuration;
+﻿using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using LibreKO.Game.Protocol.Writers;
 
 namespace LibreKO.Game.World;
 
 public class MovementBroadcastService(
     SessionManager sessionManager,
     IWorldMovementService worldMovementService,
+    IWorldVisibilityService worldVisibilityService,
     IZoneTransitionService zoneTransitionService,
+    MovementFanout movementFanout,
+    InterestPolicy interestPolicy,
     IOptions<GameServerSettings> settings,
     ILogger<MovementBroadcastService> logger) : BackgroundService
 {
@@ -29,6 +30,7 @@ public class MovementBroadcastService(
             try
             {
                 FlushMovers();
+                RefreshVisiblePlayers();
                 await SettleAsync();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -38,19 +40,18 @@ public class MovementBroadcastService(
         }
     }
 
-    public void FlushMovers()
+    public void FlushMovers() => movementFanout.FlushPlayers();
+
+    public void RefreshVisiblePlayers()
     {
-        foreach (var session in sessionManager.GetAll())
+        if (!interestPolicy.CapsPlayers)
+            return;
+
+        var now = interestPolicy.Now;
+        foreach (var viewer in sessionManager.GetAll())
         {
-            if (!session.MovePending)
-                continue;
-            session.MovePending = false;
-
-            var result = MovementPacketWriter.Move(
-                session.CharacterId, session.MoveOldWillX, session.MoveOldWillZ,
-                session.MoveOldWillY, session.MoveOldSpeed, session.MoveOldEcho);
-
-            _ = sessionManager.Regions.SendToRegion(session, result);
+            if (RegionManager.IsInWorld(viewer) && !viewer.IsWarping && viewer.Interest.Visible.RefreshDue(now))
+                worldVisibilityService.RefreshVisiblePlayers(viewer);
         }
     }
 

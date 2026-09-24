@@ -83,3 +83,24 @@ lights_and_shadows/directional_shadow/size=2048
 environment/ssao/quality=1
 anti_aliasing/quality/msaa_3d=1
 anti_aliasing/quality/screen_space_aa=1
+occlusion_culling/use_occlusion_culling=true
+limits/global_shader_variables/buffer_size=262144
+
+[shader_globals]
+
+sky_eye={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+sky_cloud_pan={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+sky_cirrus_pan={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+sky_cloud_cover={
+"type": "float",
+"value": 0.0
+}

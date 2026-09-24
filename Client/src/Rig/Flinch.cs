@@ -1,4 +1,7 @@
-﻿using Godot;
+﻿using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Godot;
 
 namespace LibreKO;
 
@@ -6,7 +9,10 @@ public sealed partial class Flinch : SkeletonModifier3D
 {
     private static readonly string[] LegRoots = { "LeftHip", "RightHip" };
 
+    private static readonly ConditionalWeakTable<Animation, Dictionary<string, Quaternion>> FirstPoses = new();
+
     private bool[] _upper = System.Array.Empty<bool>();
+    private string[] _boneNames = System.Array.Empty<string>();
     private int[] _bones = System.Array.Empty<int>();
     private Quaternion[] _target = System.Array.Empty<Quaternion>();
     private int _count;
@@ -51,16 +57,15 @@ public sealed partial class Flinch : SkeletonModifier3D
         if (Active && clipIndex == _clip) return;
         var skel = GetSkeleton();
         if (skel == null || clip.GetTrackCount() == 0) return;
-        string node = clip.TrackGetPath(0).GetConcatenatedNames();
+        var poses = FirstPosesOf(clip);
+        if (_boneNames.Length != _upper.Length) _boneNames = UpperBoneNames(skel, _upper);
 
         _count = 0;
         for (int bone = 0; bone < _upper.Length && _count < _bones.Length; bone++)
         {
-            if (!_upper[bone]) continue;
-            int track = clip.FindTrack($"{node}:{skel.GetBoneName(bone)}", Animation.TrackType.Rotation3D);
-            if (track < 0) continue;
+            if (!_upper[bone] || !poses.TryGetValue(_boneNames[bone], out var pose)) continue;
             _bones[_count] = bone;
-            _target[_count] = clip.RotationTrackInterpolate(track, 0.0).Normalized();
+            _target[_count] = pose;
             _count++;
         }
         if (_count == 0) return;
@@ -85,6 +90,30 @@ public sealed partial class Flinch : SkeletonModifier3D
         if (w <= 0f) return;
         for (int i = 0; i < _count; i++)
             skel.SetBonePoseRotation(_bones[i], skel.GetBonePoseRotation(_bones[i]).Slerp(_target[i], w));
+    }
+
+    private static Dictionary<string, Quaternion> FirstPosesOf(Animation clip)
+    {
+        if (FirstPoses.TryGetValue(clip, out var cached)) return cached;
+        var poses = new Dictionary<string, Quaternion>(StringComparer.Ordinal);
+        string node = clip.TrackGetPath(0).GetConcatenatedNames();
+        for (int track = 0; track < clip.GetTrackCount(); track++)
+        {
+            if (clip.TrackGetType(track) != Animation.TrackType.Rotation3D) continue;
+            var path = clip.TrackGetPath(track);
+            if (path.GetConcatenatedNames() != node) continue;
+            poses.TryAdd(path.GetConcatenatedSubNames(), clip.RotationTrackInterpolate(track, 0.0).Normalized());
+        }
+        FirstPoses.AddOrUpdate(clip, poses);
+        return poses;
+    }
+
+    private static string[] UpperBoneNames(Skeleton3D skel, bool[] upper)
+    {
+        var names = new string[upper.Length];
+        for (int bone = 0; bone < upper.Length; bone++)
+            names[bone] = upper[bone] ? skel.GetBoneName(bone) : "";
+        return names;
     }
 
     private static bool[]? UpperMask(Skeleton3D skel, out int count)

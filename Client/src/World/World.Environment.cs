@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Godot;
 
 namespace LibreKO;
@@ -8,12 +9,8 @@ public partial class World
 {
     private Terrain? _terrain;
     private Water? _water;
-    private sealed class ObjInfo
+    private sealed class ObjInfo(SceneryBuilder.Item slot)
     {
-        public MeshInstance3D? Mi;
-        public Mesh? InstMesh;
-        public Transform3D InstXform;
-        public bool Built;
         public string Name = "";
         public Vector3 KoPos;
         public Quaternion KoRot;
@@ -24,25 +21,17 @@ public partial class World
         public int Belong;
         public int NpcId;
 
-        public Mesh? HitMesh => Mi?.Mesh ?? InstMesh;
-        public Transform3D HitXform => Mi != null ? Mi.GlobalTransform : InstXform;
+        public MeshInstance3D? Mi => slot.Node;
+        public Mesh? HitMesh => slot.Node?.Mesh ?? slot.Mesh;
+        public Transform3D HitXform => slot.Node != null ? slot.Node.GlobalTransform : slot.Xform;
     }
     private readonly List<ObjInfo> _objects = new();
     private ObjInfo? _pickedObject;
-    private Node3D? _objRoot;
-    private readonly Dictionary<string, Mesh?> _objMeshCache = new();
-    private readonly Dictionary<string, PackedScene?> _objSceneCache = new();
-
-    private readonly HashSet<string> _objMissing = new();
-
-    private readonly Dictionary<(string Key, int Cx, int Cz, bool Large), List<ObjInfo>> _objBuckets = new();
-    private Node3D? _objInstRoot;
-
-    private const int ObjBuildBatch = 150;
-    private const int ObjInstanceBatch = 24;
-    private const float ObjInstanceCell = 128f;
-    private const int ObjInstanceMin = 2;
-    private static float ObjInstanceCullPad => ObjInstanceCell * 0.7072f;
+    private SceneryBuilder? _scenery;
+    private WalkableCells? _walkable;
+    private PhysicsRayQueryParameters3D? _entityFloorRay;
+    private PhysicsRayQueryParameters3D? _selfFloorRay;
+    private PhysicsShapeQueryParameters3D? _selfOverlapQuery;
 
     private sealed class FxInfo
     {
@@ -162,26 +151,19 @@ public partial class World
         });
     }
 
-    private const string ObjCullSmallGroup = "obj_cull_small";
-    private const string ObjCullLargeGroup = "obj_cull_large";
-
     private void ApplyViewDistance()
     {
         _terrain?.ApplyViewDistance();
-        foreach (var (group, baseDist) in
-                 new[] { (ObjCullSmallGroup, SmallObjectCullDist), (ObjCullLargeGroup, LargeObjectCullDist) })
-            foreach (var node in GetTree().GetNodesInGroup(group))
-            {
-                if (node is not GeometryInstance3D gi) continue;
-                gi.VisibilityRangeEnd = baseDist * Config.ViewDistance
-                                        + (node is MultiMeshInstance3D ? ObjInstanceCullPad : 0f);
-            }
+        _scenery?.ApplyViewDistance(Config.ViewDistance);
+        if (_terrain != null) _water?.ApplyRange(_terrain.RenderDistance);
+        ApplyCameraRange();
+        ReapplyEntityRanges();
     }
 
     private void OnGraphicsChanged()
     {
         _sky?.ApplyGraphics();
-        Config.ApplyGraphicsToViewport();
+        _water?.ApplyQuality();
         ApplyViewDistance();
         if (Cape.Enabled != Config.Capes)
         {
@@ -209,18 +191,21 @@ public partial class World
     private const float EntityFloorProbeUp = 2f;
     private const float EntityFloorProbeDown = 0.5f;
     private const float GroundNormalProbe = 0.6f;
+    private const float SelfFloorProbeDown = 2f;
+
+    private bool MayHaveObjectFloor(float koX, float koZ) => _walkable != null && _walkable.MayHaveFloor(koX, koZ);
 
     private Vector3 EntityGroundPos(float koX, float koZ, float serverY, float lift)
     {
         var onTerrain = GroundPos(koX, koZ, serverY, lift);
-        if (_terrain == null) return onTerrain;
+        if (_terrain == null || !MayHaveObjectFloor(koX, koZ)) return onTerrain;
         float terrainFeetY = onTerrain.Y - lift;
         float anchorY = Mathf.Max(terrainFeetY, _terrain.KoToWorld(koX, serverY, koZ).Y);
-        var space = GetWorld3D().DirectSpaceState;
-        var from = new Vector3(onTerrain.X, anchorY + EntityFloorProbeUp, onTerrain.Z);
-        var to = new Vector3(onTerrain.X, terrainFeetY - EntityFloorProbeDown, onTerrain.Z);
-        var hit = space.IntersectRay(PhysicsRayQueryParameters3D.Create(from, to, WorldCollisionLayer));
-        if (hit.Count == 0 || ((Vector3)hit["normal"]).Y < 0.5f) return onTerrain;
+        var ray = _entityFloorRay ??= new PhysicsRayQueryParameters3D { CollisionMask = WorldCollisionLayer };
+        ray.From = new Vector3(onTerrain.X, anchorY + EntityFloorProbeUp, onTerrain.Z);
+        ray.To = new Vector3(onTerrain.X, terrainFeetY - EntityFloorProbeDown, onTerrain.Z);
+        var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
+        if (hit.Count == 0 || ((Vector3)hit["normal"]).Y < WalkableCells.FloorMinNormalY) return onTerrain;
         float floorY = ((Vector3)hit["position"]).Y;
         return floorY > terrainFeetY ? new Vector3(onTerrain.X, floorY + lift, onTerrain.Z) : onTerrain;
     }
@@ -230,7 +215,8 @@ public partial class World
         foreach (var e in _ents.Values)
         {
             if (e.HasTarget) continue;
-            e.Body.Position = EntityGroundPos(e.KoX, e.KoZ, e.KoY, e.Lift);
+            SetEntityPosition(e, EntityGroundPos(e.KoX, e.KoZ, e.KoY, e.Lift));
+            e.Grounded = true;
         }
     }
 
@@ -249,30 +235,37 @@ public partial class World
         return _terrain != null && _terrain.SampleHeight(kx, kz, out float y) ? _terrain.KoToWorld(kx, y, kz).Y : world.Y;
     }
 
+    private Godot.Collections.Array<Rid> SelfExclude() => new() { _selfBody!.GetRid() };
+
     private float ObjectFloorY(Vector3 atGodot, float feetY)
     {
         if (_selfBody == null || NoClip) return float.NegativeInfinity;
-        var space = GetWorld3D().DirectSpaceState;
-        var from = new Vector3(atGodot.X, feetY + StepUp, atGodot.Z);
-        var to = new Vector3(atGodot.X, Mathf.Min(atGodot.Y, feetY) - 2f, atGodot.Z);
-        var q = PhysicsRayQueryParameters3D.Create(from, to, WorldCollisionLayer);
-        q.Exclude = new Godot.Collections.Array<Rid> { _selfBody.GetRid() };
-        var hit = space.IntersectRay(q);
+        var (koX, koZ) = WorldToKo(atGodot);
+        if (!MayHaveObjectFloor(koX, koZ)) return float.NegativeInfinity;
+        var ray = _selfFloorRay ??= new PhysicsRayQueryParameters3D
+        {
+            CollisionMask = WorldCollisionLayer,
+            Exclude = SelfExclude(),
+        };
+        ray.From = new Vector3(atGodot.X, feetY + StepUp, atGodot.Z);
+        ray.To = new Vector3(atGodot.X, Mathf.Min(atGodot.Y, feetY) - SelfFloorProbeDown, atGodot.Z);
+        var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
         if (hit.Count == 0) return float.NegativeInfinity;
-        if (((Vector3)hit["normal"]).Y < 0.5f) return float.NegativeInfinity;
+        if (((Vector3)hit["normal"]).Y < WalkableCells.FloorMinNormalY) return float.NegativeInfinity;
         return ((Vector3)hit["position"]).Y;
     }
 
     private bool CapsuleOverlaps()
     {
         if (_selfBody == null || _selfCapsule == null || NoClip) return false;
-        var space = GetWorld3D().DirectSpaceState;
         var t = _selfBody.GlobalTransform;
         t.Origin += t.Basis * new Vector3(0, _selfCapsuleOffsetY, 0);
-        var q = new PhysicsShapeQueryParameters3D
-        { Shape = _selfCapsule, Transform = t, CollisionMask = WorldCollisionLayer, Margin = 0f };
-        q.Exclude = new Godot.Collections.Array<Rid> { _selfBody.GetRid() };
-        return space.IntersectShape(q, 1).Count > 0;
+        var q = _selfOverlapQuery ??= new PhysicsShapeQueryParameters3D
+        {
+            Shape = _selfCapsule, CollisionMask = WorldCollisionLayer, Margin = 0f, Exclude = SelfExclude(),
+        };
+        q.Transform = t;
+        return GetWorld3D().DirectSpaceState.IntersectShape(q, 1).Count > 0;
     }
 
     public bool ObjectsPending { get; private set; } = true;
@@ -345,214 +338,42 @@ public partial class World
         return sb.ToString();
     }
 
-    private async System.Threading.Tasks.Task BuildObjects()
+    private async Task BuildObjects()
     {
         ObjectsPending = true;
         if (_terrain == null) { ObjectsPending = false; return; }
-        var objs = KoObjects.LoadJson(_terrain.ZoneStem);
+        string stem = _terrain.ZoneStem;
+        var objs = await Task.Run(() => KoObjects.LoadJson(stem));
+        if (!Alive) return;
         if (objs == null) { ObjectsPending = false; return; }
 
-        _objRoot = new Node3D { Name = "Objects" };
-        AddChild(_objRoot);
+        _scenery = new SceneryBuilder { Name = "Objects" };
+        AddChild(_scenery);
         _objects.Clear();
-        _objBuckets.Clear();
-        _objInstRoot = null;
         KoTextureAnim.Reset();
         _pickedObject = null; ClearPickCandidates();
+        var items = new List<SceneryBuilder.Item>(objs.Names.Length);
         foreach (var o in objs.Items)
-            _objects.Add(new ObjInfo
+        {
+            var slot = new SceneryBuilder.Item
             {
-                Name = o.Name, KoPos = o.KoPos, KoRot = o.Rot, Scale = o.Scale,
-                Origin = _terrain.KoToWorld(o.KoPos.X, o.KoPos.Y, o.KoPos.Z),
+                Key = SafeModelName(o.Name),
+                Xform = SceneryBuilder.PlacementTransform(_terrain, o.KoPos, o.Rot, o.Scale),
+                Standalone = o.EventId > 0,
+            };
+            items.Add(slot);
+            _objects.Add(new ObjInfo(slot)
+            {
+                Name = o.Name, KoPos = o.KoPos, KoRot = o.Rot, Scale = o.Scale, Origin = slot.Xform.Origin,
                 EventId = o.EventId, EventType = o.EventType, Belong = o.Belong, NpcId = o.NpcId,
             });
+        }
 
         RebuildWarpGates();
         RebuildAnvils();
-        for (int i = 0; i < _objects.Count; i++)
-        {
-            BuildObjectSlot(_objects[i]);
-            if ((i + 1) % ObjBuildBatch == 0)
-            {
-                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                if (!Alive) return;
-            }
-        }
-        await BuildObjectInstances();
+        await _scenery.BuildAsync(items);
         if (!Alive) return;
         ObjectsPending = false;
-    }
-
-    private void BuildObjectSlot(ObjInfo o)
-    {
-        if (o.Built || _objRoot == null || _terrain == null) return;
-        o.Built = true;
-        string key = SafeModelName(o.Name);
-        Diag.Step($"object {key}");
-        var scene = ResolveObjectScene(key);
-        var q = new Quaternion(o.KoRot.X, -o.KoRot.Y, -o.KoRot.Z, o.KoRot.W).Normalized();
-        var localBasis = new Basis(q) * Basis.FromScale(o.Scale);
-
-        if (scene != null && ObjectNeedsCompleteScene(key, scene))
-        {
-            var instance = scene.Instantiate<Node3D>();
-            ConfigureKoObjectMaterialsOnce(key, instance);
-            ItemShineLight.MarkScenery(instance);
-            instance.Transform = new Transform3D(_terrain.Transform.Basis * localBasis, o.Origin);
-            ConfigureAnimatedObject(instance);
-            if (FindFirst<AnimationPlayer>(instance) is { } animation)
-            {
-                var names = animation.GetAnimationList();
-                if (names.Length > 0) animation.Play(names[0]);
-            }
-            _objRoot.AddChild(instance);
-            o.Mi = FindFirst<MeshInstance3D>(instance);
-            return;
-        }
-
-        var mesh = ResolveObjectMesh(key);
-        if (mesh == null)
-        {
-            // These placements name meshes absent from retail's object.src — unbakeable, and retail
-            // draws nothing for them either.
-            if (_objMissing.Add(key))
-                GD.Print($"[objects] no model for '{key}' — not in object.src, drawing nothing");
-            return;
-        }
-
-        var xform = new Transform3D(_terrain.Transform.Basis * localBasis, o.Origin);
-        var asz = mesh.GetAabb().Size;
-        bool large = Mathf.Max(asz.X * Mathf.Abs(o.Scale.X), asz.Z * Mathf.Abs(o.Scale.Z)) >= LargeObjectFootprint;
-
-        if (o.EventId <= 0)
-        {
-            o.InstMesh = mesh;
-            o.InstXform = xform;
-            var cell = (key, Mathf.FloorToInt(o.Origin.X / ObjInstanceCell),
-                             Mathf.FloorToInt(o.Origin.Z / ObjInstanceCell), large);
-            if (!_objBuckets.TryGetValue(cell, out var bucket))
-                _objBuckets[cell] = bucket = new List<ObjInfo>();
-            bucket.Add(o);
-            return;
-        }
-
-        BuildObjectNode(o, mesh, xform, large);
-    }
-
-    private void BuildObjectNode(ObjInfo o, Mesh mesh, Transform3D xform, bool large)
-    {
-        var mi = new MeshInstance3D
-        {
-            Mesh = mesh,
-            Transform = xform,
-            Layers = 1u | ItemShineLight.SceneryLayer,
-            VisibilityRangeEnd = (large ? LargeObjectCullDist : SmallObjectCullDist) * Config.ViewDistance,
-            VisibilityRangeEndMargin = ObjectCullFade,
-            VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self,
-        };
-        if (large) mi.LodBias = LargeObjectLodBias;
-        else mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-        mi.AddToGroup(large ? ObjCullLargeGroup : ObjCullSmallGroup);
-        o.InstMesh = null;
-        o.Mi = mi;
-        _objRoot!.AddChild(mi);
-    }
-
-    private async System.Threading.Tasks.Task BuildObjectInstances()
-    {
-        if (_objRoot == null || _objBuckets.Count == 0) return;
-        _objInstRoot = new Node3D { Name = "ObjectInstances" };
-        _objRoot.AddChild(_objInstRoot);
-
-        int made = 0, instanced = 0, loose = 0, n = 0;
-        foreach (var (cell, bucket) in _objBuckets)
-        {
-            bool large = cell.Large;
-            if (bucket.Count < ObjInstanceMin)
-            {
-                foreach (var o in bucket)
-                {
-                    loose++;
-                    BuildObjectNode(o, o.InstMesh!, o.InstXform, large);
-                }
-            }
-            else
-            {
-                var centre = Vector3.Zero;
-                foreach (var o in bucket) centre += o.InstXform.Origin;
-                centre /= bucket.Count;
-
-                var mm = new MultiMesh
-                {
-                    TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-                    Mesh = bucket[0].InstMesh,
-                    InstanceCount = bucket.Count,
-                };
-                for (int i = 0; i < bucket.Count; i++)
-                {
-                    var x = bucket[i].InstXform;
-                    mm.SetInstanceTransform(i, new Transform3D(x.Basis, x.Origin - centre));
-                }
-                var mmi = new MultiMeshInstance3D
-                {
-                    Multimesh = mm,
-                    Layers = 1u | ItemShineLight.SceneryLayer,
-                    Position = centre,
-                    CastShadow = large
-                        ? GeometryInstance3D.ShadowCastingSetting.On
-                        : GeometryInstance3D.ShadowCastingSetting.Off,
-                    VisibilityRangeEnd = (large ? LargeObjectCullDist : SmallObjectCullDist)
-                                         * Config.ViewDistance + ObjInstanceCullPad,
-                    VisibilityRangeEndMargin = ObjectCullFade,
-                    VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self,
-                };
-                mmi.AddToGroup(large ? ObjCullLargeGroup : ObjCullSmallGroup);
-                _objInstRoot.AddChild(mmi);
-                made++;
-                instanced += bucket.Count;
-            }
-
-            if (++n % ObjInstanceBatch == 0)
-            {
-                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                if (!Alive) return;
-            }
-        }
-        _objBuckets.Clear();
-        int surf = 0;
-        foreach (var c in _objInstRoot.GetChildren())
-            if (c is MultiMeshInstance3D { Multimesh.Mesh: { } m }) surf += m.GetSurfaceCount();
-        GD.Print($"[objects] instanced {instanced} placements into {made} multimeshes "
-                 + $"({surf} surfaces), {loose} left loose");
-    }
-
-    private readonly Dictionary<string, bool> _objNeedsScene = new();
-
-    private bool ObjectNeedsCompleteScene(string key, PackedScene scene)
-    {
-        if (_objNeedsScene.TryGetValue(key, out bool need)) return need;
-        var probe = scene.Instantiate<Node3D>();
-        need = FindFirst<AnimationPlayer>(probe) != null || RequiresCompleteObjectScene(probe);
-        probe.QueueFree();
-        _objNeedsScene[key] = need;
-        return need;
-    }
-
-    private readonly HashSet<string> _koMaterialsApplied = new();
-
-    private void ConfigureKoObjectMaterialsOnce(string key, Node instance)
-    {
-        if (_koMaterialsApplied.Add(key)) ConfigureKoObjectMaterials(instance);
-    }
-
-    private static void ConfigureAnimatedObject(Node root)
-    {
-        foreach (var mi in FindAll<MeshInstance3D>(root))
-        {
-            mi.VisibilityRangeEnd = LargeObjectCullDist;
-            mi.VisibilityRangeEndMargin = ObjectCullFade;
-            mi.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
-        }
     }
 
     private StaticBody3D? _objCollision;
@@ -564,6 +385,9 @@ public partial class World
         {
             return;
         }
+        _walkable = new WalkableCells(_terrain.WorldExtent, KoHeightmap.KoCellSize);
+        for (int i = 0; i + 2 < coll.Verts.Length; i += 3)
+            _walkable.AddTriangle(coll.Verts[i], coll.Verts[i + 1], coll.Verts[i + 2]);
         var verts = new Vector3[coll.Verts.Length];
         for (int i = 0; i < verts.Length; i++)
         {
@@ -623,8 +447,10 @@ public partial class World
 
     private void CullMapFx(int wakeBudget)
     {
-        if (_mapFx.Count == 0 || _camera == null) return;
+        if (_camera == null) return;
         var cp = _camera.GlobalPosition;
+        _scenery?.SweepAnimations(cp);
+        if (_mapFx.Count == 0) return;
         float far2 = MapFxCullDist * MapFxCullDist;
         float near2 = MapFxAlwaysRadius * MapFxAlwaysRadius;
         float sleepFar2 = MapFxSleepDist * MapFxSleepDist;
@@ -680,11 +506,7 @@ public partial class World
         _fxWakeQueue.Clear();
     }
 
-    private const float LargeObjectFootprint = 15f;
-    private const float LargeObjectLodBias = 16f;
-    private const float SmallObjectCullDist = 200f;
-    private const float LargeObjectCullDist = 700f;
-    private const float ObjectCullFade = 30f;
+    private const float ObjectCullFade = RenderRange.Hysteresis;
 
     private void BuildWater()
     {
@@ -696,117 +518,5 @@ public partial class World
             _water.QueueFree();
             _water = null;
         }
-    }
-
-    private Mesh? ResolveObjectMesh(string key)
-    {
-        if (_objMeshCache.TryGetValue(key, out var cached)) return cached;
-
-        Mesh? result = null;
-        var scene = ResolveObjectScene(key);
-        if (scene != null)
-        {
-            var inst = scene.Instantiate();
-            result = FindFirstMesh(inst);
-            inst.QueueFree();
-        }
-        if (result != null)
-            ConfigureKoObjectMaterials(result);
-        _objMeshCache[key] = result;
-        return result;
-    }
-
-    private static void ConfigureKoObjectMaterials(Mesh mesh)
-    {
-        for (int surface = 0; surface < mesh.GetSurfaceCount(); surface++)
-        {
-            if (mesh.SurfaceGetMaterial(surface) is not StandardMaterial3D imported)
-                continue;
-            string name = imported.ResourceName;
-            int marker = name.LastIndexOf("__ko_f", StringComparison.Ordinal);
-            if (marker < 0)
-                continue;
-            int sourceMarker = name.IndexOf("_s", marker + 6, StringComparison.Ordinal);
-            int destMarker = sourceMarker < 0 ? -1 : name.IndexOf("_d", sourceMarker + 2, StringComparison.Ordinal);
-            int animMarker = destMarker < 0 ? -1 : name.IndexOf("_a", destMarker + 2, StringComparison.Ordinal);
-            int destEnd = animMarker < 0 ? name.Length : animMarker;
-            if (sourceMarker < 0 || destMarker < 0 ||
-                !uint.TryParse(name.AsSpan(marker + 6, sourceMarker - marker - 6),
-                    System.Globalization.NumberStyles.HexNumber, null, out uint flags) ||
-                !int.TryParse(name.AsSpan(sourceMarker + 2, destMarker - sourceMarker - 2), out int srcBlend) ||
-                !int.TryParse(name.AsSpan(destMarker + 2, destEnd - destMarker - 2), out int destBlend))
-                continue;
-
-            var material = (StandardMaterial3D)imported.Duplicate();
-            material.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic;
-            bool alphaBlend = (flags & 0x001) != 0;
-            bool noLight = (flags & 0x040) != 0;
-            bool additive = srcBlend == 2 && destBlend == 2;
-            bool noZWrite = (flags & 0x100) != 0;
-            // An additive surface has no opaque interior for a depth pre-pass to stand for: it would
-            // write the whole quad and punch the world out behind it — FX_CONTINUATION_HANDOFF §4r.
-            if (alphaBlend)
-                material.Transparency = noZWrite || additive
-                    ? BaseMaterial3D.TransparencyEnum.Alpha
-                    : BaseMaterial3D.TransparencyEnum.AlphaDepthPrePass;
-            if (additive)
-            {
-                material.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
-                material.DisableFog = true;
-            }
-            if ((flags & 0x004) != 0)
-                material.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-            if ((flags & 0x008) != 0)
-                material.BillboardMode = BaseMaterial3D.BillboardModeEnum.FixedY;
-            if ((flags & 0x010) != 0)
-                material.TextureFilter = BaseMaterial3D.TextureFilterEnum.Nearest;
-            if (noLight)
-                material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
-            if (noZWrite)
-                material.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
-            if ((flags & 0x400) != 0)
-                material.NoDepthTest = true;
-
-            var (fps, frameCount) = KoTextureAnim.Parse(name, destMarker + 2);
-            if (fps > 0f) KoTextureAnim.Register(material, fps, frameCount);
-
-            mesh.SurfaceSetMaterial(surface, material);
-        }
-    }
-
-    internal static void ConfigureKoObjectMaterials(Node node)
-    {
-        if (node is MeshInstance3D mi && mi.Mesh != null)
-            ConfigureKoObjectMaterials(mi.Mesh);
-        foreach (Node child in node.GetChildren())
-            ConfigureKoObjectMaterials(child);
-    }
-
-    private static bool RequiresCompleteObjectScene(Node node)
-    {
-        int meshCount = 0;
-        bool pivotedMesh = false;
-        void Visit(Node current)
-        {
-            if (current is MeshInstance3D mi)
-            {
-                meshCount++;
-                if (!mi.Position.IsEqualApprox(Vector3.Zero))
-                    pivotedMesh = true;
-            }
-            foreach (Node child in current.GetChildren())
-                Visit(child);
-        }
-        Visit(node);
-        return meshCount > 1 || pivotedMesh;
-    }
-
-    private PackedScene? ResolveObjectScene(string key)
-    {
-        if (_objSceneCache.TryGetValue(key, out var cached)) return cached;
-        string resPath = "res://assets/objects/" + key + ".glb";
-        var result = ResourceLoader.Exists(resPath) ? ResourceLoader.Load(resPath) as PackedScene : null;
-        _objSceneCache[key] = result;
-        return result;
     }
 }

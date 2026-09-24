@@ -19,6 +19,7 @@ public partial class Net
         int maxHp = p.ReadInt();
         int hp = p.ReadInt();
         int damage = p.RemainingBytes >= 4 ? p.ReadInt() : 0;
+        FlushMove(id);
         if (echo == TargetHpPollEcho)
             EntityHpSyncEvent?.Invoke(id, hp, maxHp);
         else
@@ -31,6 +32,8 @@ public partial class Net
         byte result = p.ReadByte();
         int attackerId = p.ReadInt();
         int targetId = p.ReadInt();
+        FlushMove(attackerId);
+        FlushMove(targetId);
         AttackEvent?.Invoke(attackType, result, attackerId, targetId);
     }
 
@@ -54,6 +57,8 @@ public partial class Net
         var data = new short[7];
         for (int i = 0; i < 7 && p.RemainingBytes >= 4; i++)
             data[i] = (short)p.ReadInt();
+        FlushMove(casterId);
+        FlushMove(targetId);
         MagicEvent?.Invoke(sub, skillId, casterId, targetId, data);
     }
 
@@ -61,6 +66,13 @@ public partial class Net
     {
         int victim = p.ReadInt();
         int killer = p.RemainingBytes >= 4 ? p.ReadInt() : -1;
+        FlushMove(victim);
+        FlushMove(killer);
+        if (_known.TryGetValue(victim, out var dead))
+        {
+            dead.Dead = true;
+            if (dead.IsNpc) _deadNpcs.Add(victim);
+        }
         DeadEvent?.Invoke(victim, killer);
     }
 

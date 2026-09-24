@@ -95,6 +95,8 @@ public abstract class GameTestBase
         services.AddScoped<IPreGameService, PreGameService>();
         services.AddScoped<IGameSessionInitializer, GameSessionInitializer>();
         services.AddSingleton<SessionManager>();
+        services.AddSingleton<InterestPolicy>();
+        services.AddSingleton<MovementFanout>();
         services.AddSingleton<CharacterPacketMapper>();
         services.AddSingleton<ICharacterStatePersister, CharacterStatePersister>();
         services.AddSingleton<IUserSessionCharacterMapper, UserSessionCharacterMapper>();
@@ -186,6 +188,7 @@ public abstract class GameTestBase
         services.AddSingleton<IMonsterAggressionPolicy, MonsterAggressionPolicy>();
         services.AddSingleton<INpcAiTargetingService, NpcAiTargetingService>();
         services.AddSingleton<EventSchedulerService>();
+        services.AddSingleton<PhantomCrowd>();
         services.AddSingleton<MovementBroadcastService>();
         services.Configure<GameServerSettings>(settings =>
         {

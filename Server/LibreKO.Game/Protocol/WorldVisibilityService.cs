@@ -23,12 +23,15 @@ public interface IWorldVisibilityService
     Task BroadcastRegionTransitionAsync(UserSession session, int oldRegionX, int oldRegionZ);
     Task ShowToAsync(UserSession user, IReadOnlyCollection<UserSession> viewers);
     Task HideFromAsync(UserSession user, IReadOnlyCollection<UserSession> viewers);
+    void RefreshVisiblePlayers(UserSession viewer);
 }
 
 public class WorldVisibilityService(
     SessionManager sessionManager,
     IPlayerInspectService playerInspectService,
     IMerchantLifecycleService merchantLifecycleService,
+    InterestPolicy interestPolicy,
+    MovementFanout movementFanout,
     ILogger<WorldVisibilityService> logger) : IWorldVisibilityService
 {
     public async Task HandleReqUserInAsync(IClient client, Packet packet)
@@ -43,7 +46,7 @@ public class WorldVisibilityService(
         if (packet.RemainingBytes < 2)
         {
             logger.LogDebug("REQ_USER_IN from {Name}: no count, sending {N} nearby", session.Name, nearbyUsers.Count);
-            await SendUserSnapshotAsync(session, nearbyUsers);
+            await SendShownUsersAsync(session, nearbyUsers);
             return;
         }
 
@@ -87,7 +90,7 @@ public class WorldVisibilityService(
             requestedCount,
             packet.RemainingBytes);
 
-        await SendUserSnapshotAsync(session, requestedUsers);
+        await SendShownUsersAsync(session, requestedUsers);
     }
 
     public async Task SendNearbyUsersToClientAsync(UserSession session)
@@ -100,24 +103,28 @@ public class WorldVisibilityService(
             .Where(npc => npc.IsAlive)
             .ToList();
 
-        await SendUserSnapshotAsync(session, nearbyUsers);
+        if (interestPolicy.CapsPlayers)
+            ReconcileShown(session, nearbyUsers, change =>
+            {
+                SendRemoved(session, change);
+                Enqueue(session, UserSnapshotPackets(session, [.. nearbyUsers.Where(user => change.Next.Contains(user.CharacterId))]));
+            });
+        else
+            await SendUserSnapshotAsync(session, nearbyUsers);
+
         await SendNpcSnapshotAsync(session, nearbyNpcs);
 
         logger.LogDebug("Sent {UserCount} users and {NpcCount} NPCs to {Name}", nearbyUsers.Count, nearbyNpcs.Count, session.Name);
     }
 
-    private async Task SendStallsInViewAsync(UserSession session, IReadOnlyCollection<UserSession> nearbyUsers)
+    private Packet? StallsInView(IReadOnlyCollection<UserSession> nearbyUsers)
     {
         var stalls = nearbyUsers
             .Where(user => user.Trade.IsMerchanting)
             .Select(merchantLifecycleService.StallOwnerOf)
             .ToList();
 
-        if (stalls.Count == 0)
-            return;
-
-        await session.Client.SendPacket(
-            MerchantPacketWriter.StallsInView(MerchantInOut.StallsInView, stalls));
+        return stalls.Count == 0 ? null : MerchantPacketWriter.StallsInView(MerchantInOut.StallsInView, stalls);
     }
 
     public async Task HandleReqNpcInAsync(IClient client, Packet packet)
@@ -224,14 +231,23 @@ public class WorldVisibilityService(
                 "REGIONCHANGE for {Name} in zone {Zone} has {Count} users; only the first {Max} are listed",
                 session.Name, session.ZoneId, nearbyUsers.Count, VisibilityPacketWriter.RegionListMax);
 
-        await session.Client.SendPacket(VisibilityPacketWriter.RegionChangeClear());
+        if (interestPolicy.CapsPlayers)
+        {
+            ReconcileShown(session, nearbyUsers, change => Enqueue(session, RegionUserListPackets(
+                [.. nearbyUsers.Select(nearby => nearby.CharacterId).Where(change.Next.Contains)])));
+            return;
+        }
 
-        var result = VisibilityPacketWriter.RegionChangeList(
-            nearbyUsers.Select(nearby => nearby.CharacterId).ToList());
-        await session.Client.SendPacket(result.CompressIfNeeded());
-
-        await session.Client.SendPacket(VisibilityPacketWriter.RegionChangeEnd());
+        foreach (var packet in RegionUserListPackets([.. nearbyUsers.Select(nearby => nearby.CharacterId)]))
+            await session.Client.SendPacket(packet);
     }
+
+    private static Packet[] RegionUserListPackets(IReadOnlyCollection<int> characterIds) =>
+    [
+        VisibilityPacketWriter.RegionChangeClear(),
+        VisibilityPacketWriter.RegionChangeList(characterIds).CompressIfNeeded(),
+        VisibilityPacketWriter.RegionChangeEnd(),
+    ];
 
     private const byte BottomUserListHeaderSub = 1;
 
@@ -337,6 +353,7 @@ public class WorldVisibilityService(
 
     public async Task BroadcastUserInOutAsync(UserSession session, InOutType type)
     {
+        movementFanout.Discard(session);
         var result = BuildUserInOutPacket(session, type);
         if (logger.IsEnabled(LogLevel.Debug))
         {
@@ -347,6 +364,17 @@ public class WorldVisibilityService(
                 string.Join(",", nearby.Select(u => u.Name)),
                 session.ZoneId, session.RegionX, session.RegionZ);
         }
+
+        if (interestPolicy.CapsPlayers)
+        {
+            var viewers = ViewersOf(session);
+            if (type == InOutType.Out)
+                HideCapped(session, viewers, result);
+            else
+                ShowCapped(session, viewers, AppearancePackets(session, result));
+            return;
+        }
+
         await sessionManager.Regions.SendToRegion(session, result);
 
         if (type != InOutType.Out && session.IsGM)
@@ -386,6 +414,12 @@ public class WorldVisibilityService(
             return;
 
         var inPacket = BuildUserInOutPacket(user, InOutType.In);
+        if (interestPolicy.CapsPlayers)
+        {
+            ShowCapped(user, viewers, AppearancePackets(user, inPacket));
+            return;
+        }
+
         await Task.WhenAll(viewers.Select(viewer => viewer.Client.SendPacket(inPacket)));
         if (user.IsGM)
         {
@@ -405,11 +439,96 @@ public class WorldVisibilityService(
             return;
 
         var outPacket = BuildUserInOutPacket(user, InOutType.Out);
+        if (interestPolicy.CapsPlayers)
+        {
+            HideCapped(user, viewers, outPacket);
+            return;
+        }
+
         await Task.WhenAll(viewers.Select(viewer => viewer.Client.SendPacket(outPacket)));
     }
 
+    public void RefreshVisiblePlayers(UserSession viewer)
+    {
+        var candidates = VisibleUsersAround(viewer);
+        var candidatesById = candidates.ToDictionary(user => user.CharacterId);
+        ReconcileShown(viewer, candidates, change =>
+        {
+            SendRemoved(viewer, change);
+            foreach (var characterId in change.Added)
+            {
+                var user = candidatesById[characterId];
+                Enqueue(viewer, AppearancePackets(user, BuildUserInOutPacket(user, InOutType.In)));
+            }
+        });
+    }
+
+    private static void SendRemoved(UserSession viewer, VisibleChange change)
+    {
+        foreach (var characterId in change.Removed)
+            _ = viewer.Client.SendPacket(VisibilityPacketWriter.UserOut(characterId));
+    }
+
+    private void ReconcileShown(UserSession viewer, List<UserSession> candidates, Action<VisibleChange> apply) =>
+        viewer.Interest.Visible.Reconcile(
+            shown => interestPolicy.SelectVisible(viewer, candidates, shown),
+            interestPolicy.NextCapRefresh(interestPolicy.Now),
+            apply);
+
+    private void ShowCapped(UserSession user, IEnumerable<UserSession> viewers, IReadOnlyList<Packet> packets)
+    {
+        var now = interestPolicy.Now;
+        foreach (var viewer in viewers)
+        {
+            viewer.Interest.Visible.Admit(
+                user.CharacterId,
+                interestPolicy.AlwaysShows(viewer, user, now),
+                interestPolicy.VisiblePlayerCap,
+                () => Enqueue(viewer, packets));
+        }
+    }
+
+    private static void HideCapped(UserSession user, IEnumerable<UserSession> viewers, Packet outPacket)
+    {
+        foreach (var viewer in viewers)
+            viewer.Interest.Visible.Forget(user.CharacterId, () => _ = viewer.Client.SendPacket(outPacket));
+    }
+
+    private async Task SendShownUsersAsync(UserSession viewer, List<UserSession> users)
+    {
+        if (!interestPolicy.CapsPlayers)
+        {
+            await SendUserSnapshotAsync(viewer, users);
+            return;
+        }
+
+        viewer.Interest.Visible.Read(shown =>
+            Enqueue(viewer, UserSnapshotPackets(viewer, [.. users.Where(user => shown.Contains(user.CharacterId))])));
+    }
+
+    private static void Enqueue(UserSession viewer, IEnumerable<Packet> packets)
+    {
+        foreach (var packet in packets)
+            _ = viewer.Client.SendPacket(packet);
+    }
+
+    private static List<Packet> AppearancePackets(UserSession user, Packet inPacket)
+    {
+        List<Packet> packets = [inPacket];
+        if (user.IsGM)
+            packets.Add(AdminPanelPacketWriter.GmFx(user.CharacterId, user.GmModeEnabled));
+        if (user.InCombatStance)
+            packets.Add(BuildCombatStancePacket(user));
+        return packets;
+    }
+
+    private List<UserSession> ViewersOf(UserSession user)
+        => [.. sessionManager.Regions.GetNearbyUsers(user).Where(viewer => StealthSight.CanSee(viewer, user))];
+
     private List<UserSession> VisibleUsersAround(UserSession session)
-        => [.. sessionManager.Regions.GetNearbyUsers(session).Where(user => StealthSight.CanSee(session, user))];
+        => [.. sessionManager.Regions.GetNearbyUsers(session)
+            .Where(user => StealthSight.CanSee(session, user))
+            .DistinctBy(user => user.CharacterId)];
 
     private Packet BuildUserInOutPacket(UserSession session, InOutType type) =>
         UserInfoPacketWriter.InOut(
@@ -419,6 +538,12 @@ public class WorldVisibilityService(
 
 
     private async Task SendUserSnapshotAsync(UserSession session, List<UserSession> users)
+    {
+        foreach (var packet in UserSnapshotPackets(session, users))
+            await session.Client.SendPacket(packet);
+    }
+
+    private List<Packet> UserSnapshotPackets(UserSession session, List<UserSession> users)
     {
         var result = VisibilityPacketWriter.SnapshotHeader(
             GameOpcodes.GS_REQ_USERIN, (short)users.Count);
@@ -433,17 +558,19 @@ public class WorldVisibilityService(
                 "REQ_USERIN response → {Recipient}: {Count} users [{Names}]",
                 session.Name, users.Count, string.Join(",", users.Select(u => u.Name)));
 
-        await session.Client.SendPacket(result.CompressIfNeeded());
-
+        List<Packet> packets = [result.CompressIfNeeded()];
         foreach (var user in users)
         {
             if (user.InCombatStance)
-                await session.Client.SendPacket(BuildCombatStancePacket(user));
+                packets.Add(BuildCombatStancePacket(user));
             if (user.IsGM)
-                await session.Client.SendPacket(AdminPanelPacketWriter.GmFx(user.CharacterId, user.GmModeEnabled));
+                packets.Add(AdminPanelPacketWriter.GmFx(user.CharacterId, user.GmModeEnabled));
         }
 
-        await SendStallsInViewAsync(session, users);
+        if (StallsInView(users) is { } stalls)
+            packets.Add(stalls);
+
+        return packets;
     }
 
     private static Packet BuildCombatStancePacket(UserSession session)

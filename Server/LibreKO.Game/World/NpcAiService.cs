@@ -9,6 +9,7 @@ namespace LibreKO.Game.World;
 public class NpcAiService(
     SessionManager sessionManager,
     INpcAiBehaviorService npcAiBehaviorService,
+    MovementFanout movementFanout,
     IOptions<GameServerSettings> settings,
     ILogger<NpcAiService> logger) : BackgroundService
 {
@@ -36,6 +37,7 @@ public class NpcAiService(
                     continue;
 
                 await ProcessActiveNpcsAsync(activeNpcs, nowTicks, stoppingToken);
+                movementFanout.FlushOutboxes();
                 sw.Stop();
 
                 if (sw.ElapsedMilliseconds > TickMs)

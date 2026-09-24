@@ -39,6 +39,8 @@ public partial class Cape : MeshInstance3D
         public Vector3 Half;
         public int SliceAxis, Bone;
         public Aabb Bounds, RenderBounds;
+
+        public WeaponBox Copy() => new() { Local = Local, Half = Half, SliceAxis = SliceAxis, Bone = Bone };
     }
 
     private void FitWeapon(BoneAttachment3D attachment, List<WeaponBox> boxes)
@@ -56,11 +58,10 @@ public partial class Cape : MeshInstance3D
                 {
                     var vertices = new List<Vector3>();
                     var triangles = new List<int>();
-                    for (int surface = 0; surface < mesh.GetSurfaceCount(); surface++)
+                    foreach (var surface in SurfacesOf(mesh))
                     {
-                        using var arrays = mesh.SurfaceGetArrays(surface);
-                        var positions = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-                        var indices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                        var positions = surface.Positions;
+                        var indices = surface.Indices;
                         int offset = vertices.Count;
                         vertices.AddRange(positions);
                         if (indices.Length == 0)
@@ -120,9 +121,8 @@ public partial class Cape : MeshInstance3D
         for (int i = 0; i < _segCount; i++)
         {
             int bone = _segmentBones[i];
-            var basis = bone < 0 ? _skel.GlobalTransform.Basis * _restBasis
-                : _skel.GlobalTransform.Basis * _skel.GetBoneGlobalPose(bone).Basis
-                    * _skel.GetBoneGlobalRest(bone).Basis.Inverse() * _restBasis;
+            var basis = bone < 0 ? _skelWorld.Basis * _restBasis
+                : _skelWorld.Basis * Pose(bone).Basis * _restFix[bone];
             var axis = (_segs[i].B - _segs[i].A).Normalized();
             var forward = basis.Z - axis * basis.Z.Dot(axis);
             _segmentForward[i] = forward.LengthSquared() > 1e-8f ? forward.Normalized() : _bodyFwd;
@@ -152,7 +152,7 @@ public partial class Cape : MeshInstance3D
                 if (attachment != null) FitWeapon(attachment, _weaponBoxes[hand]);
             }
             if (attachment == null || attachment.BoneIdx < 0 || !attachment.IsVisibleInTree()) continue;
-            var transform = _skel.GlobalTransform * _skel.GetBoneGlobalPose(attachment.BoneIdx);
+            var transform = _skelWorld * Pose(attachment.BoneIdx);
             foreach (var box in _weaponBoxes[hand])
             {
                 box.Current = transform * box.Local;
@@ -165,7 +165,7 @@ public partial class Cape : MeshInstance3D
 
         foreach (var box in _boneBoxes)
         {
-            box.Current = _skel.GlobalTransform * _skel.GetBoneGlobalPose(box.Bone) * box.Local;
+            box.Current = _skelWorld * Pose(box.Bone) * box.Local;
             box.RenderInverse = box.Current.AffineInverse();
             box.RenderBounds = box.Current * new Aabb(-box.Half, box.Half * 2);
             if (!_collidersPrimed) box.Previous = box.Step = box.Prior = box.Current;
@@ -468,7 +468,7 @@ public partial class Cape : MeshInstance3D
         {
             float t = fallbackT;
             if (bone >= 0 && neckY > 0.01f)
-                t = Mathf.Clamp((neckY - _skel.GetBoneGlobalRest(bone).Origin.Y) / neckY, 0f, 1f);
+                t = Mathf.Clamp((neckY - _boneRest[bone].Origin.Y) / neckY, 0f, 1f);
             float step = 1f / (ProfileBins - 1);
             return (Mathf.Max(BodyRadiusAt(t),
                     Mathf.Max(BodyRadiusAt(t - step), BodyRadiusAt(t + step))) + CollideInflate) * _rigScale;
@@ -482,16 +482,16 @@ public partial class Cape : MeshInstance3D
     private int BodySegments((Vector3 A, Vector3 B, float Ra, float Rb, float Aspect)[] into)
     {
         if (_hipBone < 0 || _neckBone < 0) return 0;
-        var st = _skel.GlobalTransform;
-        var neck = st * _skel.GetBoneGlobalPose(_neckBone).Origin;
-        var hips = st * _skel.GetBoneGlobalPose(_hipBone).Origin;
+        var st = _skelWorld;
+        var neck = st * Pose(_neckBone).Origin;
+        var hips = st * Pose(_hipBone).Origin;
         int n = 0;
         void Add(Vector3 a, Vector3 b, float ra, float rb, float aspect, int bone)
         {
             _segmentBones[n] = bone;
             into[n++] = (a, b, ra, rb, aspect);
         }
-        Vector3 P(int bone) => st * _skel.GetBoneGlobalPose(bone).Origin;
+        Vector3 P(int bone) => st * Pose(bone).Origin;
 
         var chest = neck.Lerp(hips, 0.35f);
         Add(neck, chest, _rNeck, _rChest, _aspect, _rideBone);
@@ -551,6 +551,7 @@ public partial class Cape : MeshInstance3D
 
     public float DeviationNow()
     {
+        BeginPoseFrame();
         var anchor = AnchorWorld();
         float worst = 0;
         for (int i = _nc; i < _pos.Length; i++)

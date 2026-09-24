@@ -131,12 +131,12 @@ public partial class Cape : MeshInstance3D
     }
 
     private Transform3D AttachmentWorld()
-        => _skel.GlobalTransform * _skel.GetBoneGlobalPose(_rideBone) * _anchorLocal;
+        => _skelWorld * Pose(_rideBone) * _anchorLocal;
 
     private Transform3D AnchorWorld()
     {
         var posed = AttachmentWorld();
-        var heading = Flat(_skel.GlobalTransform.Basis * _restBasis.Z);
+        var heading = Flat(_skelWorld.Basis * _restBasis.Z);
         if (heading == Vector3.Zero) return posed;
         float pitch = Mathf.Clamp(posed.Basis.Z.Normalized().Y, -0.7f, 0.7f);
         var side = Vector3.Up.Cross(heading).Normalized();

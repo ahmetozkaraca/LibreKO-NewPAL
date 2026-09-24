@@ -7,6 +7,9 @@ namespace LibreKO;
 
 public partial class World
 {
+    private const string CharacterPartDir = "characters";
+    private const string ArmorPartDir = "items/armor";
+
     private static readonly int HelmetGearIndex =
         System.Array.IndexOf(InventoryConstants.VisualSlots, InventoryConstants.Head);
 
@@ -26,12 +29,12 @@ public partial class World
 
         int grafted = 0, missing = 0;
         string? faceStem = FacePartStem(race, face);
-        if (faceStem != null) { if (GraftPart(parts, 4, faceStem, "characters")) grafted++; else missing++; }
+        if (faceStem != null) { if (GraftPart(parts, 4, faceStem, CharacterPartDir)) grafted++; else missing++; }
 
         bool helmet = !hideHelmet && gear != null
                       && gear.Length > HelmetGearIndex && gear[HelmetGearIndex] > 0;
         if (!helmet && HairPartStem(race, HairCode.StyleOf(hair)) is { } hairStem
-            && GraftPart(parts, 5, hairStem, "characters"))
+            && GraftPart(parts, 5, hairStem, CharacterPartDir))
         {
             grafted++;
             if (HairCode.TintOf(hair) is { } tint) CharacterPreview.TintHair(parts[5], tint);
@@ -47,7 +50,7 @@ public partial class World
                 {
                     missing++; continue;
                 }
-                if (GraftPart(parts, pn, stem, "items/armor"))
+                if (GraftPart(parts, pn, stem, ArmorPartDir))
                 {
                     grafted++;
                     ItemShine.Apply(parts[pn], gear[gi], pn);
@@ -60,12 +63,12 @@ public partial class World
     private bool GraftPart(System.Collections.Generic.Dictionary<int, MeshInstance3D> parts, int partNode, string stem, string dir)
     {
         if (!parts.TryGetValue(partNode, out var target)) return false;
-        string resPath = $"res://assets/{dir}/{stem}.glb";
+        string resPath = PartPath(dir, stem);
 
         if (!_partCache.TryGetValue(resPath, out var c))
         {
             Mesh? m = null; Skin? sk = null;
-            if (ResourceLoader.Exists(resPath) && ResourceLoader.Load(resPath) is PackedScene scene)
+            if (SceneNow(resPath) is { } scene)
             {
                 var inst = scene.Instantiate<Node3D>();
                 var src = FindFirst<MeshInstance3D>(inst);
@@ -87,6 +90,39 @@ public partial class World
         target.Visible = true;
         target.MaterialOverlay = null;
         return true;
+    }
+
+    private static string PartPath(string dir, string stem) => $"res://assets/{dir}/{stem}.glb";
+
+    private void CollectLookPaths(List<string> into, bool npc, int race, int face, int hair, int[]? gear,
+                                  bool hideHelmet, int npcType, int npcId, int clanGrade)
+    {
+        CollectWeaponPaths(into, gear, npcType, npcId);
+        if (npc) return;
+
+        if (!_partsLoaded) { _partsIndex = LoadPartsIndex(); _partsLoaded = true; }
+        if (_partsIndex != null)
+        {
+            AddPartPath(into, FacePartStem(race, face), CharacterPartDir);
+            bool helmet = !hideHelmet && gear != null
+                          && gear.Length > HelmetGearIndex && gear[HelmetGearIndex] > 0;
+            if (!helmet) AddPartPath(into, HairPartStem(race, HairCode.StyleOf(hair)), CharacterPartDir);
+            if (gear != null)
+                foreach (var (gi, _) in ArmorSlotToPart)
+                {
+                    if (gi >= gear.Length || gear[gi] <= 0 || (hideHelmet && gi == HelmetGearIndex)) continue;
+                    AddPartPath(into, ArmorPartStem(gear[gi], race), ArmorPartDir);
+                }
+        }
+        CollectWingPaths(into, gear, _zone);
+        if (ClanGauntletPath(race, clanGrade, out _) is { } gauntlet) into.Add(gauntlet);
+    }
+
+    private void AddPartPath(List<string> into, string? stem, string dir)
+    {
+        if (stem == null) return;
+        string path = PartPath(dir, stem);
+        if (!_partCache.ContainsKey(path)) into.Add(path);
     }
 
     private static int PartNodeIndex(string nodeName)

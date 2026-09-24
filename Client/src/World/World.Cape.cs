@@ -507,6 +507,15 @@ public partial class World
     }
 
     private Label? _capeStats;
+    private double _capeBudgetAccum;
+
+    private void CapeBudgetTick(double delta, Vector3 camera)
+    {
+        _capeBudgetAccum += delta;
+        if (_capeBudgetAccum < CapeBudget.PassInterval && !Cape.ScheduleDue) return;
+        _capeBudgetAccum = 0;
+        Cape.Schedule(camera);
+    }
 
     private void RefreshAllCapes()
     {
@@ -519,7 +528,7 @@ public partial class World
     private void UpdateCapeStats()
     {
         if (_capeStats == null) return;
-        var cape = _selfVisual?.GetNodeOrNull<Cape>("Cape");
+        var cape = _selfVisual != null ? Cape.On(_selfVisual) : null;
         _capeStats.Text = cape == null
             ? "no cape on self"
             : $"cloth {cape.Resolution}\ncollider {cape.ColliderSegments()} shapes\n"
@@ -539,19 +548,13 @@ public partial class World
     {
         if (body == null || !GodotObject.IsInstanceValid(body)) return;
         var (id, dye) = ResolveCape(capeId, r, g, b, isGm);
-        var existing = body.GetNodeOrNull<Cape>("Cape");
+        var existing = Cape.On(body);
         if (!Cape.Enabled || !Cape.IsRenderable(id))
         {
-            existing?.QueueFree();
+            existing?.Remove();
             return;
         }
-        // A cape freed earlier this frame is still findable; detach it so the name is free to re-attach.
-        if (existing != null && existing.IsQueuedForDeletion())
-        {
-            body.RemoveChild(existing);
-            existing = null;
-        }
-        if (existing != null && GodotObject.IsInstanceValid(existing))
+        if (existing != null)
         {
             existing.SetCape(id, dye);
             return;
@@ -567,7 +570,7 @@ public partial class World
         var (id, _) = ResolveCape(me.CapeId, me.CapeR, me.CapeG, me.CapeB, gm);
         GD.Print($"[cape] self: sent={me.CapeId} worn={(Cape.IsRenderable(id) ? id : 0)} "
                + $"dye=({me.CapeR},{me.CapeG},{me.CapeB}) gm={gm} "
-               + $"cloth={_selfVisual?.GetNodeOrNull<Cape>("Cape")?.Resolution ?? "-"}");
+               + $"cloth={(_selfVisual != null ? Cape.On(_selfVisual)?.Resolution : null) ?? "-"}");
     }
 
     private static void DressEntityCape(Node3D body, EntitySnapshot info)
@@ -588,7 +591,7 @@ public partial class World
         if (_capeMyClan.InClan && _capeMyClan.ClanId == clanId && clanId != 0)
         {
             var me = Net.I.LastEnter;
-            DressCape(_selfVisual, capeId, r, g, b, me.Authority == 0, me.Race);
+            DressCape(_selfVisual, capeId, r, g, b, me.Authority == 0, me.Race, highDetail: true);
         }
     }
 }

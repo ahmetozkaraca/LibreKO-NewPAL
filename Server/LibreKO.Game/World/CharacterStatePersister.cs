@@ -103,6 +103,9 @@ public class CharacterStatePersister(
 
     private async Task<bool> StageAsync(AppDbContext db, UserSession session, CancellationToken cancellationToken)
     {
+        if (PhantomCrowd.IsPhantom(session))
+            return false;
+
         var character = await db.Characters.FindAsync([session.CharacterId], cancellationToken);
         if (character == null)
             return false;

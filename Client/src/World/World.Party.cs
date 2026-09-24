@@ -27,6 +27,13 @@ public partial class World
     private bool InParty => Net.I.InParty;
     private bool AmLeader => PartyMembers.Count > 0 && PartyMembers[0].CharId == _myId;
 
+    private static bool IsPartyMember(int charId)
+    {
+        foreach (var member in PartyMembers)
+            if (member.CharId == charId) return true;
+        return false;
+    }
+
     private void PartyInit()
     {
         BuildPartyPanel();

@@ -28,6 +28,6 @@ public partial class World
         }
         if (!_ents.TryGetValue(charId, out var e) || e.IsNpc) return;
         e.HelmetHidden = hidden;
-        RedressEntity(e);
+        QueueRedress(charId, e);
     }
 }
