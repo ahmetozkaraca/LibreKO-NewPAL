@@ -123,7 +123,10 @@ public partial class LoginNet : Node
             ErrorEvent?.Invoke(_conn.LastError ?? "connection failed");
         }
         while (_conn.Incoming.TryDequeue(out var p))
-            Handle(p);
+        {
+            try { Handle(p); }
+            finally { p.Release(); }
+        }
     }
 
     private void SendCryptionHandshake() => _conn.Send(new Packet(LoginOpcodes.LS_CRYPTION));

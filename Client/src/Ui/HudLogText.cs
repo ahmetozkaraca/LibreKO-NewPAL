@@ -9,6 +9,9 @@ public sealed partial class HudLogText : RichTextLabel
     private const float ScrollbarBottomInset = 22f;
     public bool ScrollbarOnLeft { get; init; }
     private bool? _wasScrollable;
+    private LogBuffer? _log;
+
+    public int LineCapacity { init => _log = new LogBuffer(value); }
 
     public override void _Ready()
     {
@@ -17,18 +20,52 @@ public sealed partial class HudLogText : RichTextLabel
         StyleTextPadding();
         StyleScrollbar();
         ConstrainScrollbar();
+        RefreshScrollbarThumb();
+
+        VScrollBar bar = GetVScrollBar();
+        Resized += ConstrainScrollbar;
+        bar.Changed += RefreshScrollbarThumb;
+        var deferred = (uint)ConnectFlags.Deferred;
+        bar.Connect(CanvasItem.SignalName.VisibilityChanged, Callable.From(ConstrainScrollbar), deferred);
+        bar.Connect(CanvasItem.SignalName.ItemRectChanged, Callable.From(ConstrainScrollbar), deferred);
+        SetProcess(_log is { Dirty: true });
+    }
+
+    public void AddLine(string bbcode)
+    {
+        _log?.Add(bbcode);
+        SetProcess(true);
     }
 
     public override void _Process(double delta)
     {
-        ConstrainScrollbar();
+        SetProcess(false);
+        if (_log is not { Dirty: true } log || !IsVisibleInTree()) return;
+
+        var update = log.TakeUpdate();
+        if (update.Rebuild != null)
+        {
+            Text = update.Rebuild;
+            return;
+        }
+        for (int i = 0; i < update.RemoveParagraphs; i++)
+            RemoveParagraph(0, true);
+        AppendText(update.Append);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationVisibilityChanged && _log is { Dirty: true } && IsVisibleInTree())
+            SetProcess(true);
+    }
+
+    private void RefreshScrollbarThumb()
+    {
         VScrollBar bar = GetVScrollBar();
         bool scrollable = bar.MaxValue > bar.Page + 0.5;
-        if (_wasScrollable != scrollable)
-        {
-            _wasScrollable = scrollable;
-            StyleScrollbarThumb(scrollable);
-        }
+        if (_wasScrollable == scrollable) return;
+        _wasScrollable = scrollable;
+        StyleScrollbarThumb(scrollable);
     }
 
     private void StyleScrollbar()
@@ -78,14 +115,18 @@ public sealed partial class HudLogText : RichTextLabel
     private void ConstrainScrollbar()
     {
         VScrollBar bar = GetVScrollBar();
+        var position = new Vector2(
+            ScrollbarOnLeft ? 2f : Mathf.Max(0f, Size.X - ScrollbarWidth - 2f),
+            ScrollbarTopInset);
+        var size = new Vector2(
+            ScrollbarWidth,
+            Mathf.Max(0f, Size.Y - ScrollbarTopInset - ScrollbarBottomInset));
+        if (bar.Visible && bar.Position == position && bar.Size == size) return;
+
         bar.Show();
         bar.SetAnchorsPreset(LayoutPreset.TopLeft);
         bar.CustomMinimumSize = new Vector2(ScrollbarWidth, 0);
-        bar.Position = new Vector2(
-            ScrollbarOnLeft ? 2f : Mathf.Max(0f, Size.X - ScrollbarWidth - 2f),
-            ScrollbarTopInset);
-        bar.Size = new Vector2(
-            ScrollbarWidth,
-            Mathf.Max(0f, Size.Y - ScrollbarTopInset - ScrollbarBottomInset));
+        bar.Position = position;
+        bar.Size = size;
     }
 }

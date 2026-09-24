@@ -53,6 +53,7 @@ public partial class Net
         int value = p.RemainingBytes >= 4 ? p.ReadInt()
                   : p.RemainingBytes >= 1 ? p.ReadByte()
                   : 0;
+        FlushMove(charId);
         StateChangeEvent?.Invoke(charId, type, value);
     }
 }

@@ -3,11 +3,10 @@ namespace LibreKO.Network;
 
 public sealed class KoConn : FramedConn
 {
-    protected override Packet? BuildIncoming(byte[] body)
+    protected override Packet? BuildIncoming(Packet raw)
     {
-        var packet = BuildPacket(body);
-        if (packet.GetOpcode() == (byte)GameOpcodes.GS_COMPRESS_PACKET)
-            return Packet.Decompress(packet);
-        return packet;
+        if (raw.GetOpcode() == (byte)GameOpcodes.GS_COMPRESS_PACKET)
+            return Packet.Decompress(raw);
+        return raw;
     }
 }

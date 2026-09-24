@@ -20,11 +20,24 @@ public partial class StatBar : Control
     public enum RibbonKind { None, Upper, Lower, Plain }
 
     private const float Skew = 14f;
+    private const float FlowWrapSeconds = 120f;
+    private const float RibbonRedrawsPerSecond = 20f;
+    private static readonly Vector2[] UpperSilhouette = { new(0, 0), new(251, 0), new(273, 23), new(23, 24) };
+    private static readonly Vector2[] LowerSilhouette = { new(13, 0), new(264, 1), new(245, 16), new(0, 15) };
     private readonly Color _fill;
     private readonly Label _text;
     private readonly RibbonKind _ribbon;
+    private readonly Vector2[] _plainSilhouette = new Vector2[4];
+    private readonly Vector2[] _filled = new Vector2[4];
+    private readonly Vector2[] _band = new Vector2[4];
+    private readonly Color[] _bandColors = new Color[4];
+    private readonly Vector2[] _border = new Vector2[5];
     private float _frac;
     private float _flowTime;
+    private int _flowFrame = -1;
+    private bool _hasValue;
+    private int _cur, _max;
+    private string? _fullText;
 
     public StatBar(Color fill, Vector2 size, RibbonKind ribbon = RibbonKind.None)
     {
@@ -41,18 +54,27 @@ public partial class StatBar : Control
         _text.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(_text);
         Resized += QueueRedraw;
+        VisibilityChanged += () => SetProcess(_ribbon != RibbonKind.None && IsVisibleInTree());
         SetProcess(_ribbon != RibbonKind.None);
     }
 
     public override void _Process(double delta)
     {
         if (_ribbon == RibbonKind.None) return;
-        _flowTime = Mathf.PosMod(_flowTime + (float)delta, 120f);
+        _flowTime = Mathf.PosMod(_flowTime + (float)delta, FlowWrapSeconds);
+        int frame = (int)(_flowTime * RibbonRedrawsPerSecond);
+        if (frame == _flowFrame) return;
+        _flowFrame = frame;
         QueueRedraw();
     }
 
     public void Set(int cur, int max)
     {
+        if (_hasValue && cur == _cur && max == _max) return;
+        _hasValue = true;
+        _cur = cur;
+        _max = max;
+        _fullText = null;
         _frac = max > 0 ? Mathf.Clamp((float)cur / max, 0f, 1f) : 0f;
         _text.Text = $"{cur} / {max}";
         QueueRedraw();
@@ -60,6 +82,9 @@ public partial class StatBar : Control
 
     public void SetFull(string text = "")
     {
+        if (!_hasValue && _fullText == text) return;
+        _hasValue = false;
+        _fullText = text;
         _frac = 1f;
         _text.Text = text;
         QueueRedraw();
@@ -135,52 +160,58 @@ public partial class StatBar : Control
                  new Color(0.62f, 0.56f, 0.38f, 0.55f), false, 1f);
     }
 
+    private Vector2[] RibbonSilhouette()
+    {
+        if (_ribbon == RibbonKind.Upper) return UpperSilhouette;
+        if (_ribbon == RibbonKind.Lower) return LowerSilhouette;
+        _plainSilhouette[0] = new Vector2(0, 0);
+        _plainSilhouette[1] = new Vector2(Size.X, 0);
+        _plainSilhouette[2] = new Vector2(Size.X, Size.Y);
+        _plainSilhouette[3] = new Vector2(0, Size.Y);
+        return _plainSilhouette;
+    }
+
+    private void DrawBand(Vector2[] quad, float top, float bottom, Color upper, Color lower)
+    {
+        _band[0] = quad[0].Lerp(quad[3], top);
+        _band[1] = quad[1].Lerp(quad[2], top);
+        _band[2] = quad[1].Lerp(quad[2], bottom);
+        _band[3] = quad[0].Lerp(quad[3], bottom);
+        _bandColors[0] = upper;
+        _bandColors[1] = upper;
+        _bandColors[2] = lower;
+        _bandColors[3] = lower;
+        DrawPolygon(_band, _bandColors);
+    }
+
     private void DrawRibbon()
     {
-        Vector2[] silhouette = _ribbon switch
-        {
-            RibbonKind.Upper => new Vector2[] { new(0, 0), new(251, 0), new(273, 23), new(23, 24) },
-            RibbonKind.Lower => new Vector2[] { new(13, 0), new(264, 1), new(245, 16), new(0, 15) },
-            _ => new Vector2[] { new(0, 0), new(Size.X, 0), new(Size.X, Size.Y), new(0, Size.Y) },
-        };
+        Vector2[] silhouette = RibbonSilhouette();
 
         DrawColoredPolygon(silhouette, new Color(0.035f, 0.038f, 0.040f, 0.90f));
 
         if (_frac > 0f)
         {
-            Vector2[] filled =
-            {
-                silhouette[0],
-                silhouette[0].Lerp(silhouette[1], _frac),
-                silhouette[3].Lerp(silhouette[2], _frac),
-                silhouette[3],
-            };
+            Vector2[] filled = _filled;
+            filled[0] = silhouette[0];
+            filled[1] = silhouette[0].Lerp(silhouette[1], _frac);
+            filled[2] = silhouette[3].Lerp(silhouette[2], _frac);
+            filled[3] = silhouette[3];
 
             Color edge = _fill.Darkened(_ribbon == RibbonKind.Lower ? 0.40f : 0.45f);
             float breathe = 0.19f + Mathf.Sin(_flowTime * 0.62f) * 0.025f;
             Color core = _fill.Lightened(_ribbon == RibbonKind.Upper ? breathe : breathe + 0.08f);
             DrawColoredPolygon(filled, edge);
 
-            Vector2 a = filled[0].Lerp(filled[3], 0.22f);
-            Vector2 b = filled[1].Lerp(filled[2], 0.22f);
-            Vector2 c = filled[1].Lerp(filled[2], 0.72f);
-            Vector2 d = filled[0].Lerp(filled[3], 0.72f);
-            DrawPolygon(new[] { a, b, c, d },
-                new[] { edge, edge, core, core });
-            Vector2 e = filled[0].Lerp(filled[3], 0.48f);
-            Vector2 f = filled[1].Lerp(filled[2], 0.48f);
-            Vector2 g = filled[1].Lerp(filled[2], 0.88f);
-            Vector2 j = filled[0].Lerp(filled[3], 0.88f);
-            DrawPolygon(new[] { e, f, g, j },
-                new[] { core, core, edge, edge });
+            DrawBand(filled, 0.22f, 0.72f, edge, core);
+            DrawBand(filled, 0.48f, 0.88f, core, edge);
 
             DrawRibbonTexture(filled);
         }
 
-        Vector2[] border =
-        {
-            silhouette[0], silhouette[1], silhouette[2], silhouette[3], silhouette[0],
-        };
+        Vector2[] border = _border;
+        for (int i = 0; i < silhouette.Length; i++) border[i] = silhouette[i];
+        border[^1] = silhouette[0];
         DrawPolyline(border, new Color(_fill, 0.13f), 3f, true);
         DrawPolyline(border, new Color(0.055f, 0.060f, 0.060f, 0.96f), 1.5f, true);
         DrawPolyline(border, new Color(0.56f, 0.48f, 0.27f, 0.48f), 0.75f, true);

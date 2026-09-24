@@ -45,8 +45,11 @@ public partial class AccountKick : Node
 
         while (_conn.Incoming.TryDequeue(out var packet))
         {
-            if (packet.GetOpcode() != (byte)GameOpcodes.GS_KICKOUT) continue;
-            Finish(packet.RemainingBytes > 0 ? (AccountKickCode)packet.ReadByte() : AccountKickCode.Done);
+            bool kickout = packet.GetOpcode() == (byte)GameOpcodes.GS_KICKOUT;
+            var code = kickout && packet.RemainingBytes > 0 ? (AccountKickCode)packet.ReadByte() : AccountKickCode.Done;
+            packet.Release();
+            if (!kickout) continue;
+            Finish(code);
             return;
         }
 

@@ -18,9 +18,10 @@ public sealed class LoginConn : FramedConn
         return body;
     }
 
-    protected override Packet? BuildIncoming(byte[] body)
+    protected override Packet? BuildIncoming(Packet raw)
     {
         var seed = _seed;
+        var body = raw.GetBytes();
         if (seed != null && LoginSeedCipher.LooksLikeProtectedPacket(body))
             body = LoginSeedCipher.Unprotect(body, seed);
 
@@ -31,6 +32,6 @@ public sealed class LoginConn : FramedConn
                 _seed = body[2..(2 + keyLen)];
         }
 
-        return BuildPacket(body);
+        return Packet.Wrap(body, body.Length);
     }
 }
