@@ -10,9 +10,13 @@ namespace LibreKO.Game.Catalog;
 internal sealed class CatalogContentFilter(
     IOptions<GameServerSettings> options,
     IHostEnvironment environment,
-    ILogger<CatalogContentFilter> logger) : IGameContentFilter, IContentCatalogSource
+    ILogger<CatalogContentFilter> logger) : IGameContentFilter, IContentCatalogSource, IItemRemap
 {
     public ContentCatalog? Current { get; private set; }
+
+    public int Resolve(int itemId) => Current?.Resolve(itemId) ?? itemId;
+
+    public bool IsRetired(int itemId) => Current?.IsRetired(itemId) ?? false;
 
     public IReadOnlyDictionary<int, ItemData> FilterItems(IReadOnlyDictionary<int, ItemData> items)
     {
@@ -30,6 +34,12 @@ internal sealed class CatalogContentFilter(
                 kept[itemId] = item;
             else
                 unknown.Add(itemId);
+        }
+
+        foreach (var (itemId, item) in items)
+        {
+            if (catalog.Keeps(itemId))
+                kept.TryAdd(itemId, item);
         }
 
         if (unknown.Count > 0)

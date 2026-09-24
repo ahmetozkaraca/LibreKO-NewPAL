@@ -1,10 +1,12 @@
-using LibreKO.Common.Domain.Services;
+﻿using LibreKO.Common.Domain.Services;
 using LibreKO.Quests.Catalog;
 
 namespace LibreKO.Game.Scripting;
 
-public sealed class GameDataQuestCatalog(IGameDataService gameData) : IQuestCatalog
+public sealed class GameDataQuestCatalog(IGameDataService gameData, IItemRemap itemRemap) : IQuestCatalog
 {
+    private const string RetiredItemName = "retired item";
+
     public bool KnowsItems => gameData.ItemTable.Count > 0;
     public bool KnowsExchanges => gameData.ItemExchangeTable.Count > 0;
     public bool KnowsQuests => false;
@@ -12,14 +14,18 @@ public sealed class GameDataQuestCatalog(IGameDataService gameData) : IQuestCata
     public bool KnowsZones => gameData.ZoneInfoTable.Count > 0;
     public bool KnowsText => false;
 
-    public string? ItemName(long itemId) =>
-        itemId is < int.MinValue or > int.MaxValue
-            ? null
-            : gameData.ItemTable.TryGetValue((int)itemId, out var item) ? item.Name : null;
+    public string? ItemName(long itemId)
+    {
+        if (itemId is < int.MinValue or > int.MaxValue)
+            return null;
+        if (gameData.ItemTable.TryGetValue(itemRemap.Resolve((int)itemId), out var item))
+            return item.Name;
+        return itemRemap.IsRetired((int)itemId) ? RetiredItemName : null;
+    }
 
     public bool ItemStacks(long itemId) =>
         itemId is >= int.MinValue and <= int.MaxValue
-            && gameData.ItemTable.TryGetValue((int)itemId, out var item) && item.Countable != 0;
+            && gameData.ItemTable.TryGetValue(itemRemap.Resolve((int)itemId), out var item) && item.Countable != 0;
 
     public string? ExchangeSummary(long exchangeId) =>
         exchangeId is < int.MinValue or > int.MaxValue

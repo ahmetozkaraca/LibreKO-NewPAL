@@ -78,13 +78,14 @@ public class ShoppingMallStoreService(
             .OrderBy(x => x.Id)
             .Select(x => new ShoppingMallPacketWriter.Category(x.Id, x.Name, x.Description))
             .ToListAsync();
-        var catalog = await db.PusItems.AsNoTracking()
+        var listed = await db.PusItems.AsNoTracking()
             .Where(x => x.Price > 0)
             .OrderBy(x => x.Id)
             .Select(x => new ShoppingMallPacketWriter.CatalogEntry(
                 x.Id, x.ItemId, x.Name, x.Description,
                 x.Category, x.Price))
             .ToListAsync();
+        var catalog = listed.Where(entry => gameData.GetItem(entry.ItemId) != null).ToList();
 
         await session.Client.SendPacket(ShoppingMallPacketWriter.Catalog(StoreOpen, StoreCatalog, catalog));
         await session.Client.SendPacket(ShoppingMallPacketWriter.Categories(StoreOpen, StoreCategories, categories));

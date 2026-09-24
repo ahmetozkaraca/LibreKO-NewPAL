@@ -1,4 +1,4 @@
-using LibreKO.Common.Infrastructure.Network;
+﻿using LibreKO.Common.Infrastructure.Network;
 
 namespace LibreKO.Game.Protocol.Writers;
 
@@ -7,17 +7,25 @@ public sealed class NpcServicePacketWriter
     public const byte ClanCapeSub = 20;
     public const byte ClassChangeOpenSub = 1;
 
-    public static Packet TradeNpc(int sellingGroup)
-    {
-        var packet = new Packet(GameOpcodes.GS_TRADE_NPC);
-        packet.WriteInt(sellingGroup);
-        return packet;
-    }
+    public readonly record struct ShopEntry(byte Line, byte Index, int ItemId);
 
-    public static Packet RepairNpc(int sellingGroup)
+    public static Packet TradeNpc(int sellingGroup, IReadOnlyList<ShopEntry> entries) =>
+        Shop(GameOpcodes.GS_TRADE_NPC, sellingGroup, entries);
+
+    public static Packet RepairNpc(int sellingGroup, IReadOnlyList<ShopEntry> entries) =>
+        Shop(GameOpcodes.GS_REPAIR_NPC, sellingGroup, entries);
+
+    private static Packet Shop(GameOpcodes opcode, int sellingGroup, IReadOnlyList<ShopEntry> entries)
     {
-        var packet = new Packet(GameOpcodes.GS_REPAIR_NPC);
+        var packet = new Packet(opcode);
         packet.WriteInt(sellingGroup);
+        packet.WriteUShort(checked((ushort)entries.Count));
+        foreach (var entry in entries)
+        {
+            packet.WriteByte(entry.Line);
+            packet.WriteByte(entry.Index);
+            packet.WriteInt(entry.ItemId);
+        }
         return packet;
     }
 

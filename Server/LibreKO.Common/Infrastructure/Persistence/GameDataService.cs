@@ -11,6 +11,7 @@ namespace LibreKO.Common.Infrastructure.Persistence;
 public class GameDataService(
     IServiceScopeFactory scopeFactory,
     IGameContentFilter contentFilter,
+    IItemRemap itemRemap,
     ILogger<GameDataService> logger) : IGameDataService
 {
     private readonly SemaphoreSlim _loadLock = new(1, 1);
@@ -47,7 +48,8 @@ public class GameDataService(
     private IReadOnlyDictionary<(short NpcType, int TrapNumber), int> _eventTriggersByNpc = new Dictionary<(short, int), int>();
     private IReadOnlyDictionary<(int SellingGroup, byte Line, byte Index), SellingGroupItemData> _sellingGroupItems =
         new Dictionary<(int, byte, byte), SellingGroupItemData>();
-    private IReadOnlySet<int> _sellingGroups = new HashSet<int>();
+    private IReadOnlyDictionary<int, IReadOnlyList<SellingGroupItemData>> _sellingGroups =
+        new Dictionary<int, IReadOnlyList<SellingGroupItemData>>();
     public IReadOnlyDictionary<(short Index, bool IsMonster), NpcItemData> NpcItemTable { get; private set; } = new Dictionary<(short, bool), NpcItemData>();
     public IReadOnlyDictionary<int, int[]> MakeItemGroupTable { get; private set; } = new Dictionary<int, int[]>();
     public IReadOnlyDictionary<int, AttendanceRewardData> AttendanceRewardTable { get; private set; } = new Dictionary<int, AttendanceRewardData>();
@@ -212,7 +214,10 @@ public class GameDataService(
         return _sellingGroupItems.TryGetValue((sellingGroup, line, index), out var item) ? item : null;
     }
 
-    public bool HasSellingGroup(int sellingGroup) => _sellingGroups.Contains(sellingGroup);
+    public bool HasSellingGroup(int sellingGroup) => _sellingGroups.ContainsKey(sellingGroup);
+
+    public IReadOnlyList<SellingGroupItemData> GetSellingGroupItems(int sellingGroup) =>
+        _sellingGroups.TryGetValue(sellingGroup, out var items) ? items : [];
 
     public int GetPremiumProperty(byte premiumType, PremiumPropertyType property)
     {
@@ -284,21 +289,28 @@ public class GameDataService(
             SetItemTable = await LoadDictionaryAsync(db.SetItems, x => x.SetIndex, "set item entries", cancellationToken);
 
             ItemExchangeTable = await LoadDictionaryAsync(db.ItemExchanges, x => x.Index, "item exchange entries", cancellationToken);
+            itemRemap.RemapExchanges(ItemExchangeTable.Values);
             ItemExchangeExpTable = LoadSeedDictionary(new ItemExchangeExpSeed(), x => x.Index, "item exchange extra reward entries");
+            itemRemap.RemapExchangeBonuses(ItemExchangeExpTable.Values);
 
-            var miningExchanges = new MiningExchangeSeed().GetSeedData().ToList();
+            var miningExchanges = itemRemap.RemapMiningExchanges(new MiningExchangeSeed().GetSeedData());
             MiningExchangesByOreNpc = miningExchanges.ToLookup(x => (x.OreType, x.NpcId));
             logger.LogInformation("Loaded {Count} mining exchange entries", miningExchanges.Count);
 
-            var miningFishingItems = new MiningFishingItemSeed().GetSeedData()
+            var gatherRewards = new MiningFishingItemSeed().GetSeedData().ToList();
+            itemRemap.RemapGatherRewards(gatherRewards);
+            var miningFishingItems = gatherRewards
                 .Where(x => x.SuccessRate > 0 && x.GiveItemNum > 0)
                 .ToList();
             MiningFishingItemsByPool = miningFishingItems.ToLookup(x => (x.Type, x.UseItemType, x.WarStatus));
             logger.LogInformation("Loaded {Count} mining and fishing reward entries", miningFishingItems.Count);
 
-            _sellingGroupItems = LoadSeedDictionary(
-                new SellingGroupItemSeed(), x => (x.SellingGroup, x.Line, x.Index), "selling group entries");
-            _sellingGroups = _sellingGroupItems.Keys.Select(key => key.SellingGroup).ToHashSet();
+            var shopRows = itemRemap.RemapShops(new SellingGroupItemSeed().GetSeedData());
+            logger.LogInformation("Loaded {Count} selling group entries", shopRows.Count);
+            _sellingGroupItems = shopRows.ToDictionary(x => (x.SellingGroup, x.Line, x.Index));
+            _sellingGroups = shopRows
+                .GroupBy(x => x.SellingGroup)
+                .ToDictionary(group => group.Key, group => (IReadOnlyList<SellingGroupItemData>)group.ToList());
 
             var eventTriggers = await LoadListAsync(db.EventTriggers, "event trigger entries", cancellationToken);
             EventTriggerTable = eventTriggers.ToDictionary(x => x.Index);
@@ -306,10 +318,14 @@ public class GameDataService(
                 .GroupBy(x => (x.NpcType, x.NpcId))
                 .ToDictionary(group => group.Key, group => group.First().TriggerNum);
             NpcItemTable = await LoadDictionaryAsync(db.NpcItems, x => (x.Index, x.IsMonster), "monster drop table entries", cancellationToken);
+            itemRemap.RemapDrops(NpcItemTable.Values);
             var makeItemGroups = await LoadListAsync(db.MakeItemGroups, "make-item-group entries", cancellationToken);
-            MakeItemGroupTable = makeItemGroups.ToDictionary(group => group.GroupNum, group => group.GetItems());
-            AttendanceRewardTable = await LoadDictionaryAsync(db.AttendanceRewards, x => x.Slot, "attendance reward entries", cancellationToken);
+            MakeItemGroupTable = makeItemGroups.ToDictionary(group => group.GroupNum, group => itemRemap.RemapPool(group.GetItems()));
+            AttendanceRewardTable = itemRemap
+                .RemapAttendance(await LoadListAsync(db.AttendanceRewards, "attendance reward entries", cancellationToken))
+                .ToDictionary(x => x.Slot);
             AchievementTable = await LoadDictionaryAsync(db.Achievements, x => x.Id, "achievements", cancellationToken);
+            itemRemap.RemapAchievements(AchievementTable.Values);
             AchievementTitleTable = await LoadDictionaryAsync(db.AchievementTitles, x => x.Id, "achievement titles", cancellationToken);
             if (NpcItemTable.Count > 0 && !NpcItemTable.Values.Any(row => row.HasAnyDrop))
             {
@@ -331,17 +347,30 @@ public class GameDataService(
             ZoneInfoTable = await LoadDictionaryAsync(db.ZoneInfos, x => x.ZoneNo, "zone info entries", cancellationToken);
             GameEventsByZone = await LoadLookupAsync(db.GameEvents, x => x.ZoneNum, "game events", cancellationToken);
             CollectionRaceTable = await LoadDictionaryAsync(db.CollectionRaces, x => x.Id, "collection races", cancellationToken);
-            CollectionRaceObjectivesByRace = await LoadLookupAsync(db.CollectionRaceObjectives.OrderBy(x => x.Ordinal), x => x.RaceId, "collection race objectives", cancellationToken);
-            CollectionRaceRewardsByRace = await LoadLookupAsync(db.CollectionRaceRewards, x => x.RaceId, "collection race rewards", cancellationToken);
+            var raceObjectives = await LoadListAsync(db.CollectionRaceObjectives.OrderBy(x => x.Ordinal), "collection race objectives", cancellationToken);
+            itemRemap.RemapRaceObjectives(raceObjectives);
+            CollectionRaceObjectivesByRace = raceObjectives.ToLookup(x => x.RaceId);
+            CollectionRaceRewardsByRace = itemRemap
+                .RemapRaceRewards(await LoadListAsync(db.CollectionRaceRewards, "collection race rewards", cancellationToken))
+                .ToLookup(x => x.RaceId);
             CollectionRaceSchedulesByRace = await LoadLookupAsync(db.CollectionRaceSchedules, x => x.RaceId, "collection race schedules", cancellationToken);
             LotteryEventTable = await LoadDictionaryAsync(db.LotteryEvents, x => x.Id, "lottery events", cancellationToken);
-            LotteryRewardsByEvent = await LoadLookupAsync(db.LotteryRewards.OrderBy(x => x.Place), x => x.LotteryId, "lottery rewards", cancellationToken);
+            itemRemap.RemapLotteryEvents(LotteryEventTable.Values);
+            LotteryRewardsByEvent = itemRemap
+                .RemapLotteryRewards(await LoadListAsync(db.LotteryRewards.OrderBy(x => x.Place), "lottery rewards", cancellationToken))
+                .ToLookup(x => x.LotteryId);
             LotterySchedulesByEvent = await LoadLookupAsync(db.LotterySchedules, x => x.LotteryId, "lottery schedules", cancellationToken);
             RewardQuestTable = await LoadDictionaryAsync(db.RewardQuests, x => x.Id, "reward quests", cancellationToken);
             RewardQuestTargetsByNpc = await LoadLookupAsync(db.RewardQuestTargets, x => x.NpcId, "reward quest targets", cancellationToken);
-            RewardQuestItemsByQuest = await LoadLookupAsync(db.RewardQuestItems, x => x.QuestId, "reward quest item requirements", cancellationToken);
-            RewardQuestRewardsByQuest = await LoadLookupAsync(db.RewardQuestRewards, x => x.QuestId, "reward quest rewards", cancellationToken);
-            RewardPrizesByPool = await LoadLookupAsync(db.RewardPrizes, x => x.Pool, "reward prizes", cancellationToken);
+            var rewardQuestItems = await LoadListAsync(db.RewardQuestItems, "reward quest item requirements", cancellationToken);
+            itemRemap.RemapRewardQuestItems(rewardQuestItems);
+            RewardQuestItemsByQuest = rewardQuestItems.ToLookup(x => x.QuestId);
+            RewardQuestRewardsByQuest = itemRemap
+                .RemapRewardQuestRewards(await LoadListAsync(db.RewardQuestRewards, "reward quest rewards", cancellationToken))
+                .ToLookup(x => x.QuestId);
+            RewardPrizesByPool = itemRemap
+                .RemapPrizes(await LoadListAsync(db.RewardPrizes, "reward prizes", cancellationToken))
+                .ToLookup(x => x.Pool);
             SiegeWarfare = await db.SiegeWarfare.AsNoTracking().OrderBy(x => x.CastleIndex).FirstOrDefaultAsync(cancellationToken);
             if (SiegeWarfare != null)
                 logger.LogInformation("Loaded siege warfare data (castle owner: clan {ClanId})", SiegeWarfare.MasterKnights);

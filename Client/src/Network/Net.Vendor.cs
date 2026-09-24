@@ -11,17 +11,13 @@ public enum ItemTradeResult : byte
 
 public partial class Net
 {
-    public event Action<int>? TradeNpcEvent;
+    public event Action<ShopList>? TradeNpcEvent;
 
     public event Action<bool, int, int, int>? ItemTradeResultEvent;
 
     public event Action? ItemTradeMovedEvent;
 
-    private void HandleTradeNpc(Packet p)
-    {
-        if (p.RemainingBytes < 4) return;
-        TradeNpcEvent?.Invoke(p.ReadInt());
-    }
+    private void HandleTradeNpc(Packet p) => TradeNpcEvent?.Invoke(ShopList.Read(p));
 
     private void HandleItemTrade(Packet p)
     {

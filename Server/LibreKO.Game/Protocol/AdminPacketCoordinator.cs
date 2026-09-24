@@ -3,6 +3,7 @@ using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Common.Infrastructure.Persistence.Seed;
+using LibreKO.Game.Catalog;
 using LibreKO.Game.Scripting;
 using LibreKO.Game.World;
 using Microsoft.Extensions.DependencyInjection;
@@ -43,6 +44,7 @@ public class AdminPacketCoordinator(
     ICollectionRaceService collectionRaceService,
     INpcSummonService npcSummonService,
     ILotteryService lotteryService,
+    IItemRemap itemRemap,
     ILogger<AdminPacketCoordinator> logger) : IAdminPacketCoordinator
 {
     private const int MaxGmSummonCount = 50;
@@ -1234,6 +1236,12 @@ public class AdminPacketCoordinator(
         var count = 1;
         if (giveParts.Length > 1 && int.TryParse(giveParts[1], out var c))
             count = Math.Clamp(c, 1, 9999);
+
+        if (RemovedItemNotice.For(itemRemap, itemId) is { } removed)
+        {
+            await SendNoticeAsync(session, removed);
+            return;
+        }
 
         var itemData = gameDataService.GetItem(itemId);
         if (itemData == null)

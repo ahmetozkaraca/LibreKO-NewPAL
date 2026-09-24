@@ -1,5 +1,7 @@
 ﻿using LibreKO.Common.Domain.Entities.GameData;
+using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
+using LibreKO.Common.Infrastructure.Persistence;
 using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
 using LibreKO.Quests.Binding;
@@ -18,8 +20,12 @@ public sealed class QuestScriptHost(
     IQuestDefinitionSource? objectives = null,
     TimeProvider? clock = null,
     Func<int, string>? monsterName = null,
-    QuestProgram? notificationProgram = null) : IQuestHost
+    QuestProgram? notificationProgram = null,
+    IItemRemap? itemRemap = null) : IQuestHost
 {
+    private const string ItemArgument = "item";
+
+    private readonly IItemRemap _items = itemRemap ?? IdentityItemRemap.Instance;
     private readonly List<string> _unsupported = [];
     private readonly List<(int ItemId, int Count)> _granted = [];
 
@@ -45,9 +51,10 @@ public sealed class QuestScriptHost(
     public bool IsKing => context.Player.IsKing(0);
     public bool ActionFailed => context.ActionFailed;
 
-    public int ItemCount(int itemId) => context.Items.HowmuchItem(0, itemId);
+    public int ItemCount(int itemId) => context.Items.HowmuchItem(0, _items.Required(itemId));
     public int PlayerFreeSlots => context.Items.GetCountEmptySlot(0);
-    public bool HasRoomForItem(int itemId, int count) => context.Items.IsRoomForItem(0, itemId, count) >= 0;
+    public bool HasRoomForItem(int itemId, int count) =>
+        Vanishes(itemId) || context.Items.IsRoomForItem(0, _items.Resolve(itemId), count) >= 0;
     public bool CanReceiveStacks(int count) => context.Items.CheckGiveSlot(0, count);
     public int PlayerWeight => context.Player.CheckWeight(0);
     public long PlayerExperience => session.Experience;
@@ -123,7 +130,8 @@ public sealed class QuestScriptHost(
         var now = (clock ?? TimeProvider.System).GetUtcNow();
         var nextReset = view.Text.Daily
             ? new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero).ToUnixTimeSeconds() : 0;
-        context.QueuedPackets.Add(QuestPacketWriter.View(view, npcId, open, nextReset, Localize, monsterName, notification));
+        context.QueuedPackets.Add(QuestPacketWriter.View(
+            view with { Rewards = Displayed(view.Rewards) }, npcId, open, nextReset, Localize, monsterName, notification));
     }
 
     private void SetTopics(DialogStyle style, IReadOnlyList<DialogButton> buttons)
@@ -171,8 +179,11 @@ public sealed class QuestScriptHost(
                 context.Quest.SetQuestState(questId, 0, declared is { Groups.Count: > 0 });
         });
     }
-    public void GiveItem(int itemId, int count, int rentalHours) =>
-        context.Items.GiveItem(0, itemId, count, rentalHours);
+    public void GiveItem(int itemId, int count, int rentalHours)
+    {
+        if (!Vanishes(itemId))
+            context.Items.GiveItem(0, _items.Resolve(itemId), count, rentalHours);
+    }
 
     public void GivePremium(int premiumType, int days) =>
         context.Character.GivePremium(0, premiumType, days);
@@ -187,7 +198,7 @@ public sealed class QuestScriptHost(
 
     public void SetDrakiRift(int stage, int subStage) =>
         context.Character.SetDrakiRift(0, stage, subStage);
-    public void TakeItem(int itemId, int count) => context.Items.RobItem(0, itemId, count);
+    public void TakeItem(int itemId, int count) => context.Items.RobItem(0, _items.Required(itemId), count);
     public void GiveGold(int amount) => context.Items.GoldGain(0, amount);
     public void TakeGold(int amount) => context.Items.GoldLose(0, amount);
     public void GiveExp(int amount) => context.Character.ExpChange(0, amount);
@@ -227,14 +238,13 @@ public sealed class QuestScriptHost(
                 QuestActionKind.GiveGold or QuestActionKind.TakeGold => InventoryConstants.ItemGold,
                 QuestActionKind.GiveExperience => InventoryConstants.ItemExperience,
                 QuestActionKind.GiveNationalPoints or QuestActionKind.TakeNationalPoints => InventoryConstants.ItemLadderPoint,
-                _ => action.Arguments.GetInt("item")
+                _ => action.Arguments.GetInt(ItemArgument)
             };
             var count = action.Arguments.GetInt("amount", action.Arguments.GetInt("count", 1));
-            if (action.Kind is QuestActionKind.TakeItem or QuestActionKind.TakeGold
-                or QuestActionKind.TakeNationalPoints)
-                take.Add((id, count));
-            else
-                give.Add((id, count, QuestInterpreter.RentalHours(action.Arguments)));
+            if (IsTake(action))
+                take.Add((_items.Required(id), count));
+            else if (!Vanishes(id))
+                give.Add((_items.Resolve(id), count, QuestInterpreter.RentalHours(action.Arguments)));
         }
         if (promotions > 0
             && !(mastered ? context.Character.CanPromoteUser : context.Character.CanPromoteUserNovice))
@@ -265,7 +275,28 @@ public sealed class QuestScriptHost(
     public void RunMiningExchange(int oreType) =>
         CheckExchangeResult(context.Items.RunMiningExchange(0, oreType));
     public void RunGenieExchange(int itemId, int hours) =>
-        CheckExchangeResult(context.Items.GenieExchange(0, itemId, hours));
+        CheckExchangeResult(context.Items.GenieExchange(0, _items.Required(itemId), hours));
+
+    private bool Vanishes(int itemId) => itemId != 0 && _items.Resolve(itemId) == 0;
+
+    private static bool IsTake(BoundStatement.Action action) =>
+        action.Kind is QuestActionKind.TakeItem or QuestActionKind.TakeGold or QuestActionKind.TakeNationalPoints;
+
+    private QuestRewards Displayed(QuestRewards rewards) =>
+        rewards with { Transfers = Displayed(rewards.Transfers), Options = Displayed(rewards.Options) };
+
+    private List<BoundStatement.Action> Displayed(IReadOnlyList<BoundStatement.Action> actions) =>
+        [.. actions
+            .Where(action => !action.Arguments.Has(ItemArgument) || IsTake(action)
+                || !Vanishes(action.Arguments.GetInt(ItemArgument)))
+            .Select(action => action.Arguments.Has(ItemArgument)
+                ? action with { Arguments = WithItem(action.Arguments, IsTake(action)
+                    ? _items.Required(action.Arguments.GetInt(ItemArgument))
+                    : _items.Resolve(action.Arguments.GetInt(ItemArgument))) }
+                : action)];
+
+    private static ArgumentSet WithItem(ArgumentSet arguments, int itemId) =>
+        new(new Dictionary<string, long>(arguments.Values, StringComparer.OrdinalIgnoreCase) { [ItemArgument] = itemId });
 
     private void CheckExchangeResult(bool succeeded)
     {

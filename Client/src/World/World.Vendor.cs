@@ -2,6 +2,7 @@
 using System.Globalization;
 using Godot;
 using LibreKO.Domain;
+using LibreKO.Network;
 
 namespace LibreKO;
 
@@ -17,6 +18,7 @@ public partial class World
     private bool _buyAmountShown;
 
     private int _vendorGroup;
+    private ShopEntry[] _vendorItems = [];
     private int _vendorNpcId;
     private string _vendorNpcName = "Merchant";
 
@@ -38,7 +40,7 @@ public partial class World
     private Label _buyAmountName = null!, _buyAmountUnit = null!, _buyAmountTotal = null!;
     private SpinBox _buyAmountSpin = null!;
     private Button _buyAmountOk = null!;
-    private ItemData.SellEntry? _buyAmountEntry;
+    private ShopEntry? _buyAmountEntry;
 
     private void VendorInit()
     {
@@ -168,13 +170,13 @@ public partial class World
         buttons.AddChild(_buyAmountOk);
     }
 
-    private void OpenBuyAmount(ItemData.SellEntry entry, ItemData.Item def)
+    private void OpenBuyAmount(ShopEntry entry, ItemData.Item def)
     {
         HideItemTooltip();
         _buyAmountEntry = entry;
-        _buyAmountIcon.Texture = ItemData.Icon(entry.Id);
-        _buyAmountName.Text = ItemData.DisplayName(entry.Id);
-        _buyAmountUnit.Text = $"{ItemData.BuyPrice(entry.Id):n0} gold each";
+        _buyAmountIcon.Texture = ItemData.Icon(entry.ItemId);
+        _buyAmountName.Text = ItemData.DisplayName(entry.ItemId);
+        _buyAmountUnit.Text = $"{ItemData.BuyPrice(entry.ItemId):n0} gold each";
         SetBuyAmount(1);
         _buyAmountLayer.Visible = true;
         _buyAmountShown = true;
@@ -208,14 +210,14 @@ public partial class World
     private void RefreshBuyAmount()
     {
         if (_buyAmountEntry is not { } entry) return;
-        var def = ItemData.Get(entry.Id);
+        var def = ItemData.Get(entry.ItemId);
         if (def == null) return;
         int count = BuyAmountCount();
 
-        bool ok = CanBuy(entry.Id, count, out _, out _, out string problem);
+        bool ok = CanBuy(entry.ItemId, count, out _, out _, out string problem);
         _buyAmountOk.Disabled = !ok;
         _buyAmountTotal.Text = ok
-            ? $"Total {(long)ItemData.BuyPrice(entry.Id) * count:n0} gold   ·   {(long)def.Weight * count / 10f:0.0} wt"
+            ? $"Total {(long)ItemData.BuyPrice(entry.ItemId) * count:n0} gold   ·   {(long)def.Weight * count / 10f:0.0} wt"
               + $"   ·   load {CarriedWeight() / 10f:0.0} / {Sheet.MaxWeight / 10f:0.0}"
             : problem;
         _buyAmountTotal.AddThemeColorOverride("font_color", ok ? UiTheme.TextLo : new Color("ff6a6a"));
@@ -248,9 +250,10 @@ public partial class World
         return box;
     }
 
-    private void OnVendorOpen(int sellingGroup)
+    private void OnVendorOpen(ShopList shop)
     {
-        _vendorGroup = sellingGroup;
+        _vendorGroup = shop.SellingGroup;
+        _vendorItems = shop.Entries;
         _tradeInFlight = false;
         CloseNpcDialog();
         _vendorPanel.Title = _vendorNpcName;
@@ -277,16 +280,16 @@ public partial class World
         HideItemTooltip();
         foreach (var c in _vendorBuyList.GetChildren()) c.QueueFree();
         int shown = 0;
-        foreach (var entry in ItemData.SellGroup(_vendorGroup))
+        foreach (var entry in _vendorItems)
         {
-            var def = ItemData.Get(entry.Id);
+            var def = ItemData.Get(entry.ItemId);
             if (def == null) continue;
             var captured = entry;
             _vendorBuyList.AddChild(BuildTradeRow(
-                entry.Id, $"{ItemData.BuyPrice(entry.Id):n0} gold", "Buy",
+                entry.ItemId, $"{ItemData.BuyPrice(entry.ItemId):n0} gold", "Buy",
                 () => BuyItem(captured),
                 () => BuyItem(captured),
-                -1, TooltipItem(entry.Id)));
+                -1, TooltipItem(entry.ItemId)));
             shown++;
         }
         if (shown == 0)
@@ -370,31 +373,31 @@ public partial class World
         return row;
     }
 
-    private void BuyItem(ItemData.SellEntry entry)
+    private void BuyItem(ShopEntry entry)
     {
         if (_tradeInFlight || _selfDead) return;
-        var def = ItemData.Get(entry.Id);
+        var def = ItemData.Get(entry.ItemId);
         if (def == null) return;
 
         if (def.Countable != 0) OpenBuyAmount(entry, def);
         else BuyAmount(entry, 1);
     }
 
-    private void BuyAmount(ItemData.SellEntry entry, int count)
+    private void BuyAmount(ShopEntry entry, int count)
     {
         if (_tradeInFlight || _selfDead) return;
-        var def = ItemData.Get(entry.Id);
+        var def = ItemData.Get(entry.ItemId);
         if (def == null) return;
         count = Mathf.Clamp(count, 1, Inventory.StackMax);
 
-        if (!CanBuy(entry.Id, count, out int dest, out bool stack, out string problem))
+        if (!CanBuy(entry.ItemId, count, out int dest, out bool stack, out string problem))
         { SetVendorStatus(problem, true); return; }
 
-        _pendingTrade = new PendingTrade { Buy = true, ItemId = entry.Id, AbsSlot = dest, Count = count, Stack = stack };
+        _pendingTrade = new PendingTrade { Buy = true, ItemId = entry.ItemId, AbsSlot = dest, Count = count, Stack = stack };
         _tradeInFlight = true;
         SetVendorStatus("", false);
-        Net.I.SendVendorBuy(_vendorGroup, _vendorNpcId, entry.Id, (byte)(dest - GridStart), (ushort)count,
-            (byte)entry.Line, (byte)entry.List);
+        Net.I.SendVendorBuy(_vendorGroup, _vendorNpcId, entry.ItemId, (byte)(dest - GridStart), (ushort)count,
+            entry.Line, entry.Index);
     }
 
     private bool CanBuy(int itemId, int count, out int dest, out bool stack, out string problem)

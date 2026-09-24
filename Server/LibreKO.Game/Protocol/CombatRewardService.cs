@@ -1,4 +1,5 @@
-﻿using LibreKO.Common.Domain.Services;
+﻿using LibreKO.Common.Domain.Entities.GameData;
+using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Configuration;
 using LibreKO.Game.World;
@@ -215,7 +216,7 @@ public class CombatRewardService(
 
     private int ResolveDropItem(int dropValue)
     {
-        if (dropValue >= 100_000_000)
+        if (dropValue >= NpcItemData.FirstDirectItem)
             return dropValue;
 
         if (dropValue >= 100)

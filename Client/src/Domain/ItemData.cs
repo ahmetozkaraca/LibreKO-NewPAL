@@ -84,13 +84,6 @@ public static class ItemData
         public int PoisonDamage;
     }
 
-    public sealed class SellEntry
-    {
-        public int Id;
-        public int Line;
-        public int List;
-    }
-
     public const int SaleTypeLow = 0;
     public const int SaleTypeFull = 1;
     public const int SaleTypeLowNoRepair = 2;
@@ -130,7 +123,6 @@ public static class ItemData
     }
 
     private static readonly Dictionary<int, Item> _items = new();
-    private static readonly Dictionary<int, List<SellEntry>> _sell = new();
     private static readonly Dictionary<int, int[]> _pieces = new();
     private static readonly Dictionary<int, (int ItemId, int Count)> _attendance = new();
     private static readonly Dictionary<int, (string Title, string Body)> _help = new();
@@ -154,7 +146,6 @@ public static class ItemData
         var d = parsed.AsGodotDictionary();
         LoadTexts(d);
         LoadExtensions(d);
-        LoadSellGroups(d);
         LoadPieceRewards(d);
         LoadAttendance(d);
         LoadUiHelp(d);
@@ -257,25 +248,6 @@ public static class ItemData
         }
     }
 
-    private static void LoadSellGroups(Godot.Collections.Dictionary root)
-    {
-        if (!root.TryGetValue("_sell", out var sv) || sv.VariantType != Variant.Type.Dictionary) return;
-        var groups = sv.AsGodotDictionary();
-        foreach (var key in groups.Keys)
-        {
-            if (!int.TryParse(key.AsString(), out int group)) continue;
-            var arr = groups[key].AsGodotArray();
-            var list = new List<SellEntry>(arr.Count);
-            foreach (var e in arr)
-            {
-                var t = e.AsGodotArray();
-                if (t.Count < 3) continue;
-                list.Add(new SellEntry { Id = t[0].AsInt32(), Line = t[1].AsInt32(), List = t[2].AsInt32() });
-            }
-            _sell[group] = list;
-        }
-    }
-
     private static void LoadPieceRewards(Godot.Collections.Dictionary root)
     {
         if (!root.TryGetValue("_pieces", out var pv) || pv.VariantType != Variant.Type.Dictionary) return;
@@ -338,12 +310,6 @@ public static class ItemData
     {
         EnsureLoaded();
         return _help.TryGetValue(id, out var entry) ? entry : ("", "");
-    }
-
-    public static IReadOnlyList<SellEntry> SellGroup(int group)
-    {
-        EnsureLoaded();
-        return _sell.TryGetValue(group, out var l) ? l : (IReadOnlyList<SellEntry>)System.Array.Empty<SellEntry>();
     }
 
     public static IEnumerable<Item> All()

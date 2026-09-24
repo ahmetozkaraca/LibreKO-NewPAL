@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace LibreKO.Common.Domain.Entities.GameData;
@@ -6,6 +6,7 @@ namespace LibreKO.Common.Domain.Entities.GameData;
 public class NpcItemData
 {
     public const int DropSlots = 7;
+    public const int FirstDirectItem = 100_000_000;
 
     public short Index { get; set; }
     public bool IsMonster { get; set; }
