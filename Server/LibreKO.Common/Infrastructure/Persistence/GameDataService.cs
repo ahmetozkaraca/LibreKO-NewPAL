@@ -8,7 +8,10 @@ using Microsoft.Extensions.Logging;
 
 namespace LibreKO.Common.Infrastructure.Persistence;
 
-public class GameDataService(IServiceScopeFactory scopeFactory, ILogger<GameDataService> logger) : IGameDataService
+public class GameDataService(
+    IServiceScopeFactory scopeFactory,
+    IGameContentFilter contentFilter,
+    ILogger<GameDataService> logger) : IGameDataService
 {
     private readonly SemaphoreSlim _loadLock = new(1, 1);
 
@@ -253,7 +256,8 @@ public class GameDataService(IServiceScopeFactory scopeFactory, ILogger<GameData
             WarnOnIncompleteLevelTable();
             CoefficientTable = await LoadDictionaryAsync(db.Coefficients, x => x.ClassId, "coefficient entries", cancellationToken);
             StartPositionTable = await LoadDictionaryAsync(db.StartPositions, x => x.ZoneId, "start position entries", cancellationToken);
-            ItemTable = await LoadDictionaryAsync(db.Items, x => x.Num, "item entries", cancellationToken);
+            ItemTable = contentFilter.FilterItems(
+                await LoadDictionaryAsync(db.Items, x => x.Num, "item entries", cancellationToken));
             // Warps loaded from SMD map files, not DB. See MapManager.GetWarpList().
             NpcTable = await LoadDictionaryAsync(
                 db.Npcs.Where(x => !x.IsMonster), x => x.Id, "NPC entries", cancellationToken);
