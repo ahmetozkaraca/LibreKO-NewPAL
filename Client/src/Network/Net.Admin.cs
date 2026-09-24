@@ -47,6 +47,8 @@ public partial class Net
     private const byte AdminReqCollectionRaceStart = 9;
     private const byte AdminReqCollectionRaceClose = 10;
     private const byte AdminAckCollectionRaces = 0x14;
+    private const byte AdminAckItemCatalog = 0x15;
+    private const int ItemIdBytes = 4;
 
     public event Action<List<AdminCollectionRace>>? AdminCollectionRacesEvent;
 
@@ -55,6 +57,10 @@ public partial class Net
     public event Action<bool, string>? AdminResultEvent;
 
     public event Action<AdminPanelGrant>? AdminGrantEvent;
+
+    public event Action? AdminItemCatalogEvent;
+
+    public IReadOnlySet<int>? GmItemCatalog { get; private set; }
 
     public AdminPanelGrant PanelGrant { get; private set; }
 
@@ -68,6 +74,7 @@ public partial class Net
         {
             case AdminAckState: ParseAdminState(p); break;
             case AdminAckCollectionRaces: ParseAdminCollectionRaces(p); break;
+            case AdminAckItemCatalog: ParseAdminItemCatalog(p); break;
             case 0x13: HandleGmFx(p); break;
             case AdminAckResult:
                 bool ok = p.RemainingBytes >= 1 && p.ReadByte() == 1;
@@ -79,6 +86,17 @@ public partial class Net
                 AdminGrantEvent?.Invoke(PanelGrant);
                 break;
         }
+    }
+
+    private void ParseAdminItemCatalog(Packet p)
+    {
+        if (p.RemainingBytes < ItemIdBytes) return;
+        int count = p.ReadInt();
+        if (count < 0 || p.RemainingBytes < (long)count * ItemIdBytes) return;
+        var itemIds = new HashSet<int>(count);
+        for (int i = 0; i < count; i++) itemIds.Add(p.ReadInt());
+        GmItemCatalog = itemIds;
+        AdminItemCatalogEvent?.Invoke();
     }
 
     private void ParseAdminState(Packet p)

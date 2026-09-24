@@ -29,6 +29,7 @@ public class AdminPanelPacketCoordinator(
     IServiceScopeFactory scopeFactory,
     IOptions<GameServerSettings> settings,
     IItemRemap itemRemap,
+    IContentCatalogSource catalogSource,
     ILogger<AdminPanelPacketCoordinator> logger) : IAdminPanelPacketCoordinator
 {
     private const byte ReqState = 1;
@@ -53,6 +54,7 @@ public class AdminPanelPacketCoordinator(
     private const byte AckResult = 0x11;
     private const byte AckGrant = 0x12;
     private const byte AckCollectionRaces = 0x14;
+    private const byte AckItemCatalog = 0x15;
 
     private const byte StatFloor = 1;
     private const byte StatCeiling = 255;
@@ -537,6 +539,9 @@ public class AdminPanelPacketCoordinator(
             AdminPanelPacketWriter.Grant(AckGrant, (byte)grant, speedGranted));
         if (session.IsGM)
             await session.Client.SendPacket(AdminPanelPacketWriter.GmFx(session.CharacterId, session.GmModeEnabled));
+        if (grant != AdminPanelGrant.None && catalogSource.Current is { } catalog)
+            await session.Client.SendPacket(
+                AdminPanelPacketWriter.ItemCatalog(AckItemCatalog, catalog.ItemIds.Order().ToArray()));
 
         if (!session.IsGM)
             logger.LogInformation(

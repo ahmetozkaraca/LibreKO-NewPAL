@@ -3,6 +3,7 @@ using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Catalog;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.World;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,7 @@ public class PublicDemoGmPanelTests : GameTestBase
     private const byte AckState = 0x10;
     private const byte AckResult = 0x11;
     private const byte AckGrant = 0x12;
+    private const byte AckItemCatalog = 0x15;
 
     private const byte BattleArenaZone = 48;
     private const byte UnknownZone = 200;
@@ -128,6 +130,43 @@ public class PublicDemoGmPanelTests : GameTestBase
     }
 
     [Fact]
+    public async Task SendGrantAsync_ListsTheCatalogItemsForTheItemSearch()
+    {
+        var catalog = ShippedCatalogTests.Catalog;
+        var (provider, _, session, sent) = Arrange(publicDemo: false, catalog: catalog);
+        using (provider)
+        {
+            session.IsGM = true;
+
+            await provider.GetRequiredService<IAdminPanelPacketCoordinator>().SendGrantAsync(session);
+
+            var list = sent.Last();
+            list.ResetOffset();
+            list.GetOpcode().Should().Be((byte)GameOpcodes.GS_ADMIN_PANEL);
+            list.ReadByte().Should().Be(AckItemCatalog);
+            var count = list.ReadInt();
+            var itemIds = Enumerable.Range(0, count).Select(_ => list.ReadInt()).ToList();
+            itemIds.Should().BeEquivalentTo(catalog.ItemIds);
+            list.RemainingBytes.Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public async Task SendGrantAsync_SendsNoItemListToAPlayerWithoutThePanel()
+    {
+        var (provider, _, session, sent) = Arrange(
+            publicDemo: false, publicDemoSpeed: true, catalog: ShippedCatalogTests.Catalog);
+        using (provider)
+        {
+            await provider.GetRequiredService<IAdminPanelPacketCoordinator>().SendGrantAsync(session);
+
+            sent.Should().ContainSingle();
+            sent[0].ResetOffset();
+            sent[0].ReadByte().Should().Be(AckGrant);
+        }
+    }
+
+    [Fact]
     public async Task AdminPanel_ZoneChange_MovesAPublicDemoAccountToTheZone()
     {
         var (provider, client, session, sent) = Arrange(publicDemo: true, configureGameData: SeedZones);
@@ -188,7 +227,8 @@ public class PublicDemoGmPanelTests : GameTestBase
     private static (ServiceProvider Provider, IClient Client, UserSession Session, List<Packet> Sent) Arrange(
         bool publicDemo,
         bool publicDemoSpeed = false,
-        Action<IGameDataService>? configureGameData = null)
+        Action<IGameDataService>? configureGameData = null,
+        ContentCatalog? catalog = null)
     {
         var provider = CreateProvider(
             _ => { },
@@ -197,6 +237,14 @@ public class PublicDemoGmPanelTests : GameTestBase
             {
                 settings.PublicDemo.GrantGameMasterPanelToEveryone = publicDemo;
                 settings.PublicDemo.GrantGameMasterSpeedToEveryone = publicDemoSpeed;
+            },
+            services =>
+            {
+                if (catalog == null)
+                    return;
+                var source = Substitute.For<IContentCatalogSource>();
+                source.Current.Returns(catalog);
+                services.AddSingleton(source);
             });
 
         var sent = new List<Packet>();

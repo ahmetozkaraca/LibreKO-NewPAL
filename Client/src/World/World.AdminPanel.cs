@@ -30,6 +30,7 @@ public partial class World
     private void AdminPanelInit()
     {
         Net.I.AdminGrantEvent += OnAdminGrant;
+        Net.I.AdminItemCatalogEvent += OnAdminItemCatalog;
         Net.I.AdminStateEvent += OnAdminState;
         Net.I.AdminResultEvent += OnAdminResult;
         EnableAdminPanel(_isGm ? AdminPanelGrant.GameMaster : Net.I.PanelGrant);
@@ -67,6 +68,7 @@ public partial class World
     private void AdminPanelDispose()
     {
         Net.I.AdminGrantEvent -= OnAdminGrant;
+        Net.I.AdminItemCatalogEvent -= OnAdminItemCatalog;
         Net.I.AdminStateEvent -= OnAdminState;
         Net.I.AdminResultEvent -= OnAdminResult;
     }

@@ -71,8 +71,12 @@ public static class ItemSearch
         return own.Count > 0 ? own : generic;
     }
 
+    public static bool IsListed(int itemId, IReadOnlySet<int>? listed) =>
+        listed == null || listed.Contains(itemId);
+
     public static void Match(
-        string query, bool tradeableOnly, List<string> names, List<List<ItemSearchHit>> hits)
+        string query, bool tradeableOnly, IReadOnlySet<int>? listed,
+        List<string> names, List<List<ItemSearchHit>> hits)
     {
         names.Clear();
         hits.Clear();
@@ -85,9 +89,9 @@ public static class ItemSearch
             if (def.Name.Length == 0) continue;
             if (!def.Name.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
             if (tradeableOnly && !IsTradeable(def)) continue;
-            Add(byName, new ItemSearchHit(def, null));
+            Add(byName, new ItemSearchHit(def, null), listed);
             foreach (var ext in VariantExts(def))
-                Add(byName, new ItemSearchHit(def, ext));
+                Add(byName, new ItemSearchHit(def, ext), listed);
         }
 
         foreach (var ext in ItemData.AllExts())
@@ -97,7 +101,7 @@ public static class ItemSearch
             var def = ItemData.Get(ext.Linked);
             if (def == null || !ItemData.ExtAppliesTo(def, ext)) continue;
             if (tradeableOnly && !IsTradeable(def)) continue;
-            Add(byName, new ItemSearchHit(def, ext));
+            Add(byName, new ItemSearchHit(def, ext), listed);
         }
 
         names.AddRange(byName.Keys);
@@ -105,9 +109,11 @@ public static class ItemSearch
         foreach (string name in names) hits.Add(byName[name]);
     }
 
-    private static void Add(Dictionary<string, List<ItemSearchHit>> byName, ItemSearchHit hit)
+    private static void Add(
+        Dictionary<string, List<ItemSearchHit>> byName, ItemSearchHit hit, IReadOnlySet<int>? listed)
     {
         if (hit.Family.Length == 0) return;
+        if (!IsListed(hit.Id, listed)) return;
         if (hit.Plus > ItemData.MaxPlus(hit.Def, hit.Ext)) return;
         if (!byName.TryGetValue(hit.Family, out var list))
         {

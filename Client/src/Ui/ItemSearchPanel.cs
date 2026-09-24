@@ -21,6 +21,8 @@ public partial class ItemSearchPanel : VBoxContainer
     private readonly Dictionary<string, Button> _tabButtons = new();
     private string _tab = ItemSearch.TabBasic;
 
+    public IReadOnlySet<int>? Listed { get; set; }
+
     private LineEdit _query = null!;
     private OptionButton _pick = null!, _group = null!, _level = null!;
     private VBoxContainer _results = null!;
@@ -110,7 +112,7 @@ public partial class ItemSearchPanel : VBoxContainer
 
     public void Run()
     {
-        ItemSearch.Match(_query.Text.Trim(), _tradeableOnly, _names, _hits);
+        ItemSearch.Match(_query.Text.Trim(), _tradeableOnly, Listed, _names, _hits);
 
         _pick.Clear();
         foreach (string name in _names) _pick.AddItem(name);
