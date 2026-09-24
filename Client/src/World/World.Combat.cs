@@ -406,7 +406,7 @@ public partial class World
                 }
                 if (!miss && s?.TargetFx != null)
                 {
-                    if (SpawnFxAtImpact(cast, targetId, s.TargetFx, s.TargetPart, data)
+                    if (SpawnFxAtImpact(cast, targetId, s.TargetFx, s.TargetPart, data, s.IsAreaCast)
                         && !(casterId == _myId && s.IsPotion))
                         AudioFxAt(s.TargetFxId, targetId > 0 ? targetId : casterId);
                 }

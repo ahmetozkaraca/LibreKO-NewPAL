@@ -214,28 +214,25 @@ public partial class World
             ProjectileSpeedFor(fxName), end - start);
     }
 
-    private bool SpawnFxAtImpact(FxCast cast, int targetId, string fxName, int targetPart, short[] data)
+    private bool SpawnFxAtImpact(FxCast cast, int targetId, string fxName, int targetPart, short[] data,
+        bool areaCast)
     {
-        if (targetId >= 0 && SkillFxTarget.IsTerrain(targetPart))
+        int entityId = targetId == 0 ? cast.Caster : targetId;
+        switch (SkillFxTarget.Placement(targetPart, targetId, areaCast))
         {
-            if (FxBodyOf(targetId == 0 ? cast.Caster : targetId) is not { } body) return false;
-            EmitGroundFx(cast, fxName, FxFollow.Global(body).Origin);
-            return true;
+            case ImpactFxPlacement.UnderEntity:
+                if (FxBodyOf(entityId) is not { } body) return false;
+                EmitGroundFx(cast, fxName, FxFollow.Global(body).Origin);
+                return true;
+            case ImpactFxPlacement.OnEntity:
+                SpawnOwnedFx(entityId, SkillFxImpactPhase, fxName, targetPart, cast, oneShot: true);
+                return true;
+            case ImpactFxPlacement.AtImpactPoint when data.Length > 2:
+                EmitGroundFx(cast, fxName, GroundPos(data[0], data[2], 0f, 0f));
+                return true;
+            default:
+                return false;
         }
-        if (!SkillFxTarget.MatchesPacket(targetPart, targetId)) return false;
-        if (targetId >= 0)
-        {
-            SpawnOwnedFx(targetId == 0 ? cast.Caster : targetId, SkillFxImpactPhase, fxName, targetPart, cast, oneShot: true);
-            return true;
-        }
-
-        if (data.Length > 2)
-        {
-            EmitGroundFx(cast, fxName, GroundPos(data[0], data[2], 0f, 0f));
-            return true;
-        }
-
-        return false;
     }
 
     private void EmitGroundFx(FxCast cast, string fxName, Vector3 ground)

@@ -267,6 +267,9 @@ public class CombatLifecycleService(
 
     public async Task HandlePlayerDeathAsync(UserSession victim, UserSession? killer)
     {
+        if (killer?.CharacterId == victim.CharacterId)
+            killer = null;
+
         if (!victim.TryBeginDeath())
             return;
 

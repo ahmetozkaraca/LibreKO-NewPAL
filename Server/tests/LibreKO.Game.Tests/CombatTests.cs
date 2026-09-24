@@ -2448,7 +2448,7 @@ public class CombatTests : GameTestBase
     }
 
     [Fact]
-    public async Task MagicPacketCoordinator_HandleAsync_Type3Subtype4SchedulesBlazeDotOnNpc()
+    public async Task MagicPacketCoordinator_HandleAsync_Type3EffectingSchedulesBlazeDotOnNpc()
     {
         const int skillId = 209509;
 
