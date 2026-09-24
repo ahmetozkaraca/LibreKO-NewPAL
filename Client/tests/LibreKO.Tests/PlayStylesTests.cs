@@ -31,10 +31,10 @@ public class PlayStylesTests
     [Fact]
     public void PagesFollowBasicThenBothStylesThenMastery()
     {
-        var pages = Warrior().Pages(70, mastered: true);
+        var pages = Warrior().Pages();
 
         Assert.Equal(new[] { "Basic", "Defence", "Attack", "Mastery" }, pages.ConvertAll(page => page.Label));
-        Assert.Equal(new[] { Hash }, pages[2].SkillIds);
+        Assert.Equal(new[] { Slash, Hash }, pages[2].SkillIds);
     }
 
     [Theory]
@@ -128,8 +128,11 @@ public class PlayStylesTests
             new PlayStyles.Entry(Evading, PlayStyles.Page.Style, Defence, EvadingLevel, Guard),
         });
 
-        Assert.Equal(new[] { Defense, Resist }, styles.Pages(ResistLevel, mastered: false)[0].SkillIds);
-        Assert.Equal(new[] { Resist, Evading }, styles.Pages(EvadingLevel, mastered: false)[0].SkillIds);
+        Assert.Equal(new[] { Defense, Resist, Evading }, styles.Pages()[0].SkillIds);
+        Assert.Null(styles.SupersededBy(Defense, ResistLevel, mastered: false));
+        Assert.Equal(Evading, styles.SupersededBy(Defense, EvadingLevel, mastered: false));
+        Assert.Null(styles.SupersededBy(Evading, ResistLevel, mastered: false));
+        Assert.Null(styles.SupersededBy(Resist, EvadingLevel, mastered: false));
     }
 
     [Fact]
@@ -143,7 +146,7 @@ public class PlayStylesTests
         skill.ApplyServerValues(MagicType.Buff, 0, 0, 6, BuffKind.Speed, slowed, "", "");
 
         Assert.Equal(slowed, skill.MoveSpeedPercent);
-        Assert.Empty(styles.Pages(80, mastered: true));
+        Assert.Empty(styles.Pages());
     }
 
     [Fact]

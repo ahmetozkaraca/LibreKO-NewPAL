@@ -71,13 +71,21 @@ public sealed class PlayStyles
         return (best ?? first ?? entry).SkillId;
     }
 
-    public List<(string Label, List<int> SkillIds)> Pages(int characterLevel, bool mastered)
+    public int? SupersededBy(int skillId, int characterLevel, bool mastered)
+    {
+        if (!_byId.TryGetValue(skillId, out var entry) || entry.Chain == NoChain || !IsUnlocked(entry, characterLevel, mastered))
+            return null;
+        int current = CurrentRank(skillId, characterLevel, mastered);
+        return current == skillId ? null : current;
+    }
+
+    public List<(string Label, List<int> SkillIds)> Pages()
     {
         var pages = new List<(string, List<int>)>();
-        AddPage(pages, "Basic", e => e.Page == Page.Basic, characterLevel, mastered);
+        AddPage(pages, "Basic", e => e.Page == Page.Basic);
         foreach (int style in LayoutStyles())
-            AddPage(pages, StyleName(style), e => e.Page == Page.Style && e.Style == style, characterLevel, mastered);
-        AddPage(pages, "Mastery", e => e.Page == Page.Mastery, characterLevel, mastered);
+            AddPage(pages, StyleName(style), e => e.Page == Page.Style && e.Style == style);
+        AddPage(pages, "Mastery", e => e.Page == Page.Mastery);
         return pages;
     }
 
@@ -104,17 +112,9 @@ public sealed class PlayStyles
         _ => "No style",
     };
 
-    private void AddPage(
-        List<(string, List<int>)> pages, string label, System.Func<Entry, bool> filter, int characterLevel, bool mastered)
+    private void AddPage(List<(string, List<int>)> pages, string label, System.Func<Entry, bool> filter)
     {
-        var shown = new List<Entry>();
-        foreach (var entry in _entries)
-        {
-            if (!filter(entry)) continue;
-            var rank = _byId[CurrentRank(entry.SkillId, characterLevel, mastered)];
-            if (!shown.Contains(rank)) shown.Add(rank);
-        }
-        if (shown.Count == 0) return;
-        pages.Add((label, shown.OrderBy(rank => rank.Requirement).Select(rank => rank.SkillId).ToList()));
+        var shown = _entries.Where(filter).OrderBy(entry => entry.Requirement).Select(entry => entry.SkillId).ToList();
+        if (shown.Count > 0) pages.Add((label, shown));
     }
 }
