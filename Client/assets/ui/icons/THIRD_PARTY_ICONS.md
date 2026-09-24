@@ -68,3 +68,14 @@ runtime: `system/stat-str` (fist), `stat-hp` (heart), `stat-dex` (reticle), `sta
 `stat-int` (open book), `combat-attack` (upright sword), `combat-defence` (shield), and the six
 resistances `res-fire`, `res-ice`, `res-lightning`, `res-magic`, `res-curse`, `res-poison`. Each is
 drawn as a single filled silhouette so it survives being tinted and scaled to 20-22 px.
+
+## Original skill icons
+
+`skills/` is not third-party art: its icons were drawn for LibreKO and share the project license. The client falls back to this folder for a skill icon the baked assets do not have.
+
+| Local file | Skill |
+|---|---|
+| `skills/900101.png` | Ward |
+| `skills/900102.png` | Ward+ |
+| `skills/900201.png` | Scream |
+| `skills/900202.png` | Charge |

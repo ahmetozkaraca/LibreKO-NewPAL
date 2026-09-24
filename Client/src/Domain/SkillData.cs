@@ -164,6 +164,7 @@ public static class SkillData
         int iconId = _skills.TryGetValue(skillId, out var skill) && skill.IconId != 0 ? skill.IconId : skillId;
         if (_iconCache.TryGetValue(iconId, out var cached)) return cached;
         string path = $"res://assets/skills/icons/{iconId}.png";
+        if (!Godot.ResourceLoader.Exists(path)) path = $"res://assets/ui/icons/skills/{iconId}.png";
         Texture2D? tex = Godot.ResourceLoader.Exists(path) ? Godot.ResourceLoader.Load<Texture2D>(path) : null;
         _iconCache[iconId] = tex;
         return tex;
