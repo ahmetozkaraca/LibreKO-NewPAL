@@ -54,6 +54,13 @@ public static class InventoryConstants
 
     public const int MyInfoWireTotal = SlotMax + HaveMax + CospreWireMax + BagSlotMax + MagicBagTotal;
 
+    public const int WeaponSetPosRight = 10;
+    public const int WeaponSetPosLeft = 11;
+    public const int WeaponSetRight = CospreStart + WeaponSetPosRight;
+    public const int WeaponSetLeft = CospreStart + WeaponSetPosLeft;
+
+    public static bool IsWeaponSetSlot(int abs) => abs is WeaponSetRight or WeaponSetLeft;
+
     public static readonly int[] CospreWirePositions =
         { CosPosWing, CosPosHelmet, CosPosGloveRight, CosPosGloveLeft, CosPosPauldron,
           CosPosEmblem, CosPosFairy, CosPosTattoo, CosPosTalisman };

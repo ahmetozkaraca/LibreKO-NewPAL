@@ -1,4 +1,4 @@
-using LibreKO.Common.Domain.Entities.GameData;
+﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
@@ -35,6 +35,25 @@ internal static class ItemMovePacketMapper
 
     public static Packet BuildArrangeRefusedResponse() =>
         ItemMovePacketWriter.ArrangeRefused().Build();
+
+    public static Packet BuildWeaponSetResponse(UserSession session, WeaponSetResult result)
+    {
+        var writer = ItemMovePacketWriter.WeaponSet(result);
+        writer.Stats = BuildStatBlock(session);
+        foreach (var slot in WeaponSetWireSlots)
+        {
+            var item = session.Inventory[slot];
+            writer.AddWeaponSetSlot(item.ItemId, item.Durability, item.Count, item.Flag);
+        }
+
+        return writer.Build();
+    }
+
+    private static readonly int[] WeaponSetWireSlots =
+    [
+        InventoryConstants.RightHand, InventoryConstants.LeftHand,
+        InventoryConstants.WeaponSetRight, InventoryConstants.WeaponSetLeft,
+    ];
 
     private static ItemMovePacketWriter.StatBlock BuildStatBlock(UserSession session)
     {

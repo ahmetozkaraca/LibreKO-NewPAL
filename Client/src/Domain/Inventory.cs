@@ -106,6 +106,8 @@ public sealed class Inventory
     public static bool IsTwoHandedSlotType(int slotType) =>
         slotType is SlotTwoHandRight or SlotTwoHandLeft;
 
+    public static bool IsHandSlotType(int slotType) => slotType is >= SlotOneHand and <= SlotTwoHandLeft;
+
     public int ResolveEquipDest(int slotType, int fallback) => slotType switch
     {
         SlotOneHand => Prefer(InventoryConstants.RightHand, InventoryConstants.LeftHand),
@@ -119,7 +121,8 @@ public sealed class Inventory
     private int Prefer(int first, int second) =>
         _slots[first].IsEmpty ? first : (_slots[second].IsEmpty ? second : first);
 
-    public List<int> HandsToClear(int dest, int slotType, Func<int, bool> isTwoHandedItem)
+    public List<int> HandsToClear(
+        int dest, int slotType, int incomingItemId, Func<int, bool> isTwoHandedItem, Func<int, bool> isShieldItem)
     {
         var clear = new List<int>();
         if (dest is not (InventoryConstants.RightHand or InventoryConstants.LeftHand)) return clear;
@@ -129,8 +132,22 @@ public sealed class Inventory
             : InventoryConstants.RightHand;
         if (_slots[other].IsEmpty) return clear;
 
+        bool shieldBesideTwoHander = dest == InventoryConstants.RightHand
+            ? slotType == SlotTwoHandRight && isShieldItem(_slots[other].ItemId)
+            : isShieldItem(incomingItemId) && isTwoHandedItem(_slots[other].ItemId);
+        if (shieldBesideTwoHander) return clear;
+
         if (IsTwoHandedSlotType(slotType) || isTwoHandedItem(_slots[other].ItemId))
             clear.Add(other);
         return clear;
+    }
+
+    public bool ShieldIsDormant(Func<int, int> slotTypeOf, Func<int, bool> isShieldItem)
+    {
+        if (_slots.Length <= InventoryConstants.LeftHand) return false;
+        var right = _slots[InventoryConstants.RightHand];
+        var left = _slots[InventoryConstants.LeftHand];
+        return !right.IsEmpty && !left.IsEmpty
+            && slotTypeOf(right.ItemId) == SlotTwoHandRight && isShieldItem(left.ItemId);
     }
 }

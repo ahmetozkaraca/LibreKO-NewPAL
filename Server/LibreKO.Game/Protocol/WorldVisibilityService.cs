@@ -1,4 +1,5 @@
-﻿using LibreKO.Common.Enums;
+﻿using LibreKO.Common.Domain.Services;
+using LibreKO.Common.Enums;
 using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
@@ -27,6 +28,7 @@ public interface IWorldVisibilityService
 
 public class WorldVisibilityService(
     SessionManager sessionManager,
+    IGameDataService gameDataService,
     IPlayerInspectService playerInspectService,
     IMerchantLifecycleService merchantLifecycleService,
     ILogger<WorldVisibilityService> logger) : IWorldVisibilityService
@@ -492,7 +494,7 @@ public class WorldVisibilityService(
         var visuals = new List<UserInfoPacketWriter.VisualItem>(InventoryConstants.VisualSlotCount);
         foreach (var slot in InventoryConstants.VisualSlots)
         {
-            var item = session.GetEquippedItem(slot);
+            var item = ShieldRules.Visible(session, slot, gameDataService);
             visuals.Add(new UserInfoPacketWriter.VisualItem(item.ItemId, item.Durability, item.Flag));
         }
 

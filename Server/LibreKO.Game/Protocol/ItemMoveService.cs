@@ -2,8 +2,11 @@
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Configuration;
+using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace LibreKO.Game.Protocol;
 
@@ -19,6 +22,8 @@ public class ItemMoveService(
     IItemInventoryRuleService itemInventoryRuleService,
     IItemEquipmentEffectService itemEquipmentEffectService,
     IUserNotificationService userNotificationService,
+    IOptions<GameServerSettings> settings,
+    TimeProvider clock,
     ILogger<ItemMoveService> logger) : IItemMoveService
 {
     private enum ItemMoveRequest : byte
@@ -26,7 +31,13 @@ public class ItemMoveService(
         Move = 1,
         Arrange = 2,
         ClientRefused = 3,
+        SwapWeaponSet = 4,
     }
+
+    private readonly record struct WeaponSetSwap(
+        WeaponSetResult Result,
+        int[] RemovedItemIds,
+        int[] EquippedItemIds);
 
     private readonly record struct MoveOutcome(
         bool Moved,
@@ -71,6 +82,12 @@ public class ItemMoveService(
 
             logger.LogDebug("Arranged the bag for {Name}", session.Name);
             await session.Client.SendPacket(arranged);
+            return;
+        }
+
+        if (requestType == ItemMoveRequest.SwapWeaponSet)
+        {
+            await HandleWeaponSetSwapAsync(session);
             return;
         }
 
@@ -188,32 +205,16 @@ public class ItemMoveService(
         switch (direction)
         {
             case ItemMoveDirection.InventoryToSlot:
-                    await worldPacketCoordinator.BroadcastUserLookChangeAsync(
-                        session,
-                        resolvedDestinationPosition,
-                        outcome.DestinationItemId,
-                        outcome.DestinationDurability);
+                await BroadcastEquipmentLookAsync(session, resolvedDestinationPosition);
                 break;
 
             case ItemMoveDirection.SlotToInventory:
-                await worldPacketCoordinator.BroadcastUserLookChangeAsync(
-                    session,
-                    resolvedSourcePosition,
-                    outcome.SourceItemId,
-                    outcome.SourceDurability);
+                await BroadcastEquipmentLookAsync(session, resolvedSourcePosition);
                 break;
 
             case ItemMoveDirection.SlotToSlot:
-                await worldPacketCoordinator.BroadcastUserLookChangeAsync(
-                    session,
-                    resolvedSourcePosition,
-                    outcome.SourceItemId,
-                    outcome.SourceDurability);
-                await worldPacketCoordinator.BroadcastUserLookChangeAsync(
-                    session,
-                    resolvedDestinationPosition,
-                    outcome.DestinationItemId,
-                    outcome.DestinationDurability);
+                await BroadcastEquipmentLookAsync(session, resolvedSourcePosition);
+                await BroadcastEquipmentLookAsync(session, resolvedDestinationPosition);
                 break;
 
             case ItemMoveDirection.InventoryToCospre:
@@ -240,6 +241,78 @@ public class ItemMoveService(
 
                 break;
         }
+    }
+
+    private async Task BroadcastEquipmentLookAsync(UserSession session, byte slot)
+    {
+        var look = ShieldRules.Visible(session, slot, gameDataService);
+        await worldPacketCoordinator.BroadcastUserLookChangeAsync(session, slot, look.ItemId, look.Durability);
+
+        if (slot != InventoryConstants.RightHand)
+            return;
+
+        var leftHand = ShieldRules.Visible(session, InventoryConstants.LeftHand, gameDataService);
+        await worldPacketCoordinator.BroadcastUserLookChangeAsync(
+            session, InventoryConstants.LeftHand, leftHand.ItemId, leftHand.Durability);
+    }
+
+    private async Task HandleWeaponSetSwapAsync(UserSession session)
+    {
+        if (!settings.Value.WeaponRules.Enabled)
+        {
+            await session.Client.SendPacket(ItemMovePacketMapper.BuildWeaponSetResponse(session, WeaponSetResult.Disabled));
+            return;
+        }
+
+        var now = clock.GetUtcNow();
+        var swap = session.WithLock(s => TrySwapWeaponSet(s, now));
+        if (swap.Result != WeaponSetResult.Swapped)
+        {
+            logger.LogDebug("Refused a weapon set swap for {Name}: {Result}", session.Name, swap.Result);
+            await session.Client.SendPacket(ItemMovePacketMapper.BuildWeaponSetResponse(session, swap.Result));
+            return;
+        }
+
+        await itemEquipmentEffectService.ApplyWeaponSetSwapEffectsAsync(session, swap.RemovedItemIds, swap.EquippedItemIds);
+        await session.Client.SendPacket(ItemMovePacketMapper.BuildWeaponSetResponse(session, WeaponSetResult.Swapped));
+        await BroadcastEquipmentLookAsync(session, InventoryConstants.RightHand);
+    }
+
+    private WeaponSetSwap TrySwapWeaponSet(UserSession session, DateTimeOffset now)
+    {
+        if (ItemTransfer.IsInventoryLocked(session) || session.Hp <= 0 || session.CastingSkillId != 0)
+            return new WeaponSetSwap(WeaponSetResult.Busy, [], []);
+
+        var cooldown = TimeSpan.FromSeconds(settings.Value.WeaponRules.SwapCooldownSeconds);
+        if (now < session.WeaponSetSwappedAt + cooldown)
+            return new WeaponSetSwap(WeaponSetResult.CoolingDown, [], []);
+
+        var right = session.Inventory[InventoryConstants.RightHand];
+        var left = session.Inventory[InventoryConstants.LeftHand];
+        var spareRight = session.Inventory[InventoryConstants.WeaponSetRight];
+        var spareLeft = session.Inventory[InventoryConstants.WeaponSetLeft];
+        var keepsShield = spareLeft.IsEmpty && !left.IsEmpty && gameDataService.GetItem(left.ItemId)?.IsShield() == true;
+
+        var nextRight = spareRight.IsEmpty ? null : gameDataService.GetItem(spareRight.ItemId);
+        var nextLeftSlot = keepsShield ? left : spareLeft;
+        var nextLeft = nextLeftSlot.IsEmpty ? null : gameDataService.GetItem(nextLeftSlot.ItemId);
+        if ((!spareRight.IsEmpty && nextRight == null) || (!nextLeftSlot.IsEmpty && nextLeft == null)
+            || (right.IsEmpty && spareRight.IsEmpty && (keepsShield || (left.IsEmpty && spareLeft.IsEmpty)))
+            || !itemInventoryRuleService.IsValidHandPair(session, nextRight, nextLeft))
+            return new WeaponSetSwap(WeaponSetResult.Refused, [], []);
+
+        var removed = new List<int> { right.ItemId };
+        var equipped = new List<int> { spareRight.ItemId };
+        ItemTransfer.Swap(right, spareRight);
+        if (!keepsShield)
+        {
+            removed.Add(left.ItemId);
+            equipped.Add(spareLeft.ItemId);
+            ItemTransfer.Swap(left, spareLeft);
+        }
+
+        session.WeaponSetSwappedAt = now;
+        return new WeaponSetSwap(WeaponSetResult.Swapped, [.. removed], [.. equipped]);
     }
 
     private static void ArrangeBag(UserSession session)

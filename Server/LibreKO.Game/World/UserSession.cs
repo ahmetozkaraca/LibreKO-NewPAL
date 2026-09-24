@@ -328,6 +328,7 @@ public class UserSession
 
     public ConcurrentDictionary<int, long> SkillCooldowns { get; } = new();
     public int CastingSkillId { get; set; }
+    public DateTimeOffset WeaponSetSwappedAt { get; set; }
     public long CastReadyTicks { get; set; }
     public long CastCommitTicks { get; set; }
     public long CastExpireTicks { get; set; }
@@ -428,7 +429,7 @@ public class UserSession
     {
         Stats = AbilityCalculator.Calculate(
             Level, Strength, Stamina, Dexterity, Intelligence,
-            Class, coefficient, Inventory, gameData, SkillPoints, TitleBonuses(gameData),
+            Class, coefficient, ShieldRules.ForStats(Inventory, gameData), gameData, SkillPoints, TitleBonuses(gameData),
             new RebirthBonus(RebStr, RebSta, RebDex, RebIntel, RebMagic));
         UserSessionMagicState.ApplyBuffBonuses(this, gameData, coefficient);
         MaxHp = Stats.MaxHp;

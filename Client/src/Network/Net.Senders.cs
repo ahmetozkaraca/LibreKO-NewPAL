@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 
 namespace LibreKO.Network;
 
@@ -204,6 +204,13 @@ public partial class Net
         p.WriteByte(sourcePos);
         p.WriteByte(destPos);
         _pendingItemMove = new PendingItemMove(direction, sourcePos, destPos);
+        _conn.Send(p);
+    }
+
+    public void SendSwapWeaponSet()
+    {
+        var p = new Packet(GameOpcodes.GS_ITEM_MOVE);
+        p.WriteByte(ItemMove.SwapWeaponSetRequest);
         _conn.Send(p);
     }
 

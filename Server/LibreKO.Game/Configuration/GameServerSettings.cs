@@ -35,6 +35,9 @@ public class GameServerSettings : IConnectionLimitsOwner
 
     public ContentCatalogSettings Catalog { get; set; } = new();
 
+    [ValidateObjectMembers]
+    public WeaponRulesSettings WeaponRules { get; set; } = new();
+
     public FeatureSettings Features { get; set; } = new();
 
     [ValidateObjectMembers]

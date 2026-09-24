@@ -50,6 +50,35 @@ public partial class Net
             ApplyLastInventoryGridRefresh(items);
             InventoryGridRefreshEvent?.Invoke(items);
         }
+        else if (command == ItemMove.WeaponSetCommand)
+        {
+            HandleWeaponSet(p);
+        }
+    }
+
+    private void HandleWeaponSet(Packet p)
+    {
+        if (p.RemainingBytes < 1 + ItemMove.WeaponSetWireSlots * ItemMove.WeaponSetEntryBytes) return;
+        var result = (ItemMove.WeaponSetResult)p.ReadByte();
+        WeaponRulesActive = result != ItemMove.WeaponSetResult.Disabled;
+        foreach (int abs in ItemMove.WeaponSetSlotOrder)
+        {
+            var item = new ItemSlot
+            {
+                ItemId = p.ReadInt(),
+                Durability = UShortToShort(p.ReadUShort()),
+                Count = UShortToShort(p.ReadUShort()),
+                Flag = p.ReadByte(),
+            };
+            SetLastInventorySlot(abs, item);
+            InventorySlotEvent?.Invoke(abs, item);
+        }
+        if (result == ItemMove.WeaponSetResult.Swapped && TryReadItemStats(p, out var stats))
+        {
+            ApplyLastStats(stats);
+            ItemStatsEvent?.Invoke(stats);
+        }
+        WeaponSetResultEvent?.Invoke(result);
     }
 
     private const int ItemCountChangeEntryBytes = 17;
@@ -243,6 +272,12 @@ public partial class Net
             case 2: from = src; to = InventoryConstants.InventoryStart + dst; return src < InventoryConstants.SlotMax && dst < InventoryConstants.HaveMax;
             case 3: from = InventoryConstants.InventoryStart + src; to = InventoryConstants.InventoryStart + dst; return src < InventoryConstants.HaveMax && dst < InventoryConstants.HaveMax;
             case 4: from = src; to = dst; return src < InventoryConstants.SlotMax && dst < InventoryConstants.SlotMax;
+            case ItemMove.InventoryToWeaponSet:
+                from = InventoryConstants.InventoryStart + src; to = InventoryConstants.WeaponSetRight + dst;
+                return src < InventoryConstants.HaveMax && InventoryConstants.IsWeaponSetSlot(to);
+            case ItemMove.WeaponSetToInventory:
+                from = InventoryConstants.WeaponSetRight + src; to = InventoryConstants.InventoryStart + dst;
+                return InventoryConstants.IsWeaponSetSlot(from) && dst < InventoryConstants.HaveMax;
             default: return false;
         }
     }
