@@ -142,6 +142,25 @@ public class MoveBatchTests
     }
 
     [Fact]
+    public void AWarpDiscardsTheMoversMovesStillQueuedInViewerOutboxes()
+    {
+        var world = BatchingWorld();
+        var viewer = world.Join(1, X, Z);
+        viewer.Interest.AcceptsMoveBatch = true;
+        var warper = world.Join(2, X + 1, Z);
+        var walker = world.Join(3, X + 2, Z);
+        viewer.Interest.Outbox.Add(new MoveBatchPacketWriter.PlayerMove(warper.CharacterId, 1010, 1000, 0, 45, InterestWorld.Moving));
+        viewer.Interest.Outbox.Add(new MoveBatchPacketWriter.PlayerMove(walker.CharacterId, 1020, 1000, 0, 45, InterestWorld.Moving));
+        InterestWorld.Move(warper, X + 3);
+
+        world.Fanout.Discard(warper);
+        world.Tick();
+
+        world.PlayerMovesOf(viewer, warper).Should().BeEmpty("a move from before the warp would pull the player back");
+        world.PlayerMovesOf(viewer, walker).Should().ContainSingle();
+    }
+
+    [Fact]
     public void ACrowdLargerThanOneBatchIsSplit()
     {
         var world = BatchingWorld();

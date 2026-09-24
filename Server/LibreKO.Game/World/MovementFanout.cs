@@ -26,16 +26,25 @@ public sealed class MovementFanout(SessionManager sessionManager, InterestPolicy
         var singles = new SingleMoves();
         foreach (var mover in sessionManager.GetAll())
         {
-            var fresh = mover.MovePending;
-            if (fresh)
-                mover.MovePending = false;
-
-            if (fresh || mover.Interest.Fanout.Deferred)
-                FanOut(mover, fresh, now, singles);
+            if (mover.MovePending || mover.Interest.Fanout.Deferred)
+                FanOut(mover, now, singles);
         }
 
         CatchUpNpcs(now);
         FlushOutboxes(singles);
+    }
+
+    public void Discard(UserSession mover)
+    {
+        var fanout = mover.Interest.Fanout;
+        using var scope = fanout.Enter();
+        mover.MovePending = false;
+        fanout.Settle();
+        if (!policy.BatchesMovement)
+            return;
+
+        foreach (var viewer in sessionManager.Regions.GetNearbyUsers(mover))
+            viewer.Interest.Outbox.Discard(mover.CharacterId);
     }
 
     public Task PublishNpcMoveAsync(NpcInstance npc, ushort moveRate)
@@ -72,11 +81,15 @@ public sealed class MovementFanout(SessionManager sessionManager, InterestPolicy
         }
     }
 
-    private void FanOut(UserSession mover, bool fresh, long now, SingleMoves singles)
+    private void FanOut(UserSession mover, long now, SingleMoves singles)
     {
         var fanout = mover.Interest.Fanout;
         using var scope = fanout.Enter();
-        if (mover.Hp <= 0)
+        var fresh = mover.MovePending;
+        if (fresh)
+            mover.MovePending = false;
+
+        if (mover.Hp <= 0 || (!fresh && !fanout.Deferred))
         {
             fanout.Conclude(deferred: false, now, policy.DeliveryMemory);
             return;

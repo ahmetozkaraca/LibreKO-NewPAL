@@ -234,6 +234,88 @@ public class VisiblePlayerCapTests : GameTestBase
             ((byte)InOutType.In, arriving.CharacterId));
     }
 
+    [Fact]
+    public void APlayerCaughtInTwoRegionsMidCrossingIsShownOnce()
+    {
+        using var provider = CappedProvider();
+        var world = new Crowd(provider);
+        var viewer = world.Join(1, ViewerX);
+        var nearest = world.Join(2, ViewerX + 5);
+        var crossing = world.Join(3, ViewerX + 10);
+        crossing.X = ViewerX + 50;
+        world.Register(crossing);
+
+        provider.GetRequiredService<IWorldVisibilityService>().RefreshVisiblePlayers(viewer);
+
+        world.InOutOf(viewer).Should().BeEquivalentTo([
+            ((byte)InOutType.In, nearest.CharacterId),
+            ((byte)InOutType.In, crossing.CharacterId)]);
+    }
+
+    [Fact]
+    public async Task ANearbySnapshotSendsOutForPlayersItDropsFromTheCappedSet()
+    {
+        using var provider = CappedProvider();
+        var world = new Crowd(provider);
+        var viewer = world.Join(1, ViewerX);
+        var dropped = world.Join(2, ViewerX + 5);
+        world.Join(3, ViewerX + 10);
+        world.Join(4, ViewerX + 30);
+        var visibility = provider.GetRequiredService<IWorldVisibilityService>();
+        await visibility.SendRegionUserListAsync(viewer);
+        world.Forget(viewer);
+
+        viewer.X = ViewerX + 35;
+        await visibility.SendNearbyUsersToClientAsync(viewer);
+
+        world.InOutOf(viewer).Should().Equal(((byte)InOutType.Out, dropped.CharacterId));
+        var snapshot = world.Received(viewer).First(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_REQ_USERIN);
+        snapshot.ResetOffset();
+        snapshot.ReadShort().Should().Be(Cap);
+    }
+
+    [Fact]
+    public async Task AHiddenAttackerIsShownOnTheNextBroadcastTick()
+    {
+        var clock = new ManualClock();
+        using var provider = CreateProvider(
+            _ => { },
+            configureSettings: settings =>
+            {
+                settings.Interest.VisiblePlayerCap = Cap;
+                settings.Interest.CapHysteresis = Hysteresis;
+            },
+            configureServices: services => services.AddSingleton<TimeProvider>(clock));
+        var world = new Crowd(provider);
+        var victim = world.Join(1, ViewerX);
+        world.Join(2, ViewerX + 5);
+        world.Join(3, ViewerX + 10);
+        var attacker = world.Join(4, ViewerX + 30);
+        await provider.GetRequiredService<IWorldVisibilityService>().SendRegionUserListAsync(victim);
+        world.Forget(victim);
+
+        await provider.GetRequiredService<ICombatNotificationService>().SendPlayerTargetHpAsync(attacker, victim, damage: 5);
+        provider.GetRequiredService<MovementBroadcastService>().RefreshVisiblePlayers();
+
+        world.InOutOf(victim).Should().Contain(((byte)InOutType.In, attacker.CharacterId));
+        victim.Interest.Visible.Contains(attacker.CharacterId).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AWarpDropsTheMoveStillPendingFromBeforeIt()
+    {
+        using var provider = CreateProvider(_ => { });
+        var world = new Crowd(provider);
+        var viewer = world.Join(1, ViewerX);
+        var mover = world.Join(2, ViewerX + 5);
+        InterestWorld.Move(mover, ViewerX + 6);
+
+        await provider.GetRequiredService<IWorldVisibilityService>().BroadcastUserInOutAsync(mover, InOutType.Warp);
+        provider.GetRequiredService<MovementBroadcastService>().FlushMovers();
+
+        world.MoversSeenBy(viewer).Should().BeEmpty("a move from before the warp would pull the player back");
+    }
+
     private static VisibleCandidate Candidate(int characterId, float distance, bool always = false)
         => new(characterId, distance * distance, always);
 
@@ -264,9 +346,11 @@ public class VisiblePlayerCapTests : GameTestBase
             session.X = x;
             session.Z = Z;
             session.Hp = InterestWorld.FullHp;
-            _sessions.Regions.AddToRegion(session);
+            Register(session);
             return session;
         }
+
+        public void Register(UserSession session) => _sessions.Regions.AddToRegion(session);
 
         public List<Packet> Received(UserSession session) => _received[session.CharacterId];
 

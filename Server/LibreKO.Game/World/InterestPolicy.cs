@@ -75,6 +75,8 @@ public sealed class InterestPolicy(IOptions<GameServerSettings> settings, TimePr
     {
         var now = Now;
         victim.Interest.NoteAttacker(attacker.CharacterId, now, RelationSince(now));
+        if (CapsPlayers)
+            victim.Interest.Visible.RefreshUnlessShown(attacker.CharacterId, now);
     }
 
     private long RelationSince(long now) => now - Ticks(Interest.RelationMemorySeconds);

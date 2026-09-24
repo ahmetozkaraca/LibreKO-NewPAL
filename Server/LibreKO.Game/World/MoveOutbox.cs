@@ -20,6 +20,16 @@ public sealed class MoveOutbox
         _npcs.Add(move);
     }
 
+    public void Discard(int characterId)
+    {
+        using var scope = _sync.EnterScope();
+        for (var index = _players.Count - 1; index >= 0; index--)
+        {
+            if (_players[index].CharacterId == characterId)
+                _players.RemoveAt(index);
+        }
+    }
+
     public void Flush<TState>(
         TState state,
         Action<TState, List<MoveBatchPacketWriter.PlayerMove>, List<MoveBatchPacketWriter.NpcMove>> send)

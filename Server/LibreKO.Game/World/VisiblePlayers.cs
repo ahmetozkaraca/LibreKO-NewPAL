@@ -23,6 +23,13 @@ public sealed class VisiblePlayers
         return _shown.Contains(characterId);
     }
 
+    public void RefreshUnlessShown(int characterId, long now)
+    {
+        using var scope = _sync.EnterScope();
+        if (_refreshAt != NeverReconciled && !_shown.Contains(characterId))
+            Volatile.Write(ref _refreshAt, Math.Min(_refreshAt, now));
+    }
+
     public bool Admit(int characterId, bool always, int cap, Action show)
     {
         using var scope = _sync.EnterScope();

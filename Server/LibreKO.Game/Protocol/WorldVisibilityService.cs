@@ -31,6 +31,7 @@ public class WorldVisibilityService(
     IPlayerInspectService playerInspectService,
     IMerchantLifecycleService merchantLifecycleService,
     InterestPolicy interestPolicy,
+    MovementFanout movementFanout,
     ILogger<WorldVisibilityService> logger) : IWorldVisibilityService
 {
     public async Task HandleReqUserInAsync(IClient client, Packet packet)
@@ -103,8 +104,11 @@ public class WorldVisibilityService(
             .ToList();
 
         if (interestPolicy.CapsPlayers)
-            ReconcileShown(session, nearbyUsers, change => Enqueue(
-                session, UserSnapshotPackets(session, [.. nearbyUsers.Where(user => change.Next.Contains(user.CharacterId))])));
+            ReconcileShown(session, nearbyUsers, change =>
+            {
+                SendRemoved(session, change);
+                Enqueue(session, UserSnapshotPackets(session, [.. nearbyUsers.Where(user => change.Next.Contains(user.CharacterId))]));
+            });
         else
             await SendUserSnapshotAsync(session, nearbyUsers);
 
@@ -349,7 +353,7 @@ public class WorldVisibilityService(
 
     public async Task BroadcastUserInOutAsync(UserSession session, InOutType type)
     {
-        session.Interest.Fanout.Settle();
+        movementFanout.Discard(session);
         var result = BuildUserInOutPacket(session, type);
         if (logger.IsEnabled(LogLevel.Debug))
         {
@@ -450,15 +454,19 @@ public class WorldVisibilityService(
         var candidatesById = candidates.ToDictionary(user => user.CharacterId);
         ReconcileShown(viewer, candidates, change =>
         {
-            foreach (var characterId in change.Removed)
-                _ = viewer.Client.SendPacket(VisibilityPacketWriter.UserOut(characterId));
-
+            SendRemoved(viewer, change);
             foreach (var characterId in change.Added)
             {
                 var user = candidatesById[characterId];
                 Enqueue(viewer, AppearancePackets(user, BuildUserInOutPacket(user, InOutType.In)));
             }
         });
+    }
+
+    private static void SendRemoved(UserSession viewer, VisibleChange change)
+    {
+        foreach (var characterId in change.Removed)
+            _ = viewer.Client.SendPacket(VisibilityPacketWriter.UserOut(characterId));
     }
 
     private void ReconcileShown(UserSession viewer, List<UserSession> candidates, Action<VisibleChange> apply) =>
@@ -518,7 +526,9 @@ public class WorldVisibilityService(
         => [.. sessionManager.Regions.GetNearbyUsers(user).Where(viewer => StealthSight.CanSee(viewer, user))];
 
     private List<UserSession> VisibleUsersAround(UserSession session)
-        => [.. sessionManager.Regions.GetNearbyUsers(session).Where(user => StealthSight.CanSee(session, user))];
+        => [.. sessionManager.Regions.GetNearbyUsers(session)
+            .Where(user => StealthSight.CanSee(session, user))
+            .DistinctBy(user => user.CharacterId)];
 
     private Packet BuildUserInOutPacket(UserSession session, InOutType type) =>
         UserInfoPacketWriter.InOut(
