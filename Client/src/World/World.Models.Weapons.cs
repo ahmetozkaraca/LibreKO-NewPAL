@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Godot;
 
@@ -31,7 +31,7 @@ public partial class World
             string resPath = $"res://assets/items/weapon/{w.Stem}.glb";
             if (!ResourceLoader.Exists(resPath) || ResourceLoader.Load(resPath) is not PackedScene scene)
                 continue;
-            int bone = HandBone(skel, right: slot == 6);
+            int bone = WeaponBones.For(skel, right: slot == 6, gear[slot]);
             if (bone < 0) continue;
             var attach = new BoneAttachment3D { Name = $"{WeaponNodePrefix}{slot}" };
             skel.AddChild(attach);
@@ -199,18 +199,6 @@ public partial class World
                 if (int.TryParse(e.AsString(), out int ext)) map[ext] = extd[e].AsString();
             into[cat] = map;
         }
-    }
-
-    private static int HandBone(Skeleton3D skel, bool right)
-    {
-        string wristKey = right ? "rightwrist" : "leftwrist";
-        for (int i = 0; i < skel.GetBoneCount(); i++)
-        {
-            if (skel.GetBoneName(i).Replace(" ", "").ToLower() != wristKey) continue;
-            var kids = skel.GetBoneChildren(i);
-            return kids.Length > 0 ? kids[0] : i;
-        }
-        return -1;
     }
 
     private static System.Collections.Generic.Dictionary<int, WeaponInfo> LoadWeaponIndex()
