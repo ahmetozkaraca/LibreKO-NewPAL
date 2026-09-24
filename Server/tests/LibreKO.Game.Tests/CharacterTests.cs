@@ -984,6 +984,44 @@ public class CharacterTests : GameTestBase
     }
 
     [Fact]
+    public void CharacterPacketMapper_AllCharacterInfo_ShowsABowInTheMainHandInTheLeftHand()
+    {
+        const int bow = 160210000;
+        const int dagger = 110410000;
+        const byte twoHandLeft = 4;
+        const int rightHandWire = 3;
+        const int leftHandWire = 4;
+        var items = new byte[InventoryConstants.InventoryTotal * 8];
+        WriteInventoryItem(items, InventoryConstants.RightHand, bow, 70);
+        WriteInventoryItem(items, InventoryConstants.LeftHand, dagger, 60);
+        var gameData = Substitute.For<IGameDataService>();
+        gameData.GetItem(bow).Returns(new ItemData { Num = bow, Slot = twoHandLeft, Kind = (byte)ItemKind.Bow });
+
+        var packet = CharacterPacketMapper.BuildAllCharacterInfo(
+            [new Character { Slot = 0, Name = "Rin", Class = 102, Items = items }], gameData);
+
+        packet.ReadByte();
+        packet.ReadByte();
+        packet.ReadString();
+        packet.ReadByte();
+        packet.ReadShort();
+        packet.ReadByte();
+        packet.ReadByte();
+        packet.ReadByte();
+        packet.ReadInt();
+        packet.ReadShort();
+        var worn = new int[PreGamePacketWriter.CharSelectEquipmentSlots];
+        for (var wireSlot = 0; wireSlot < worn.Length; wireSlot++)
+        {
+            worn[wireSlot] = packet.ReadInt();
+            packet.ReadShort();
+        }
+
+        worn[rightHandWire].Should().Be(0);
+        worn[leftHandWire].Should().Be(bow);
+    }
+
+    [Fact]
     public void CharacterPacketMapper_AllCharacterInfo_MatchesTheRetailCharacterListLayout()
     {
         var items = new byte[InventoryConstants.InventoryTotal * 8];
@@ -1012,7 +1050,7 @@ public class CharacterTests : GameTestBase
                 MapId = 21,
                 Items = items
             }
-        ]);
+        ], Substitute.For<IGameDataService>());
 
         packet.ReadByte().Should().Be((byte)AllCharacterInfoOpcode.CharacterList);
         packet.ReadByte().Should().Be(PreGamePacketWriter.CharacterListReady);

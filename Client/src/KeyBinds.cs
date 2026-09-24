@@ -19,7 +19,7 @@ public enum KeyAction
     TargetFriendly,
     AutoAttack,
     StealthCancel,
-    SwapWeaponSet,
+    ToggleShield,
 
     HotSlot1, HotSlot2, HotSlot3, HotSlot4, HotSlot5, HotSlot6, HotSlot7, HotSlot8,
     HotPage1, HotPage2, HotPage3, HotPage4, HotPage5, HotPage6, HotPage7, HotPage8,
@@ -163,7 +163,7 @@ public static partial class KeyBinds
         new(KeyAction.TargetFriendly, BindGroup.Combat, "Target Nearest Ally", Chord(Key.B)),
         new(KeyAction.AutoAttack, BindGroup.Combat, "Auto Attack", Chord(Key.R)),
         new(KeyAction.StealthCancel, BindGroup.Combat, "Cancel Stealth", Chord(Key.Insert)),
-        new(KeyAction.SwapWeaponSet, BindGroup.Combat, "Swap Weapon Set", Chord(Key.V)),
+        new(KeyAction.ToggleShield, BindGroup.Combat, "Raise / Lower Shield", Chord(Key.V)),
         new(KeyAction.PotionHp, BindGroup.Combat, "Health Potion", Chord(Key.None)),
         new(KeyAction.PotionMp, BindGroup.Combat, "Mana Potion", Chord(Key.None)),
         new(KeyAction.CameraTurn, BindGroup.Movement, "Face Camera Forward", Chord(Key.None)),

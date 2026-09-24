@@ -8,10 +8,10 @@ public enum ArrangeResult : byte
     Succeeded = 1,
 }
 
-public enum WeaponSetResult : byte
+public enum ShieldStanceResult : byte
 {
     Refused = 0,
-    Swapped = 1,
+    Changed = 1,
     State = 2,
     CoolingDown = 3,
     Busy = 4,
@@ -42,7 +42,10 @@ public sealed class ItemMovePacketWriter
         public short PoisonResistance { get; set; }
     }
 
-    public readonly record struct WeaponSetEntry(int ItemId, ushort Durability, ushort Count, byte Flag);
+    public const byte ShieldLowered = 0;
+    public const byte ShieldRaised = 1;
+
+    public readonly record struct HandEntry(int ItemId, ushort Durability, ushort Count, byte Flag);
 
     public readonly record struct InventoryEntry(
         int ItemId,
@@ -54,7 +57,8 @@ public sealed class ItemMovePacketWriter
         int ExpiresAt);
 
     private readonly List<InventoryEntry> _inventory = [];
-    private readonly List<WeaponSetEntry> _weaponSet = [];
+    private readonly List<HandEntry> _hands = [];
+    private bool _shieldRaised;
 
     public byte Command { get; set; }
     public byte SubCommand { get; set; }
@@ -69,12 +73,12 @@ public sealed class ItemMovePacketWriter
     public static ItemMovePacketWriter ArrangeRefused() =>
         new() { Command = (byte)ItemMoveSubOpcode.ArrangeInventory, SubCommand = (byte)ArrangeResult.Failed };
 
-    public static ItemMovePacketWriter WeaponSet(WeaponSetResult result) =>
-        new() { Command = (byte)ItemMoveSubOpcode.WeaponSet, SubCommand = (byte)result };
+    public static ItemMovePacketWriter ShieldStance(ShieldStanceResult result, bool shieldRaised) =>
+        new() { Command = (byte)ItemMoveSubOpcode.ShieldStance, SubCommand = (byte)result, _shieldRaised = shieldRaised };
 
-    public ItemMovePacketWriter AddWeaponSetSlot(int itemId, short durability, ushort count, byte flag)
+    public ItemMovePacketWriter AddHandSlot(int itemId, short durability, ushort count, byte flag)
     {
-        _weaponSet.Add(new WeaponSetEntry(itemId, durability < 0 ? (ushort)0 : (ushort)durability, count, flag));
+        _hands.Add(new HandEntry(itemId, durability < 0 ? (ushort)0 : (ushort)durability, count, flag));
         return this;
     }
 
@@ -114,9 +118,10 @@ public sealed class ItemMovePacketWriter
             return packet;
         }
 
-        if (Command == (byte)ItemMoveSubOpcode.WeaponSet)
+        if (Command == (byte)ItemMoveSubOpcode.ShieldStance)
         {
-            foreach (var entry in _weaponSet)
+            packet.WriteByte(_shieldRaised ? ShieldRaised : ShieldLowered);
+            foreach (var entry in _hands)
             {
                 packet.WriteInt(entry.ItemId);
                 packet.WriteUShort(entry.Durability);

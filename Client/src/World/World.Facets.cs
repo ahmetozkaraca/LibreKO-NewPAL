@@ -35,7 +35,7 @@ public partial class World : Node3D
         Facet(() => { Floaters = new FloaterSystem(this); Floaters.Build(); }, () => Floaters?.Dispose());
         Facet(CombatInit);
         Facet(InventoryInit);
-        Facet(WeaponSetInit, WeaponSetDispose);
+        Facet(ShieldStanceInit, ShieldStanceDispose);
         Facet(StatsInit, StatsDispose);
         Facet(FriendsInit, FriendsDispose);
         Facet(ResetConfirmInit, ResetConfirmDispose);

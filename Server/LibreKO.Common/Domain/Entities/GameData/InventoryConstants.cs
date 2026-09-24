@@ -76,13 +76,12 @@ public static class InventoryConstants
 
     public const int CospreWireMax = 9;
 
-    public const int WeaponSetPosRight = 10;
-    public const int WeaponSetPosLeft = 11;
-    public const int WeaponSetMax = 2;
-    public const int WeaponSetRight = CospreStart + WeaponSetPosRight;
-    public const int WeaponSetLeft = CospreStart + WeaponSetPosLeft;
+    public const int ShieldPos = 10;
+    public const int LegacySparePos = 11;
+    public const int ShieldSlot = CospreStart + ShieldPos;
+    public const int LegacySpareSlot = CospreStart + LegacySparePos;
 
-    public static bool IsWeaponSetSlot(int index) => index is WeaponSetRight or WeaponSetLeft;
+    public static bool IsReservedCospreSlot(int index) => index is ShieldSlot or LegacySpareSlot;
 
     public const int MyInfoWireTotal = SlotMax + HaveMax + CospreWireMax + BagSlotMax + MagicBagTotal;
 

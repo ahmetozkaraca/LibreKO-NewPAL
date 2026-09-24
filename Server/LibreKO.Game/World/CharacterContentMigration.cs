@@ -21,7 +21,8 @@ public sealed class CharacterContentMigration(
     IOptions<GameServerSettings> settings,
     IItemRemap itemRemap,
     IContentCatalogSource catalogSource,
-    IPlayStyleService playStyles) : ICharacterContentMigration
+    IPlayStyleService playStyles,
+    IGameDataService gameData) : ICharacterContentMigration
 {
     private const int ClassesPerNation = 100;
     private const int EmptySkillSlot = 0;
@@ -36,7 +37,106 @@ public sealed class CharacterContentMigration(
         characterChanged |= CleanSkillBar(character, catalog);
         var warehouseChanged = Remap(warehouse.Items, UserSession.WarehouseMax, items => warehouse.Items = items);
         var accountChanged = Remap(account.VipWarehouseItems, UserSession.VipWarehouseMax, items => account.VipWarehouseItems = items);
+        if (settings.Value.WeaponRules.Enabled && ArrangeHands(character, warehouse, catalog, out var warehouseTouched))
+        {
+            characterChanged = true;
+            warehouseChanged |= warehouseTouched;
+        }
+
         return new CharacterMigration(characterChanged, warehouseChanged, accountChanged);
+    }
+
+    private bool ArrangeHands(Character character, Warehouse warehouse, ContentCatalog catalog, out bool warehouseChanged)
+    {
+        warehouseChanged = false;
+        var slots = LoadSlots(character.Items, InventoryConstants.InventoryTotal);
+        var loose = new List<(int From, ItemSlot Item)>();
+
+        var shieldStrapped = false;
+        Lift(slots, InventoryConstants.LegacySpareSlot, loose);
+        if (!Fits(slots, InventoryConstants.ShieldSlot, HandRules.FitsShield))
+            Lift(slots, InventoryConstants.ShieldSlot, loose);
+        if (!slots[InventoryConstants.LeftHand].IsEmpty
+            && Fits(slots, InventoryConstants.LeftHand, HandRules.FitsShield)
+            && slots[InventoryConstants.ShieldSlot].IsEmpty)
+        {
+            ItemTransfer.Move(slots[InventoryConstants.LeftHand], slots[InventoryConstants.ShieldSlot]);
+            shieldStrapped = true;
+        }
+
+        if (!Fits(slots, InventoryConstants.RightHand, item => HandRules.FitsMain(item, catalog, character.Class)))
+            Lift(slots, InventoryConstants.RightHand, loose);
+        if (!Fits(slots, InventoryConstants.LeftHand, item => HandRules.FitsOffHand(item, catalog, character.Class)))
+            Lift(slots, InventoryConstants.LeftHand, loose);
+
+        if (loose.Count == 0 && !shieldStrapped)
+            return false;
+
+        ItemSlot[]? stored = null;
+        foreach (var (from, item) in loose)
+        {
+            var target = HandFor(slots, item, catalog, character.Class)
+                ?? FirstEmpty(slots, InventoryConstants.InventoryStart, InventoryConstants.HaveMax);
+            if (target == null)
+            {
+                stored ??= LoadSlots(warehouse.Items, UserSession.WarehouseMax);
+                target = FirstEmpty(stored, 0, stored.Length) ?? slots[from];
+                warehouseChanged |= target != slots[from];
+            }
+
+            ItemTransfer.Move(item, target);
+        }
+
+        character.Items = UserSessionBinaryState.SerializeSlots(slots);
+        if (warehouseChanged)
+            warehouse.Items = UserSessionBinaryState.SerializeSlots(stored!);
+        return true;
+    }
+
+    private bool Fits(ItemSlot[] slots, int index, Func<ItemData, bool> rule) =>
+        slots[index].IsEmpty || (gameData.GetItem(slots[index].ItemId) is { } item && rule(item));
+
+    private ItemSlot? HandFor(ItemSlot[] slots, ItemSlot loose, ContentCatalog catalog, short classId)
+    {
+        if (gameData.GetItem(loose.ItemId) is not { } item)
+            return null;
+
+        if (slots[InventoryConstants.RightHand].IsEmpty && HandRules.FitsMain(item, catalog, classId))
+            return slots[InventoryConstants.RightHand];
+
+        return slots[InventoryConstants.ShieldSlot].IsEmpty && HandRules.FitsShield(item)
+            ? slots[InventoryConstants.ShieldSlot]
+            : null;
+    }
+
+    private static void Lift(ItemSlot[] slots, int index, List<(int From, ItemSlot Item)> loose)
+    {
+        if (slots[index].IsEmpty)
+            return;
+
+        var held = new ItemSlot();
+        ItemTransfer.Move(slots[index], held);
+        loose.Add((index, held));
+    }
+
+    private static ItemSlot? FirstEmpty(ItemSlot[] slots, int start, int count)
+    {
+        for (var index = start; index < start + count; index++)
+        {
+            if (slots[index].IsEmpty)
+                return slots[index];
+        }
+
+        return null;
+    }
+
+    private static ItemSlot[] LoadSlots(byte[]? data, int slotCount)
+    {
+        var slots = new ItemSlot[slotCount];
+        for (var index = 0; index < slots.Length; index++)
+            slots[index] = new ItemSlot();
+        UserSessionBinaryState.LoadSlots(slots, data);
+        return slots;
     }
 
     private bool ConvertDisabledClass(Character character)
@@ -66,10 +166,7 @@ public sealed class CharacterContentMigration(
         if (data is not { Length: > 0 })
             return false;
 
-        var slots = new ItemSlot[slotCount];
-        for (var index = 0; index < slots.Length; index++)
-            slots[index] = new ItemSlot();
-        UserSessionBinaryState.LoadSlots(slots, data);
+        var slots = LoadSlots(data, slotCount);
 
         var changed = false;
         foreach (var slot in slots)

@@ -13,6 +13,8 @@ public sealed class Inventory
     private const int SlotTwoHandRight = 3, SlotTwoHandLeft = 4;
     private const int SlotEar = 10, SlotRing = 12;
 
+    public const int NoHand = -1;
+
     private ItemSlot[] _slots = Array.Empty<ItemSlot>();
 
     public int Length => _slots.Length;
@@ -108,10 +110,11 @@ public sealed class Inventory
 
     public static bool IsHandSlotType(int slotType) => slotType is >= SlotOneHand and <= SlotTwoHandLeft;
 
-    public int ResolveEquipDest(int slotType, int fallback) => slotType switch
+    public int ResolveEquipDest(int slotType, int fallback, bool weaponRules) => slotType switch
     {
         SlotOneHand => Prefer(InventoryConstants.RightHand, InventoryConstants.LeftHand),
         SlotRightOnly or SlotTwoHandRight => InventoryConstants.RightHand,
+        SlotTwoHandLeft when weaponRules => InventoryConstants.RightHand,
         SlotLeftOnly or SlotTwoHandLeft => InventoryConstants.LeftHand,
         SlotEar => Prefer(InventoryConstants.RightEar, InventoryConstants.LeftEar),
         SlotRing => Prefer(InventoryConstants.RightRing, InventoryConstants.LeftRing),
@@ -121,33 +124,39 @@ public sealed class Inventory
     private int Prefer(int first, int second) =>
         _slots[first].IsEmpty ? first : (_slots[second].IsEmpty ? second : first);
 
-    public List<int> HandsToClear(
-        int dest, int slotType, int incomingItemId, Func<int, bool> isTwoHandedItem, Func<int, bool> isShieldItem)
+    public List<int> HandsToClear(int dest, int slotType, Func<int, bool> isTwoHandedItem, bool weaponRules)
     {
         var clear = new List<int>();
-        if (dest is not (InventoryConstants.RightHand or InventoryConstants.LeftHand)) return clear;
+        if (weaponRules || dest is not (InventoryConstants.RightHand or InventoryConstants.LeftHand)) return clear;
 
         int other = dest == InventoryConstants.RightHand
             ? InventoryConstants.LeftHand
             : InventoryConstants.RightHand;
         if (_slots[other].IsEmpty) return clear;
 
-        bool shieldBesideTwoHander = dest == InventoryConstants.RightHand
-            ? slotType == SlotTwoHandRight && isShieldItem(_slots[other].ItemId)
-            : isShieldItem(incomingItemId) && isTwoHandedItem(_slots[other].ItemId);
-        if (shieldBesideTwoHander) return clear;
-
         if (IsTwoHandedSlotType(slotType) || isTwoHandedItem(_slots[other].ItemId))
             clear.Add(other);
         return clear;
     }
 
-    public bool ShieldIsDormant(Func<int, int> slotTypeOf, Func<int, bool> isShieldItem)
+    public (int Right, int Left) ActiveHands(bool shieldRaised, Func<int, int> slotTypeOf)
     {
-        if (_slots.Length <= InventoryConstants.LeftHand) return false;
-        var right = _slots[InventoryConstants.RightHand];
-        var left = _slots[InventoryConstants.LeftHand];
-        return !right.IsEmpty && !left.IsEmpty
-            && slotTypeOf(right.ItemId) == SlotTwoHandRight && isShieldItem(left.ItemId);
+        if (_slots.Length <= InventoryConstants.ShieldSlot)
+            return (InventoryConstants.RightHand, InventoryConstants.LeftHand);
+
+        if (shieldRaised && !_slots[InventoryConstants.ShieldSlot].IsEmpty)
+            return (_slots[InventoryConstants.LeftHand].IsEmpty ? NoHand : InventoryConstants.LeftHand,
+                    InventoryConstants.ShieldSlot);
+
+        var main = _slots[InventoryConstants.RightHand];
+        if (main.IsEmpty) return (InventoryConstants.RightHand, InventoryConstants.LeftHand);
+        return slotTypeOf(main.ItemId) switch
+        {
+            SlotTwoHandLeft => (NoHand, InventoryConstants.RightHand),
+            SlotTwoHandRight => (InventoryConstants.RightHand, NoHand),
+            _ => (InventoryConstants.RightHand, InventoryConstants.LeftHand),
+        };
     }
+
+    public ItemSlot HandItem(int slot) => slot == NoHand ? default : _slots[slot];
 }

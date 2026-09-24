@@ -1,4 +1,4 @@
-using LibreKO.Common.Domain.Entities.GameData;
+﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 
@@ -88,7 +88,7 @@ public static class CombatUtils
 
         foreach (var slot in WeaponSlots)
         {
-            var item = attacker.Inventory[slot];
+            var item = attacker.GetEquippedItem(slot);
             if (item.IsEmpty)
                 continue;
 

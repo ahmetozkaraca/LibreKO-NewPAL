@@ -63,10 +63,19 @@ public partial class World : Node3D
             return;
         }
 
-        int eq = Inv.ResolveEquipDest(def.Slot, ItemData.EquipSlotFor(def));
+        if (IsShield(Inv[absSlot].ItemId))
+        {
+            Enqueue(ItemMove.InventoryToShieldSlot, Inv[absSlot].ItemId,
+                    (byte)(absSlot - GridStart),
+                    (byte)ItemMove.PositionIn(ItemMove.Region.Shield, InventoryConstants.ShieldSlot),
+                    absSlot, InventoryConstants.ShieldSlot);
+            return;
+        }
+
+        int eq = Inv.ResolveEquipDest(def.Slot, ItemData.EquipSlotFor(def), Net.I.WeaponRulesActive);
         if (eq < 0) return;
 
-        var preClear = Inv.HandsToClear(eq, def.Slot, Inv[absSlot].ItemId, IsTwoHanded, IsShield);
+        var preClear = Inv.HandsToClear(eq, def.Slot, IsTwoHanded, Net.I.WeaponRulesActive);
         var free2 = Inv.FreeGridSlots();
         if (preClear.Count > free2.Count) return;
         for (int i = 0; i < preClear.Count; i++)
@@ -136,6 +145,8 @@ public partial class World : Node3D
         if (Inv[from].IsEmpty) return;
 
         var fromRegion = ItemMove.RegionOf(from);
+        if (fromRegion == ItemMove.Region.Grid && Inv.IsEquipSlot(to) && IsShield(Inv[from].ItemId))
+            to = InventoryConstants.ShieldSlot;
         var toRegion = ItemMove.RegionOf(to);
         byte dir = ItemMove.DirectionFor(fromRegion, toRegion);
         if (dir == ItemMove.None) return;
@@ -149,7 +160,7 @@ public partial class World : Node3D
         {
             var def = ItemData.Get(Inv[from].ItemId);
             if (def == null) return;
-            var preClear = Inv.HandsToClear(to, def.Slot, Inv[from].ItemId, IsTwoHanded, IsShield);
+            var preClear = Inv.HandsToClear(to, def.Slot, IsTwoHanded, Net.I.WeaponRulesActive);
             var free = Inv.FreeGridSlots();
             free.Remove(from);
             if (preClear.Count > free.Count) return;

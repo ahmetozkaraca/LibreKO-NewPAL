@@ -36,13 +36,13 @@ public class CharacterPacketMapper
     private const ushort NoCapeId = ushort.MaxValue;
     private const ushort GameMasterCapeId = 99;
 
-    public static Packet BuildAllCharacterInfo(IReadOnlyCollection<Character> characters)
+    public static Packet BuildAllCharacterInfo(IReadOnlyCollection<Character> characters, IGameDataService gameData)
     {
         var bySlot = new PreGamePacketWriter.CharacterSlot?[GameConstants.MaxAccountCharacters];
         foreach (var character in characters)
         {
             if (character.Slot < bySlot.Length)
-                bySlot[character.Slot] = SlotOf(character);
+                bySlot[character.Slot] = SlotOf(character, gameData);
         }
 
         return PreGamePacketWriter.AllCharacterInfo(bySlot);
@@ -50,21 +50,25 @@ public class CharacterPacketMapper
 
     private static byte WireByte(int value) => (byte)Math.Clamp(value, 0, byte.MaxValue);
 
-    private static PreGamePacketWriter.CharacterSlot SlotOf(Character character)
+    private static PreGamePacketWriter.CharacterSlot SlotOf(Character character, IGameDataService gameData)
     {
-        var inventory = new byte[InventoryConstants.InventoryTotal * 8];
-        if (character.Items.Length > 0)
-            Buffer.BlockCopy(character.Items, 0, inventory, 0,
-                Math.Min(character.Items.Length, inventory.Length));
+        var inventory = new ItemSlot[InventoryConstants.InventoryTotal];
+        for (var index = 0; index < inventory.Length; index++)
+            inventory[index] = new ItemSlot();
+        UserSessionBinaryState.LoadSlots(inventory, character.Items);
+        var hands = HandLayout.Resolve(inventory, false, gameData);
 
         var equipment = new List<PreGamePacketWriter.CharSelectItem>(
             InventoryConstants.CharacterListVisualSlots.Length);
         foreach (var slot in InventoryConstants.CharacterListVisualSlots)
         {
-            var offset = slot * 8;
-            equipment.Add(new PreGamePacketWriter.CharSelectItem(
-                BitConverter.ToInt32(inventory, offset),
-                BitConverter.ToInt16(inventory, offset + 4)));
+            var item = slot switch
+            {
+                InventoryConstants.RightHand => HandLayout.ItemAt(inventory, hands.Right),
+                InventoryConstants.LeftHand => HandLayout.ItemAt(inventory, hands.Left),
+                _ => inventory[slot],
+            };
+            equipment.Add(new PreGamePacketWriter.CharSelectItem(item.ItemId, item.Durability));
         }
 
         return new PreGamePacketWriter.CharacterSlot(

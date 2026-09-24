@@ -8,7 +8,8 @@ public class InventoryTests
     private const int OneHand = 0, RightOnly = 1, LeftOnly = 2, TwoHandRight = 3, TwoHandLeft = 4;
     private const int Ear = 10, Ring = 12;
     private const int NoFallback = -1;
-    private const int Shield = 190410000, Greatsword = 125010000, Dagger = 110010000, Bow = 160010000;
+    private const int Shield = 170110000, Greatsword = 125010000, Dagger = 110010000, Bow = 160010000;
+    private const int Sword = 120010000;
 
     private static ItemSlot Item(int id, int count = 1, int durability = 100) =>
         new() { ItemId = id, Count = (short)count, Durability = (short)durability };
@@ -19,6 +20,24 @@ public class InventoryTests
         inv.EnsureLength(Inventory.GridStart + Inventory.GridCount);
         return inv;
     }
+
+    private static Inventory Worn(ItemSlot main, ItemSlot offHand, ItemSlot shield)
+    {
+        var inv = new Inventory();
+        inv.EnsureLength(InventoryConstants.ShieldSlot + 1);
+        inv[InventoryConstants.RightHand] = main;
+        inv[InventoryConstants.LeftHand] = offHand;
+        inv[InventoryConstants.ShieldSlot] = shield;
+        return inv;
+    }
+
+    private static int SlotTypeOf(int itemId) => itemId switch
+    {
+        Greatsword => TwoHandRight,
+        Bow => TwoHandLeft,
+        Shield => LeftOnly,
+        _ => OneHand,
+    };
 
     private static Inventory BagFullExcept(params int[] freeAbs)
     {
@@ -108,10 +127,10 @@ public class InventoryTests
     public void ResolveEquipDest_OneHander_PrefersTheRightHand_ThenTheLeft()
     {
         var inv = Empty();
-        Assert.Equal(InventoryConstants.RightHand, inv.ResolveEquipDest(OneHand, NoFallback));
+        Assert.Equal(InventoryConstants.RightHand, inv.ResolveEquipDest(OneHand, NoFallback, false));
 
         inv[InventoryConstants.RightHand] = Item(1);
-        Assert.Equal(InventoryConstants.LeftHand, inv.ResolveEquipDest(OneHand, NoFallback));
+        Assert.Equal(InventoryConstants.LeftHand, inv.ResolveEquipDest(OneHand, NoFallback, false));
     }
 
     [Fact]
@@ -121,7 +140,7 @@ public class InventoryTests
         inv[InventoryConstants.RightHand] = Item(1);
         inv[InventoryConstants.LeftHand] = Item(2);
 
-        Assert.Equal(InventoryConstants.RightHand, inv.ResolveEquipDest(OneHand, NoFallback));
+        Assert.Equal(InventoryConstants.RightHand, inv.ResolveEquipDest(OneHand, NoFallback, false));
     }
 
     [Theory]
@@ -133,33 +152,33 @@ public class InventoryTests
     {
         var inv = Empty();
         inv[expected] = Item(1);                     // occupied: still goes there
-        Assert.Equal(expected, inv.ResolveEquipDest(slotType, NoFallback));
+        Assert.Equal(expected, inv.ResolveEquipDest(slotType, NoFallback, false));
     }
 
     [Fact]
     public void ResolveEquipDest_Earrings_PreferRightThenLeft()
     {
         var inv = Empty();
-        Assert.Equal(InventoryConstants.RightEar, inv.ResolveEquipDest(Ear, NoFallback));
+        Assert.Equal(InventoryConstants.RightEar, inv.ResolveEquipDest(Ear, NoFallback, false));
 
         inv[InventoryConstants.RightEar] = Item(1);
-        Assert.Equal(InventoryConstants.LeftEar, inv.ResolveEquipDest(Ear, NoFallback));
+        Assert.Equal(InventoryConstants.LeftEar, inv.ResolveEquipDest(Ear, NoFallback, false));
     }
 
     [Fact]
     public void ResolveEquipDest_Rings_PreferRightThenLeft()
     {
         var inv = Empty();
-        Assert.Equal(InventoryConstants.RightRing, inv.ResolveEquipDest(Ring, NoFallback));
+        Assert.Equal(InventoryConstants.RightRing, inv.ResolveEquipDest(Ring, NoFallback, false));
 
         inv[InventoryConstants.RightRing] = Item(1);
-        Assert.Equal(InventoryConstants.LeftRing, inv.ResolveEquipDest(Ring, NoFallback));
+        Assert.Equal(InventoryConstants.LeftRing, inv.ResolveEquipDest(Ring, NoFallback, false));
     }
 
     [Fact]
     public void ResolveEquipDest_UnknownType_UsesTheFallback()
     {
-        Assert.Equal(InventoryConstants.Head, Empty().ResolveEquipDest(99, InventoryConstants.Head));
+        Assert.Equal(InventoryConstants.Head, Empty().ResolveEquipDest(99, InventoryConstants.Head, false));
     }
 
     [Theory]
@@ -168,52 +187,68 @@ public class InventoryTests
     public void HandsToClear_EquippingATwoHander_FreesTheOtherHand(int slotType)
     {
         var inv = Empty();
-        inv[InventoryConstants.LeftHand] = Item(50);          // a shield
+        inv[InventoryConstants.LeftHand] = Item(50);
 
-        var clear = inv.HandsToClear(InventoryConstants.RightHand, slotType, 0, _ => false, _ => false);
+        var clear = inv.HandsToClear(InventoryConstants.RightHand, slotType, _ => false, weaponRules: false);
 
         Assert.Equal(new[] { InventoryConstants.LeftHand }, clear);
     }
 
     [Fact]
-    public void HandsToClear_AGreatswordLeavesTheShieldOnTheArm()
+    public void HandsToClear_WithTheWeaponRulesNothingIsTakenOff()
     {
         var inv = Empty();
-        inv[InventoryConstants.LeftHand] = Item(Shield);
+        inv[InventoryConstants.LeftHand] = Item(Dagger);
 
-        Assert.Empty(inv.HandsToClear(InventoryConstants.RightHand, TwoHandRight, Greatsword, _ => false, id => id == Shield));
+        Assert.Empty(inv.HandsToClear(InventoryConstants.RightHand, TwoHandLeft, _ => false, weaponRules: true));
     }
 
     [Fact]
-    public void HandsToClear_ABowStillFreesTheRightHand()
+    public void ResolveEquipDest_WithTheWeaponRulesABowGoesToTheMainHand()
     {
-        var inv = Empty();
-        inv[InventoryConstants.RightHand] = Item(Dagger);
-
-        var clear = inv.HandsToClear(InventoryConstants.LeftHand, TwoHandLeft, Bow, _ => false, _ => false);
-
-        Assert.Equal(new[] { InventoryConstants.RightHand }, clear);
+        Assert.Equal(InventoryConstants.RightHand, Empty().ResolveEquipDest(TwoHandLeft, NoFallback, weaponRules: true));
     }
 
     [Fact]
-    public void HandsToClear_AShieldStrapsOnBesideAGreatsword()
+    public void ActiveHands_AOneHanderUsesBothHands()
     {
-        var inv = Empty();
-        inv[InventoryConstants.RightHand] = Item(Greatsword);
+        var inv = Worn(Item(Sword), Item(Dagger), Item(Shield));
 
-        Assert.Empty(inv.HandsToClear(InventoryConstants.LeftHand, LeftOnly, Shield, id => id == Greatsword, id => id == Shield));
+        Assert.Equal((InventoryConstants.RightHand, InventoryConstants.LeftHand), inv.ActiveHands(false, SlotTypeOf));
     }
 
-    [Theory]
-    [InlineData(TwoHandRight, true)]
-    [InlineData(OneHand, false)]
-    public void ShieldIsDormant_OnlyBesideARightHandTwoHander(int rightSlotType, bool dormant)
+    [Fact]
+    public void ActiveHands_ATwoHanderIdlesTheOffHand()
     {
-        var inv = Empty();
-        inv[InventoryConstants.RightHand] = Item(Greatsword);
-        inv[InventoryConstants.LeftHand] = Item(Shield);
+        var inv = Worn(Item(Greatsword), Item(Sword), default);
 
-        Assert.Equal(dormant, inv.ShieldIsDormant(_ => rightSlotType, id => id == Shield));
+        Assert.Equal((InventoryConstants.RightHand, Inventory.NoHand), inv.ActiveHands(false, SlotTypeOf));
+    }
+
+    [Fact]
+    public void ActiveHands_ABowIsHeldInTheLeftHand()
+    {
+        var inv = Worn(Item(Bow), Item(Dagger), default);
+
+        Assert.Equal((Inventory.NoHand, InventoryConstants.RightHand), inv.ActiveHands(false, SlotTypeOf));
+    }
+
+    [Fact]
+    public void ActiveHands_ARaisedShieldTakesTheLeftAndTheOffHandTakesTheRight()
+    {
+        var inv = Worn(Item(Greatsword), Item(Sword), Item(Shield));
+
+        Assert.Equal((InventoryConstants.LeftHand, InventoryConstants.ShieldSlot), inv.ActiveHands(true, SlotTypeOf));
+        Assert.Equal(Shield, inv.HandItem(InventoryConstants.ShieldSlot).ItemId);
+    }
+
+    [Fact]
+    public void ActiveHands_RaisingWithoutAShieldChangesNothing()
+    {
+        var inv = Worn(Item(Greatsword), Item(Sword), default);
+
+        Assert.Equal((InventoryConstants.RightHand, Inventory.NoHand), inv.ActiveHands(true, SlotTypeOf));
+        Assert.True(inv.HandItem(Inventory.NoHand).IsEmpty);
     }
 
     [Theory]
@@ -226,26 +261,25 @@ public class InventoryTests
     }
 
     [Fact]
-    public void WeaponSetSlots_MoveToAndFromTheBag()
+    public void TheShieldSlotMovesToAndFromTheBag()
     {
-        Assert.Equal(ItemMove.Region.WeaponSet, ItemMove.RegionOf(InventoryConstants.WeaponSetRight));
-        Assert.Equal(ItemMove.Region.WeaponSet, ItemMove.RegionOf(InventoryConstants.WeaponSetLeft));
-        Assert.Equal(1, ItemMove.PositionIn(ItemMove.Region.WeaponSet, InventoryConstants.WeaponSetLeft));
-        Assert.Equal(ItemMove.InventoryToWeaponSet, ItemMove.DirectionFor(ItemMove.Region.Grid, ItemMove.Region.WeaponSet));
-        Assert.Equal(ItemMove.WeaponSetToInventory, ItemMove.DirectionFor(ItemMove.Region.WeaponSet, ItemMove.Region.Grid));
-        Assert.Equal(ItemMove.None, ItemMove.DirectionFor(ItemMove.Region.WeaponSet, ItemMove.Region.Equip));
+        Assert.Equal(ItemMove.Region.Shield, ItemMove.RegionOf(InventoryConstants.ShieldSlot));
+        Assert.Equal(0, ItemMove.PositionIn(ItemMove.Region.Shield, InventoryConstants.ShieldSlot));
+        Assert.Equal(ItemMove.InventoryToShieldSlot, ItemMove.DirectionFor(ItemMove.Region.Grid, ItemMove.Region.Shield));
+        Assert.Equal(ItemMove.ShieldSlotToInventory, ItemMove.DirectionFor(ItemMove.Region.Shield, ItemMove.Region.Grid));
+        Assert.Equal(ItemMove.None, ItemMove.DirectionFor(ItemMove.Region.Shield, ItemMove.Region.Equip));
     }
 
     [Theory]
-    [InlineData(ItemMove.WeaponSetResult.Swapped, false)]
-    [InlineData(ItemMove.WeaponSetResult.State, false)]
-    [InlineData(ItemMove.WeaponSetResult.CoolingDown, true)]
-    [InlineData(ItemMove.WeaponSetResult.Busy, true)]
-    [InlineData(ItemMove.WeaponSetResult.Refused, true)]
-    [InlineData(ItemMove.WeaponSetResult.Disabled, true)]
-    public void WeaponSetRefusals_AreExplained(ItemMove.WeaponSetResult result, bool explained)
+    [InlineData(ItemMove.ShieldStanceResult.Changed, false)]
+    [InlineData(ItemMove.ShieldStanceResult.State, false)]
+    [InlineData(ItemMove.ShieldStanceResult.CoolingDown, true)]
+    [InlineData(ItemMove.ShieldStanceResult.Busy, true)]
+    [InlineData(ItemMove.ShieldStanceResult.Refused, true)]
+    [InlineData(ItemMove.ShieldStanceResult.Disabled, true)]
+    public void ShieldStanceRefusals_AreExplained(ItemMove.ShieldStanceResult result, bool explained)
     {
-        Assert.Equal(explained, ItemMove.WeaponSetRefusal(result) != null);
+        Assert.Equal(explained, ItemMove.ShieldStanceRefusal(result) != null);
     }
 
     [Fact]
@@ -254,7 +288,7 @@ public class InventoryTests
         var inv = Empty();
         inv[InventoryConstants.RightHand] = Item(77);         // a two-hander already worn
 
-        var clear = inv.HandsToClear(InventoryConstants.LeftHand, OneHand, 0, id => id == 77, _ => false);
+        var clear = inv.HandsToClear(InventoryConstants.LeftHand, OneHand, id => id == 77, weaponRules: false);
 
         Assert.Equal(new[] { InventoryConstants.RightHand }, clear);
     }
@@ -265,13 +299,13 @@ public class InventoryTests
         var inv = Empty();
         inv[InventoryConstants.RightHand] = Item(50);
 
-        Assert.Empty(inv.HandsToClear(InventoryConstants.LeftHand, OneHand, 0, _ => false, _ => false));
+        Assert.Empty(inv.HandsToClear(InventoryConstants.LeftHand, OneHand, _ => false, weaponRules: false));
     }
 
     [Fact]
     public void HandsToClear_EmptyOtherHand_ClearsNothing()
     {
-        Assert.Empty(Empty().HandsToClear(InventoryConstants.RightHand, TwoHandRight, 0, _ => true, _ => false));
+        Assert.Empty(Empty().HandsToClear(InventoryConstants.RightHand, TwoHandRight, _ => true, weaponRules: false));
     }
 
     [Fact]
@@ -280,7 +314,7 @@ public class InventoryTests
         var inv = Empty();
         inv[InventoryConstants.RightHand] = Item(77);
 
-        Assert.Empty(inv.HandsToClear(InventoryConstants.Head, OneHand, 0, _ => true, _ => false));
+        Assert.Empty(inv.HandsToClear(InventoryConstants.Head, OneHand, _ => true, weaponRules: false));
     }
 
     [Theory]

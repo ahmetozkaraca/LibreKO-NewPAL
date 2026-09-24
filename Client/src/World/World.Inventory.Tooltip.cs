@@ -396,7 +396,9 @@ public partial class World : Node3D
     private int CompareColor(int absSlot, ItemData.Item def, int value, System.Func<ItemData.Item, ItemData.Ext?, int> selector)
     {
         if (absSlot < GridStart) return 0;
-        int eq = Inv.ResolveEquipDest(def.Slot, ItemData.EquipSlotFor(def));
+        int eq = IsShield(Inv[absSlot].ItemId)
+            ? InventoryConstants.ShieldSlot
+            : Inv.ResolveEquipDest(def.Slot, ItemData.EquipSlotFor(def), Net.I.WeaponRulesActive);
         if (eq < 0 || eq >= Inv.Length || Inv[eq].IsEmpty) return 0;
         var equipped = ItemData.Get(Inv[eq].ItemId);
         if (equipped == null) return 0;

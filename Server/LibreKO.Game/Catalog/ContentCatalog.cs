@@ -32,12 +32,14 @@ public sealed class ContentCatalog
     private ContentCatalog(
         IReadOnlySet<int> itemIds,
         IReadOnlyDictionary<int, WeaponStyle> weaponStyles,
+        IReadOnlyDictionary<int, WeaponStyle> sharedStyles,
         IReadOnlyDictionary<int, byte> tiers,
         IReadOnlyDictionary<int, CatalogSkill> skills,
         IReadOnlyDictionary<int, int> remap)
     {
         ItemIds = itemIds;
         WeaponStyles = weaponStyles;
+        SharedStyles = sharedStyles;
         Tiers = tiers;
         Skills = skills;
         _remap = remap;
@@ -47,12 +49,24 @@ public sealed class ContentCatalog
 
     public IReadOnlyDictionary<int, WeaponStyle> WeaponStyles { get; }
 
+    public IReadOnlyDictionary<int, WeaponStyle> SharedStyles { get; }
+
     public IReadOnlyDictionary<int, byte> Tiers { get; }
 
     public IReadOnlyDictionary<int, CatalogSkill> Skills { get; }
 
     public WeaponStyle StyleOf(int itemId) =>
         WeaponStyles.TryGetValue(itemId, out var style) ? style : WeaponStyle.None;
+
+    public WeaponStyle StyleFor(int itemId, short classId)
+    {
+        var style = StyleOf(itemId);
+        if (style.BelongsTo(classId))
+            return style;
+
+        var shared = SharedStyles.GetValueOrDefault(itemId);
+        return shared.BelongsTo(classId) ? shared : WeaponStyle.None;
+    }
 
     public byte TierOf(int itemId) =>
         Tiers.TryGetValue(itemId, out var tier) ? tier : CatalogTier.None;
@@ -73,6 +87,7 @@ public sealed class ContentCatalog
 
         var itemIds = new HashSet<int>();
         var weaponStyles = new Dictionary<int, WeaponStyle>();
+        var sharedStyles = new Dictionary<int, WeaponStyle>();
         var tiers = new Dictionary<int, byte>();
         foreach (var file in Directory.EnumerateFiles(itemsDirectory, FilePattern).Order(StringComparer.Ordinal))
         {
@@ -84,6 +99,15 @@ public sealed class ContentCatalog
 
                 if (entry.Style != WeaponStyle.None)
                     weaponStyles[entry.Id] = entry.Style;
+
+                if (entry.SharedStyle != WeaponStyle.None)
+                {
+                    if (entry.Style == WeaponStyle.None || entry.SharedStyle.ClassOf() == entry.Style.ClassOf())
+                        throw new InvalidOperationException(
+                            $"Item {entry.Id} in {Path.GetFileName(file)} shares style {entry.SharedStyle}, which needs a style of another class beside it.");
+
+                    sharedStyles[entry.Id] = entry.SharedStyle;
+                }
 
                 if (!CatalogTier.IsValid(entry.Tier))
                     throw new InvalidOperationException(
@@ -98,7 +122,7 @@ public sealed class ContentCatalog
             throw new InvalidOperationException($"The content catalog in {itemsDirectory} lists no items.");
 
         return new ContentCatalog(
-            itemIds, weaponStyles, tiers, LoadSkills(Path.Combine(directory, SkillsFile)), LoadRemap(directory, itemIds));
+            itemIds, weaponStyles, sharedStyles, tiers, LoadSkills(Path.Combine(directory, SkillsFile)), LoadRemap(directory, itemIds));
     }
 
     private static Dictionary<int, CatalogSkill> LoadSkills(string file)
@@ -161,7 +185,11 @@ public sealed class ContentCatalog
         }
     }
 
-    private sealed record CatalogItem(int Id, WeaponStyle Style = WeaponStyle.None, byte Tier = CatalogTier.None);
+    private sealed record CatalogItem(
+        int Id,
+        WeaponStyle Style = WeaponStyle.None,
+        WeaponStyle SharedStyle = WeaponStyle.None,
+        byte Tier = CatalogTier.None);
 
     private sealed record CatalogRemap(int From, int To);
 }

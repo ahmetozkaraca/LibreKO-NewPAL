@@ -1,4 +1,4 @@
-using LibreKO.Common.Domain.Entities.GameData;
+﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.World;
 using LibreKO.Game.Protocol.Writers;
@@ -23,7 +23,7 @@ public class PlayerInspectService(SessionManager sessionManager) : IPlayerInspec
         }
 
         var visible = PlayerInspectPacketWriter.VisibleEquipmentSlots
-            .Select(slot => target.Inventory[slot].ItemId)
+            .Select(slot => target.GetEquippedItem(slot).ItemId)
             .ToArray();
 
         await session.Client.SendPacket(PlayerInspectPacketWriter.UserDetail(

@@ -32,11 +32,13 @@ public class ItemMoveService(
         Move = 1,
         Arrange = 2,
         ClientRefused = 3,
-        SwapWeaponSet = 4,
+        ToggleShield = 4,
     }
 
-    private readonly record struct WeaponSetSwap(
-        WeaponSetResult Result,
+    private static readonly int[] HandLookSlots = [InventoryConstants.RightHand, InventoryConstants.LeftHand];
+
+    private readonly record struct ShieldToggle(
+        ShieldStanceResult Result,
         int[] RemovedItemIds,
         int[] EquippedItemIds);
 
@@ -47,7 +49,9 @@ public class ItemMoveService(
         int SourceItemId,
         short SourceDurability,
         int DestinationItemId,
-        short DestinationDurability);
+        short DestinationDurability,
+        int[] HandItemsRemoved,
+        int[] HandItemsEquipped);
 
     public async Task HandleAsync(IClient client, Packet packet)
     {
@@ -86,9 +90,9 @@ public class ItemMoveService(
             return;
         }
 
-        if (requestType == ItemMoveRequest.SwapWeaponSet)
+        if (requestType == ItemMoveRequest.ToggleShield)
         {
-            await HandleWeaponSetSwapAsync(session);
+            await HandleShieldToggleAsync(session);
             return;
         }
 
@@ -158,10 +162,17 @@ public class ItemMoveService(
 
             var sourceItemIdBeforeMove = sourceItem.ItemId;
             var destinationItemIdBeforeMove = destinationItem.ItemId;
+            var handsBefore = ActiveHandItems(s);
             if (destinationItem.IsEmpty)
                 ItemTransfer.Move(sourceItem, destinationItem);
             else
                 ItemTransfer.Swap(sourceItem, destinationItem);
+
+            if (s.Inventory[InventoryConstants.ShieldSlot].IsEmpty)
+                s.ShieldRaised = false;
+            var handsAfter = ActiveHandItems(s);
+            if (!handsBefore.SequenceEqual(handsAfter))
+                s.RecalculateStatsWithBuffs(gameDataService);
 
             return new MoveOutcome(
                 true,
@@ -170,7 +181,9 @@ public class ItemMoveService(
                 sourceItem.ItemId,
                 sourceItem.Durability,
                 destinationItem.ItemId,
-                destinationItem.Durability);
+                destinationItem.Durability,
+                [.. handsBefore.Except(handsAfter)],
+                [.. handsAfter.Except(handsBefore)]);
         });
 
         if (!outcome.Moved)
@@ -191,14 +204,27 @@ public class ItemMoveService(
             return;
         }
 
-        await itemEquipmentEffectService.ApplyMoveEffectsAsync(
-            session,
-            direction,
-            outcome.SourceItemIdBeforeMove,
-            outcome.DestinationItemIdBeforeMove);
+        var shieldSlotMove = direction is ItemMoveDirection.InventoryToShieldSlot or ItemMoveDirection.ShieldSlotToInventory;
+        if (shieldSlotMove)
+            await itemEquipmentEffectService.ApplyHandChangeEffectsAsync(
+                session, outcome.HandItemsRemoved, outcome.HandItemsEquipped);
+        else
+            await itemEquipmentEffectService.ApplyMoveEffectsAsync(
+                session,
+                direction,
+                outcome.SourceItemIdBeforeMove,
+                outcome.DestinationItemIdBeforeMove);
 
         await SendItemMoveResponseAsync(session, 1);
         await userNotificationService.SendWeightChangeAsync(session);
+
+        if (shieldSlotMove)
+        {
+            await session.Client.SendPacket(ItemMovePacketMapper.BuildShieldStanceResponse(session, ShieldStanceResult.State));
+            await playStyles.RefreshActiveStyleAsync(session);
+            await BroadcastHandsAsync(session);
+            return;
+        }
 
         if (!itemInventoryRuleService.IsEquipmentChange(direction))
             return;
@@ -248,76 +274,71 @@ public class ItemMoveService(
 
     private async Task BroadcastEquipmentLookAsync(UserSession session, byte slot)
     {
-        var look = ShieldRules.Visible(session, slot, gameDataService);
-        await worldPacketCoordinator.BroadcastUserLookChangeAsync(session, slot, look.ItemId, look.Durability);
-
-        if (slot != InventoryConstants.RightHand)
+        if (HandLookSlots.Contains(slot))
+        {
+            await BroadcastHandsAsync(session);
             return;
+        }
 
-        var leftHand = ShieldRules.Visible(session, InventoryConstants.LeftHand, gameDataService);
-        await worldPacketCoordinator.BroadcastUserLookChangeAsync(
-            session, InventoryConstants.LeftHand, leftHand.ItemId, leftHand.Durability);
+        var look = session.Inventory[slot];
+        await worldPacketCoordinator.BroadcastUserLookChangeAsync(session, slot, look.ItemId, look.Durability);
     }
 
-    private async Task HandleWeaponSetSwapAsync(UserSession session)
+    private async Task BroadcastHandsAsync(UserSession session)
+    {
+        foreach (var hand in HandLookSlots)
+        {
+            var look = session.GetEquippedItem(hand);
+            await worldPacketCoordinator.BroadcastUserLookChangeAsync(session, (byte)hand, look.ItemId, look.Durability);
+        }
+    }
+
+    private async Task HandleShieldToggleAsync(UserSession session)
     {
         if (!settings.Value.WeaponRules.Enabled)
         {
-            await session.Client.SendPacket(ItemMovePacketMapper.BuildWeaponSetResponse(session, WeaponSetResult.Disabled));
+            await session.Client.SendPacket(ItemMovePacketMapper.BuildShieldStanceResponse(session, ShieldStanceResult.Disabled));
             return;
         }
 
         var now = clock.GetUtcNow();
-        var swap = session.WithLock(s => TrySwapWeaponSet(s, now));
-        if (swap.Result != WeaponSetResult.Swapped)
+        var toggle = session.WithLock(s => TryToggleShield(s, now));
+        if (toggle.Result != ShieldStanceResult.Changed)
         {
-            logger.LogDebug("Refused a weapon set swap for {Name}: {Result}", session.Name, swap.Result);
-            await session.Client.SendPacket(ItemMovePacketMapper.BuildWeaponSetResponse(session, swap.Result));
+            logger.LogDebug("Refused a shield toggle for {Name}: {Result}", session.Name, toggle.Result);
+            await session.Client.SendPacket(ItemMovePacketMapper.BuildShieldStanceResponse(session, toggle.Result));
             return;
         }
 
-        await itemEquipmentEffectService.ApplyWeaponSetSwapEffectsAsync(session, swap.RemovedItemIds, swap.EquippedItemIds);
-        await session.Client.SendPacket(ItemMovePacketMapper.BuildWeaponSetResponse(session, WeaponSetResult.Swapped));
+        await itemEquipmentEffectService.ApplyHandChangeEffectsAsync(session, toggle.RemovedItemIds, toggle.EquippedItemIds);
+        await session.Client.SendPacket(ItemMovePacketMapper.BuildShieldStanceResponse(session, ShieldStanceResult.Changed));
         await playStyles.RefreshActiveStyleAsync(session);
-        await BroadcastEquipmentLookAsync(session, InventoryConstants.RightHand);
+        await BroadcastHandsAsync(session);
     }
 
-    private WeaponSetSwap TrySwapWeaponSet(UserSession session, DateTimeOffset now)
+    private ShieldToggle TryToggleShield(UserSession session, DateTimeOffset now)
     {
         if (ItemTransfer.IsInventoryLocked(session) || session.Hp <= 0 || session.CastingSkillId != 0)
-            return new WeaponSetSwap(WeaponSetResult.Busy, [], []);
+            return new ShieldToggle(ShieldStanceResult.Busy, [], []);
 
         var cooldown = TimeSpan.FromSeconds(settings.Value.WeaponRules.SwapCooldownSeconds);
-        if (now < session.WeaponSetSwappedAt + cooldown)
-            return new WeaponSetSwap(WeaponSetResult.CoolingDown, [], []);
+        if (now < session.ShieldToggledAt + cooldown)
+            return new ShieldToggle(ShieldStanceResult.CoolingDown, [], []);
 
-        var right = session.Inventory[InventoryConstants.RightHand];
-        var left = session.Inventory[InventoryConstants.LeftHand];
-        var spareRight = session.Inventory[InventoryConstants.WeaponSetRight];
-        var spareLeft = session.Inventory[InventoryConstants.WeaponSetLeft];
-        var keepsShield = spareLeft.IsEmpty && !left.IsEmpty && gameDataService.GetItem(left.ItemId)?.IsShield() == true;
+        if (!session.ShieldRaised && session.Inventory[InventoryConstants.ShieldSlot].IsEmpty)
+            return new ShieldToggle(ShieldStanceResult.Refused, [], []);
 
-        var nextRight = spareRight.IsEmpty ? null : gameDataService.GetItem(spareRight.ItemId);
-        var nextLeftSlot = keepsShield ? left : spareLeft;
-        var nextLeft = nextLeftSlot.IsEmpty ? null : gameDataService.GetItem(nextLeftSlot.ItemId);
-        if ((!spareRight.IsEmpty && nextRight == null) || (!nextLeftSlot.IsEmpty && nextLeft == null)
-            || (right.IsEmpty && spareRight.IsEmpty && (keepsShield || (left.IsEmpty && spareLeft.IsEmpty)))
-            || !itemInventoryRuleService.IsValidHandPair(session, nextRight, nextLeft))
-            return new WeaponSetSwap(WeaponSetResult.Refused, [], []);
-
-        var removed = new List<int> { right.ItemId };
-        var equipped = new List<int> { spareRight.ItemId };
-        ItemTransfer.Swap(right, spareRight);
-        if (!keepsShield)
-        {
-            removed.Add(left.ItemId);
-            equipped.Add(spareLeft.ItemId);
-            ItemTransfer.Swap(left, spareLeft);
-        }
-
-        session.WeaponSetSwappedAt = now;
-        return new WeaponSetSwap(WeaponSetResult.Swapped, [.. removed], [.. equipped]);
+        var before = ActiveHandItems(session);
+        session.ShieldRaised = !session.ShieldRaised;
+        session.ShieldToggledAt = now;
+        session.RecalculateStatsWithBuffs(gameDataService);
+        var after = ActiveHandItems(session);
+        return new ShieldToggle(ShieldStanceResult.Changed, [.. before.Except(after)], [.. after.Except(before)]);
     }
+
+    private IReadOnlyList<int> ActiveHandItems(UserSession session) =>
+        HandLayout.ActiveItems(
+            session.Inventory, HandLayout.Resolve(session.Inventory, session.ShieldRaised, gameDataService));
 
     private static void ArrangeBag(UserSession session)
     {

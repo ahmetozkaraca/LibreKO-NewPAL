@@ -70,8 +70,7 @@ public partial class World : Node3D
         (InventoryConstants.CosHelmet, "Mask", 112.5f),
         (InventoryConstants.CosWing, "Wings", 157.5f),
         (InventoryConstants.CosTattoo, "Tattoo", -157.5f),
-        (InventoryConstants.WeaponSetLeft, "Spare L", -112.5f),
-        (InventoryConstants.WeaponSetRight, "Spare R", -67.5f),
+        (InventoryConstants.ShieldSlot, "Shield", -112.5f),
         (InventoryConstants.CosTalisman, "Talis", -22.5f),
     };
 
@@ -473,8 +472,13 @@ public partial class World : Node3D
     {
         foreach (var (slot, cell) in _invCells)
             cell.Bind(slot, SlotAt(slot));
-        GhostOtherHand(InventoryConstants.RightHand, InventoryConstants.LeftHand);
-        GhostOtherHand(InventoryConstants.LeftHand, InventoryConstants.RightHand);
+        if (Net.I.WeaponRulesActive)
+            DimIdleHands();
+        else
+        {
+            GhostOtherHand(InventoryConstants.RightHand, InventoryConstants.LeftHand);
+            GhostOtherHand(InventoryConstants.LeftHand, InventoryConstants.RightHand);
+        }
         for (int i = 0; i < _invBagCells.Count; i++)
             _invBagCells[i].Bind(GridStart + i, SlotAt(GridStart + i));
         for (int i = 0; i < InventoryConstants.BagSlotMax; i++)
@@ -518,6 +522,16 @@ public partial class World : Node3D
         var weapon = SlotAt(held);
         if (weapon.IsEmpty || !IsTwoHanded(weapon.ItemId) || !SlotAt(other).IsEmpty) return;
         if (_invCells.TryGetValue(other, out var cell)) cell.ShowGhost(weapon.ItemId);
+    }
+
+    private void DimIdleHands()
+    {
+        var (right, left) = Inv.ActiveHands(Net.I.ShieldRaised, SlotTypeOf);
+        foreach (int slot in ItemMove.HandSlotOrder)
+        {
+            if (slot == right || slot == left || !_invCells.TryGetValue(slot, out var cell)) continue;
+            cell.ShowIdle();
+        }
     }
 
     private bool BagShown(int bagIndex) =>
@@ -688,8 +702,12 @@ public partial class World : Node3D
             int s = InventoryConstants.VisualSlots[i];
             gear[i] = s < Inv.Length ? Inv[s].ItemId : 0;
         }
-        if (Inv.ShieldIsDormant(SlotTypeOf, IsShield))
-            gear[InventoryConstants.VisLeftHand] = 0;
+        if (Net.I.WeaponRulesActive)
+        {
+            var (right, left) = Inv.ActiveHands(Net.I.ShieldRaised, SlotTypeOf);
+            gear[InventoryConstants.VisRightHand] = Inv.HandItem(right).ItemId;
+            gear[InventoryConstants.VisLeftHand] = Inv.HandItem(left).ItemId;
+        }
         return gear;
     }
 
@@ -874,7 +892,14 @@ public partial class World : Node3D
             _hint.Visible = false;
         }
 
+        public void ShowIdle()
+        {
+            if (Current.IsEmpty) return;
+            _icon.SelfModulate = IdleTint;
+        }
+
         private static readonly Color GhostTint = new(1f, 1f, 1f, 0.32f);
+        private static readonly Color IdleTint = new(1f, 1f, 1f, 0.45f);
 
         public void Set(ItemSlot it)
         {
@@ -894,6 +919,7 @@ public partial class World : Node3D
             _hint.Visible = false;
             _emptyIcon.Visible = false;
             _icon.Texture = ItemData.Icon(it.ItemId);
+            _icon.SelfModulate = Colors.White;
             _count.Text = it.Count > 1 ? it.Count.ToString() : "";
             TooltipText = "";
             _plus.Set(it.ItemId);

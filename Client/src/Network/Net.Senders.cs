@@ -207,10 +207,10 @@ public partial class Net
         _conn.Send(p);
     }
 
-    public void SendSwapWeaponSet()
+    public void SendToggleShield()
     {
         var p = new Packet(GameOpcodes.GS_ITEM_MOVE);
-        p.WriteByte(ItemMove.SwapWeaponSetRequest);
+        p.WriteByte(ItemMove.ToggleShieldRequest);
         _conn.Send(p);
     }
 
