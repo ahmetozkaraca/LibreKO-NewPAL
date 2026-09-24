@@ -1198,6 +1198,65 @@ public class CharacterTests : GameTestBase
         premiumHours.Should().Be(0);
     }
 
+    private const ushort GameMasterCape = 99;
+    private const ushort NoCape = ushort.MaxValue;
+
+    [Theory]
+    [InlineData("Delta", true)]
+    [InlineData("Epsilon", false)]
+    public async Task GameStartCommand_GrantsGameMasterPerCharacter(string name, bool gameMaster)
+    {
+        using var provider = CreateProvider(
+            db =>
+            {
+                db.Accounts.Add(new Account
+                {
+                    Login = "shared-user",
+                    Password = "pw",
+                    Nation = AccountNation.Karus,
+                    Authority = AccountAuthority.Normal
+                });
+                db.SaveChanges();
+
+                var accountId = db.Accounts.Single(a => a.Login == "shared-user").Id;
+                byte slot = 0;
+                foreach (var (characterName, isGameMaster) in new[] { ("Delta", true), ("Epsilon", false) })
+                {
+                    db.Characters.Add(new Character
+                    {
+                        AccountId = accountId,
+                        Slot = slot++,
+                        Name = characterName,
+                        IsGameMaster = isGameMaster,
+                        Race = 1,
+                        Class = 101,
+                        Level = 10,
+                        Hp = 100,
+                        Mp = 100,
+                        MapId = 1,
+                        X = 10,
+                        Z = 20,
+                        Items = new byte[InventoryConstants.InventoryTotal * 8],
+                        SkillPointData = new byte[9]
+                    });
+                }
+            });
+
+        var preGameService = provider.GetRequiredService<IPreGameService>();
+        var accountId = await GetAccountIdAsync(provider, "shared-user");
+
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var characterId = await db.Characters.Where(character => character.Name == name).Select(character => character.Id).SingleAsync();
+
+        var packets = await preGameService.GameStartAsync(characterId, accountId, 1);
+        var myInfo = packets.Single(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_MYINFO);
+        var (authority, _, _) = ReadMyInfoAuthorityAndPremium(myInfo);
+
+        authority.Should().Be((byte)(gameMaster ? AccountAuthority.GameMaster : AccountAuthority.Normal));
+        ReadMyInfoNoClanCape(myInfo).Should().Be(gameMaster ? GameMasterCape : NoCape);
+    }
+
     [Fact]
     public async Task GameStartCommand_RevivesSavedDeadCharacterInMyInfoPacket()
     {

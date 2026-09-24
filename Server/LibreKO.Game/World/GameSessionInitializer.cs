@@ -102,7 +102,7 @@ public class GameSessionInitializer(
         userSessionCharacterMapper.HydrateSession(session, character, account, warehouse, maxHp, maxMp, gameData);
         userSessionCharacterMapper.HydrateDailyOps(
             session, await dailyOpRepository.GetOrCreateByCharacterId(character.Id));
-        session.IsGM = account.Authority == AccountAuthority.GameMaster;
+        session.IsGM = GameMasterAuthority.Holds(account, character);
         logger.LogDebug("Session created for {Name}: Authority={Authority}, IsGM={IsGM}", session.Name, account.Authority, session.IsGM);
 
         if (session.KnightsId > 0)

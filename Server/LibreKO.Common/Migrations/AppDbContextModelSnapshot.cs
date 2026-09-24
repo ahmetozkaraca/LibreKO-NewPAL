@@ -184,6 +184,9 @@ namespace LibreKO.Common.Migrations
                     b.Property<byte>("Intelligence")
                         .HasColumnType("tinyint unsigned");
 
+                    b.Property<bool>("IsGameMaster")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<bool>("IsMuted")
                         .HasColumnType("tinyint(1)");
 
