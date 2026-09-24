@@ -1,4 +1,6 @@
 ﻿using System.Text.Json;
+using System.Text.Json.Serialization;
+using LibreKO.Game.World;
 
 namespace LibreKO.Game.Catalog;
 
@@ -12,11 +14,21 @@ internal sealed class ContentCatalog
         PropertyNameCaseInsensitive = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
     };
 
-    private ContentCatalog(IReadOnlySet<int> itemIds) => ItemIds = itemIds;
+    private ContentCatalog(IReadOnlySet<int> itemIds, IReadOnlyDictionary<int, WeaponStyle> weaponStyles)
+    {
+        ItemIds = itemIds;
+        WeaponStyles = weaponStyles;
+    }
 
     public IReadOnlySet<int> ItemIds { get; }
+
+    public IReadOnlyDictionary<int, WeaponStyle> WeaponStyles { get; }
+
+    public WeaponStyle StyleOf(int itemId) =>
+        WeaponStyles.TryGetValue(itemId, out var style) ? style : WeaponStyle.None;
 
     public static ContentCatalog Load(string directory)
     {
@@ -25,6 +37,7 @@ internal sealed class ContentCatalog
             throw new InvalidOperationException($"The content catalog in {directory} has no {ItemsFolder} folder.");
 
         var itemIds = new HashSet<int>();
+        var weaponStyles = new Dictionary<int, WeaponStyle>();
         foreach (var file in Directory.EnumerateFiles(itemsDirectory, FilePattern).Order(StringComparer.Ordinal))
         {
             foreach (var entry in Read<CatalogItem>(file))
@@ -32,13 +45,16 @@ internal sealed class ContentCatalog
                 if (!itemIds.Add(entry.Id))
                     throw new InvalidOperationException(
                         $"Item {entry.Id} is listed more than once in the content catalog ({Path.GetFileName(file)}).");
+
+                if (entry.Style != WeaponStyle.None)
+                    weaponStyles[entry.Id] = entry.Style;
             }
         }
 
         if (itemIds.Count == 0)
             throw new InvalidOperationException($"The content catalog in {itemsDirectory} lists no items.");
 
-        return new ContentCatalog(itemIds);
+        return new ContentCatalog(itemIds, weaponStyles);
     }
 
     private static List<T> Read<T>(string file)
@@ -54,5 +70,5 @@ internal sealed class ContentCatalog
         }
     }
 
-    private sealed record CatalogItem(int Id);
+    private sealed record CatalogItem(int Id, WeaponStyle Style = WeaponStyle.None);
 }

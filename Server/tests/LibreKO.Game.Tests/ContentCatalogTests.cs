@@ -2,6 +2,7 @@
 using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Game.Catalog;
 using LibreKO.Game.Configuration;
+using LibreKO.Game.World;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -103,6 +104,40 @@ public sealed class ContentCatalogTests : IDisposable
         var load = () => Filter(enabled: true).FilterItems(_items);
 
         load.Should().Throw<InvalidOperationException>().WithMessage("*Broken.json*");
+    }
+
+    [Fact]
+    public void AWeaponStyleIsReadFromTheCatalog()
+    {
+        WriteItems("Weapons.json",
+            $"[{{ \"Id\": {Sword}, \"Style\": \"WarriorDefence\" }}, {{ \"Id\": {Shield} }}]");
+        var filter = Filter(enabled: true);
+
+        filter.FilterItems(_items);
+
+        filter.Current.Should().NotBeNull();
+        filter.Current!.StyleOf(Sword).Should().Be(WeaponStyle.WarriorDefence);
+        filter.Current.StyleOf(Shield).Should().Be(WeaponStyle.None);
+    }
+
+    [Fact]
+    public void AnUnknownWeaponStyleIsRefused()
+    {
+        WriteItems("Weapons.json", $"[{{ \"Id\": {Sword}, \"Style\": \"Pikeman\" }}]");
+
+        var load = () => Filter(enabled: true).FilterItems(_items);
+
+        load.Should().Throw<InvalidOperationException>().WithMessage("*Weapons.json*");
+    }
+
+    [Fact]
+    public void AnOffCatalogPublishesNoCatalog()
+    {
+        var filter = Filter(enabled: false);
+
+        filter.FilterItems(_items);
+
+        filter.Current.Should().BeNull();
     }
 
     private CatalogContentFilter Filter(bool enabled)
