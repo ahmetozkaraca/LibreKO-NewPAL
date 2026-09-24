@@ -30,6 +30,8 @@ public class MagicPacketCoordinator(
     private const int HeaderBytes = 13;
     private const int PayloadSlotBytes = 4;
     private const int NoTarget = 0;
+    private const int ArrowMissedMarker = -101;
+    private const int MissMarkerSlot = 3;
 
     public async Task HandleAsync(IClient client, Packet packet)
     {
@@ -87,7 +89,10 @@ public class MagicPacketCoordinator(
                 await HandleEffectingAsync(session, magic, targetId);
                 break;
             case MagicProcessOpcode.Fail:
-                Abort(session, magic);
+                if (IsArrowMiss(magic, data))
+                    magicTimingService.OnVolleyHit(session, magic.Id);
+                else
+                    Abort(session, magic);
                 break;
             case MagicProcessOpcode.Cancel:
             case MagicProcessOpcode.SkillValueUpdate:
@@ -284,6 +289,9 @@ public class MagicPacketCoordinator(
         AbandonCast(session, magic.Id);
         await SendMagicFailAsync(session, magic.Id);
     }
+
+    private static bool IsArrowMiss(MagicData magic, int[] data) =>
+        magic.PrimaryType == MagicSkillType.Ranged && data[MissMarkerSlot] == ArrowMissedMarker;
 
     private static bool TryMarkFlown(UserSession session, int skillId) =>
         session.CombatActions.CastBindings.TryGetValue(skillId, out var bound)

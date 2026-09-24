@@ -226,6 +226,48 @@ public class MagicCancelTests : GameTestBase
             SpawnZ = 100, Hp = 5000, MaxHp = 5000, Ac = 5, EvadeRate = 1,
         });
 
+    [Fact]
+    public async Task MissedVolleyArrowsSpendTheirShareWithoutRefundingTheDraw()
+    {
+        using var provider = CreateProvider(
+            _ => { },
+            gameData =>
+            {
+                gameData.GetMagic(MultipleShot).Returns(Ranged(MultipleShot, castTenths: 2));
+                gameData.MagicType2Table.Returns(new Dictionary<int, MagicType2Data>
+                {
+                    [MultipleShot] = new() { Id = MultipleShot, NeedArrow = 3, HitRate = 100, AddDamage = 100 },
+                });
+            });
+        var (caster, client, _) = CreateArcher(provider);
+        var monster = SpawnMonster(provider);
+        var coordinator = provider.GetRequiredService<IMagicPacketCoordinator>();
+        var timing = provider.GetRequiredService<IMagicTimingService>();
+
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Casting, MultipleShot, caster, monster.UniqueId));
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Flying, MultipleShot, caster, monster.UniqueId));
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Effecting, MultipleShot, caster, monster.UniqueId));
+        timing.IsVolleyInFlight(caster, MultipleShot).Should().BeTrue("two arrows of the volley are still in the air");
+
+        await coordinator.HandleAsync(client, ArrowMissed(MultipleShot, caster));
+        await coordinator.HandleAsync(client, ArrowMissed(MultipleShot, caster));
+
+        timing.IsVolleyInFlight(caster, MultipleShot).Should().BeFalse("every arrow has landed or missed");
+        caster.SkillCooldowns.Should().ContainKey(MultipleShot, "a missed arrow is not a cancelled cast");
+    }
+
+    private static Packet ArrowMissed(int skillId, UserSession caster)
+    {
+        var packet = new Packet(GameOpcodes.GS_MAGIC_PROCESS);
+        packet.WriteByte((byte)MagicProcessOpcode.Fail);
+        packet.WriteInt(skillId);
+        packet.WriteInt(caster.CharacterId);
+        packet.WriteInt(-1);
+        for (var i = 0; i < 7; i++)
+            packet.WriteInt(i == 3 ? -101 : 0);
+        return packet;
+    }
+
     private static MagicData Ranged(int id, int castTenths) => new()
     {
         Id = id,
