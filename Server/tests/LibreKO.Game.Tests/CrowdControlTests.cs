@@ -27,6 +27,11 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
     private const int GuardPlus = 105605;
     private const int BattleCry = 106781;
     private const int Cure = 491353;
+    private const int Might = 105705;
+    private const int Binding = 105630;
+    private const byte ProvokeChange = 1;
+    private const byte PlayerStrength = 60;
+    private const short MightStrength = 10;
     private const int Slash = 101003;
     private const int Hinder = 105605;
 
@@ -349,6 +354,46 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
 
         player.ActiveBuffs.Keys.Should().Equal(GuardPlus);
         player.ActiveBuffs[GuardPlus].BonusAcPct.Should().Be(GuardPlusPct, "neither a weaker buff nor a recast gets through");
+    }
+
+    [Fact]
+    public void AStrengthBuffCountsAsStrength()
+    {
+        using var provider = Provider();
+        var gameData = provider.GetRequiredService<IGameDataService>();
+        var player = Player(provider, 9519, out _);
+        player.Class = 101;
+        player.Strength = PlayerStrength;
+        player.RecalculateStatsWithBuffs(gameData);
+        var carryBefore = player.Stats.MaxWeight;
+
+        Hold(player, Might, BuffType.Stats, player.CharacterId);
+        player.ActiveBuffs[Might].BonusStr = MightStrength;
+        player.RecalculateStatsWithBuffs(gameData);
+
+        player.Stats.StrBonus.Should().Be(MightStrength);
+        player.Stats.MaxWeight.Should().BeGreaterThan(carryBefore, "the buffed strength counts wherever strength does");
+    }
+
+    [Fact]
+    public async Task BindingTurnsAMonsterAwayFromItsCurrentTarget()
+    {
+        using var provider = Provider();
+        var gameData = provider.GetRequiredService<IGameDataService>();
+        gameData.MagicType7Table.Returns(new Dictionary<int, MagicType7Data>
+        {
+            [Binding] = new() { Id = Binding, TargetChange = ProvokeChange },
+        });
+        var fighter = Player(provider, 9520, out _);
+        var tank = Player(provider, 9521, out _);
+        var monster = Monster(provider);
+        provider.GetRequiredService<ICombatLifecycleService>().SetNpcAggro(monster, fighter);
+
+        await provider.GetRequiredService<MagicAreaService>().ExecuteAsync(
+            tank, new MagicData { Id = Binding, Type1 = (byte)MagicSkillType.Area }, Binding, monster.UniqueId,
+            new int[EffectData], MagicCharge.Prepaid);
+
+        monster.TargetUserId.Should().Be(tank.CharacterId);
     }
 
     [Fact]

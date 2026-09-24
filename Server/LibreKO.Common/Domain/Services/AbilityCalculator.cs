@@ -62,7 +62,7 @@ public static class AbilityCalculator
         byte level, byte strength, byte stamina, byte dexterity, byte intelligence,
         short classId, CoefficientData coefficient, ItemSlot[] inventory, IGameDataService gameData,
         byte[]? skillPoints = null, AchievementTitleData? title = null,
-        RebirthBonus? rebirth = null)
+        RebirthBonus? rebirth = null, BuffStatBonus? buffs = null)
     {
         var stats = new DerivedStats();
 
@@ -87,6 +87,14 @@ public static class AbilityCalculator
             itemDexB += rebirth.Dexterity;
             itemIntB += rebirth.Intelligence;
             itemChaB += rebirth.Magic;
+        }
+        if (buffs != null)
+        {
+            itemStrB += buffs.Strength;
+            itemStaB += buffs.Stamina;
+            itemDexB += buffs.Dexterity;
+            itemIntB += buffs.Intelligence;
+            itemChaB += buffs.Charisma;
         }
         short fireR = 0, coldR = 0, lightningR = 0, magicR = 0, poisonR = 0, curseR = 0;
         short daggerR = 0, jamadarR = 0, swordR = 0, axeR = 0, maceR = 0, spearR = 0, bowR = 0;
