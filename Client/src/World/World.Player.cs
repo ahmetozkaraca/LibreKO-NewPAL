@@ -6,10 +6,8 @@ namespace LibreKO;
 
 public partial class World
 {
-    private const float WalkSpeed = 1.5f;
-    private const float RunSpeed = 6.0f;
-    private const float GmSpeedMult = 5.0f;
     private const float SendHz = 10.0f;
+    private const float FacingFlipDeg = 180f;
 
     private const float CapsuleHalf = 1.0f;
     private const uint WorldCollisionLayer = 1;
@@ -17,9 +15,7 @@ public partial class World
     private const float PlayerCapsuleRadius = 0.4f;
     private const float PlayerCapsuleHeight = 1.3f;
     private const float PlayerCapsuleOffsetY = 1.15f;
-    private const float BlockedProgressFraction = 0.25f;
-    private const double BlockedIdleAfter = 0.15;
-    private const double BlockedGiveUpTargetAfter = 0.7;
+    private readonly BlockedProgress _blocked = new();
     private Node3D _self = null!;
     private CharacterBody3D? _selfBody;
     private Node3D _selfVisual = null!;
@@ -37,10 +33,8 @@ public partial class World
     private bool _selfMoving;
     private bool _selfMovingBackward;
     private bool _selfDead;
-    private double _blockedFor;
 
     private float _myKoX, _myKoZ, _myKoY;
-    private float _lastKoX, _lastKoZ;
     private double _sendAccum;
     private float _lastSentHeading = float.NaN;
     private bool _running = true;
@@ -51,8 +45,6 @@ public partial class World
     private bool GmSpeedHeld => (_isGm || Net.I.GmSpeedGranted) && Held(KeyAction.GmSpeed);
     private Vector3 _moveWish;
     private Vector3 _faceDir = Vector3.Forward;
-    private Vector3 _attackLungeDir;
-    private double _attackLungeUntil;
     private void HandleInput(double delta)
     {
         _movePressedEdge = false;
@@ -75,7 +67,7 @@ public partial class World
         }
 
         var wish = ProfileMoveWish(delta, typing);
-        _moveWish = wish.LengthSquared() > 0.01f ? wish.Normalized() : Vector3.Zero;
+        _moveWish = MotorRules.Normalize(wish);
 
         _selfMoving = wish != Vector3.Zero;
         if (_selfMoving) CloseInteractionDialogs();
@@ -83,43 +75,46 @@ public partial class World
             return;
 
         wish = _moveWish;
-        float speed = _selfMovingBackward ? WalkSpeed : _running ? RunSpeed : WalkSpeed;
-        speed *= MoveSpeedMultiplier();
-        if (GmSpeedHeld)
-            speed *= GmSpeedMult;
-        if (IsRootedByCast()) speed = 0f;
+        bool rooted = IsRootedByCast();
+        float speed = MotorRules.Speed(_selfMovingBackward, _running, MoveSpeedMultiplier(), GmSpeedHeld, rooted);
 
         var wasAt = _self.Position;
+        bool slid = false;
         if (_selfBody != null)
         {
             _selfBody.Velocity = wish * speed;
-            _selfBody.MoveAndSlide();
+            slid = _selfBody.MoveAndSlide();
         }
-        else
-            _self.Position += wish * speed * (float)delta;
+        var resolved = _selfBody != null ? _self.Position : wasAt + wish * speed * (float)delta;
 
-        var resolved = _self.Position;
         var (koX, koZ) = WorldToKo(resolved);
         var grounded = GroundPos(koX, koZ, resolved.Y - _selfLift, _selfLift);
         float objY = ObjectFloorY(grounded, resolved.Y - _selfLift);
-        if (objY > grounded.Y) grounded.Y = objY + _selfLift;
-        _self.Position = grounded;
+        bool onObject = objY > grounded.Y;
+        if (onObject) grounded.Y = objY + _selfLift;
 
-        if (CapsuleOverlaps())
-            _self.Position = _lastFreePos;
-        else
-            _lastFreePos = _self.Position;
+        bool mayOverlap = slid || onObject || MayHaveObjectFloor(koX, koZ);
+        var final = mayOverlap && CapsuleOverlaps(grounded) ? _lastFreePos : grounded;
+        _lastFreePos = final;
+        if (_selfBody == null || final != resolved) _self.Position = final;
 
-        (koX, koZ) = WorldToKo(_self.Position);
-        _myKoX = koX; _myKoZ = koZ; _myKoY = _self.Position.Y - _selfLift;
+        (koX, koZ) = WorldToKo(final);
+        _myKoX = koX; _myKoZ = koZ; _myKoY = final.Y - _selfLift;
 
-        if (!IsRootedByCast() && (_selfMoving || _turning))
-            _self.RotationDegrees = new Vector3(0, 180f - Coord.KoHeading(-_faceDir.X, _faceDir.Z), 0);
+        if (!rooted && (_selfMoving || _turning))
+            _self.RotationDegrees = new Vector3(0, FacingFlipDeg - Coord.KoHeading(-_faceDir.X, _faceDir.Z), 0);
 
-        if (TrackBlockedProgress(wasAt, speed, delta))
+        var moved = new Vector2(final.X - wasAt.X, final.Z - wasAt.Z).Length();
+        if (_blocked.Step(moved, speed, delta, _selfMoving))
         {
             _selfMoving = false;
             speed = 0f;
+        }
+        if (_blocked.GiveUp)
+        {
+            _hasMoveTarget = false;
+            _autoMoveForward = false;
+            _terrainMoveHeld = false;
         }
 
         _sendAccum += delta;
@@ -127,40 +122,15 @@ public partial class World
         {
             _sendAccum = 0;
             Net.I.SendMove(koX, koZ, _myKoY, _selfMovingBackward ? -speed : speed);
-            _lastKoX = koX; _lastKoZ = koZ;
             SendHeadingIfChanged(koX, koZ);
         }
     }
-
-    private bool TrackBlockedProgress(Vector3 wasAt, float speed, double delta)
-    {
-        var moved = new Vector2(_self.Position.X - wasAt.X, _self.Position.Z - wasAt.Z);
-        if (!_selfMoving || speed <= 0f
-            || moved.Length() >= speed * (float)delta * BlockedProgressFraction)
-        {
-            _blockedFor = 0;
-            return false;
-        }
-
-        _blockedFor += delta;
-        if (_blockedFor >= BlockedGiveUpTargetAfter)
-        {
-            _hasMoveTarget = false;
-            _autoMoveForward = false;
-            _terrainMoveHeld = false;
-        }
-        return _blockedFor >= BlockedIdleAfter;
-    }
-
-    private const float HeadingResendRadians = 0.2f;
 
     private void SendHeadingIfChanged(float koX, float koZ)
     {
         var (faceX, faceZ) = WorldToKo(_self.Position + _faceDir);
         float koHeading = Coord.KoHeading(faceX - koX, faceZ - koZ);
-        if (!float.IsNaN(_lastSentHeading) && Mathf.Abs(Mathf.AngleDifference(
-                Mathf.DegToRad(koHeading), Mathf.DegToRad(_lastSentHeading))) <= HeadingResendRadians)
-            return;
+        if (!MotorRules.HeadingChanged(koHeading, _lastSentHeading)) return;
         Net.I.SendRotate(koHeading);
         _lastSentHeading = koHeading;
     }
@@ -175,7 +145,6 @@ public partial class World
         var pos = GroundPos(koX, koZ, _self.Position.Y - _selfLift, _selfLift);
         _self.Position = pos;
         _lastFreePos = pos;
-        _lastKoX = koX; _lastKoZ = koZ;
         _myKoX = koX; _myKoZ = koZ; _myKoY = pos.Y - _selfLift;
         Fx.Spawn(Net.I.LastEnter.Nation == Nations.Karus ? "warp_ka" : "warp_el", _self, Vector3.Zero,
             oneShot: true);

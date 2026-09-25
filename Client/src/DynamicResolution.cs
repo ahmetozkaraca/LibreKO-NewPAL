@@ -4,8 +4,6 @@ namespace LibreKO;
 
 public partial class DynamicResolution : Node
 {
-    private const double MsPerSecond = 1000.0;
-
     private readonly ResolutionGovernor _governor = new();
     private Rid _viewport;
     private double _budgetMs;
@@ -25,7 +23,7 @@ public partial class DynamicResolution : Node
         Config.ApplyGraphicsToViewport();
     }
 
-    private static double Now => Time.GetTicksMsec() / MsPerSecond;
+    private static double Now => FrameClock.Live;
 
     private void Measure(bool on)
     {

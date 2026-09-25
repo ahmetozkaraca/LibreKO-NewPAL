@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using System.Buffers.Binary;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using LibreKO.Common.Infrastructure.Network;
 
@@ -25,22 +26,35 @@ public struct MagicPayload
     }
 }
 
-public readonly struct EffectRecord(
-    EffectRecordKind kind,
-    byte sub,
-    int skillId,
-    int sourceId,
-    int targetId,
-    MagicPayload data,
-    int[]? targets)
+public readonly struct EffectRecord
 {
-    public EffectRecordKind Kind { get; } = kind;
-    public byte Sub { get; } = sub;
-    public int SkillId { get; } = skillId;
-    public int SourceId { get; } = sourceId;
-    public int TargetId { get; } = targetId;
-    public MagicPayload Data { get; } = data;
-    public int[]? Targets { get; } = targets;
+    private EffectRecord(
+        EffectRecordKind kind,
+        byte sub,
+        int skillId,
+        int sourceId,
+        int targetId,
+        MagicPayload data,
+        int[]? targets)
+    {
+        Kind = kind;
+        Sub = sub;
+        SkillId = skillId;
+        SourceId = sourceId;
+        TargetId = targetId;
+        Data = data;
+        Targets = targets;
+        Wire = EffectBatchPacketWriter.Encode(this);
+    }
+
+    public EffectRecordKind Kind { get; }
+    public byte Sub { get; }
+    public int SkillId { get; }
+    public int SourceId { get; }
+    public int TargetId { get; }
+    public MagicPayload Data { get; }
+    public int[]? Targets { get; }
+    public byte[] Wire { get; }
 
     public static EffectRecord Magic(MagicProcessOpcode sub, int skillId, int casterId, int targetId, ReadOnlySpan<int> data) =>
         new(EffectRecordKind.Magic, (byte)sub, skillId, casterId, targetId, MagicPayload.From(data), null);
@@ -64,46 +78,18 @@ public static class EffectBatchPacketWriter
     private const int MaskBytes = sizeof(byte);
     private const int SlotBytes = sizeof(short);
 
-    public static int SizeOf(in EffectRecord record) => record.Kind switch
-    {
-        EffectRecordKind.Magic => KindBytes + sizeof(byte) + 3 * IdBytes + PayloadSize(record.Data),
-        EffectRecordKind.AreaMagic => KindBytes + 2 * IdBytes + PayloadSize(record.Data)
-            + CountBytes + IdBytes * AreaTargetCount(record),
-        _ => KindBytes + sizeof(byte) + 2 * IdBytes,
-    };
+    public static int SizeOf(in EffectRecord record) => record.Wire.Length;
 
     public static Packet Batch(ReadOnlySpan<EffectRecord> records)
     {
-        var packet = new Packet(GameOpcodes.GS_EFFECT_BATCH);
+        var size = CountBytes;
+        foreach (ref readonly var record in records)
+            size += record.Wire.Length;
+
+        var packet = Packet.Rented(GameOpcodes.GS_EFFECT_BATCH, size);
         packet.WriteUShort((ushort)records.Length);
         foreach (ref readonly var record in records)
-        {
-            packet.WriteByte((byte)record.Kind);
-            switch (record.Kind)
-            {
-                case EffectRecordKind.Magic:
-                    packet.WriteByte(record.Sub);
-                    packet.WriteInt(record.SkillId);
-                    packet.WriteInt(record.SourceId);
-                    packet.WriteInt(record.TargetId);
-                    WritePayload(packet, record.Data);
-                    break;
-                case EffectRecordKind.AreaMagic:
-                    packet.WriteInt(record.SkillId);
-                    packet.WriteInt(record.SourceId);
-                    WritePayload(packet, record.Data);
-                    var count = AreaTargetCount(record);
-                    packet.WriteUShort((ushort)count);
-                    for (var index = 0; index < count; index++)
-                        packet.WriteInt(record.Targets![index]);
-                    break;
-                default:
-                    packet.WriteByte(record.Sub);
-                    packet.WriteInt(record.SourceId);
-                    packet.WriteInt(record.TargetId);
-                    break;
-            }
-        }
+            packet.WriteBytes(record.Wire);
 
         return packet;
     }
@@ -118,9 +104,85 @@ public static class EffectBatchPacketWriter
             (MagicProcessOpcode)record.Sub, record.SkillId, record.SourceId, record.TargetId, data);
     }
 
+    public static List<Packet> AreaLegacy(in EffectRecord record)
+    {
+        var data = record.Data;
+        var targets = record.Targets ?? [];
+        var packets = new List<Packet>(targets.Length + 1);
+        foreach (var targetId in targets)
+            packets.Add(MagicProcessPacketWriter.Create(MagicProcessOpcode.Effecting, record.SkillId, record.SourceId, targetId, data));
+        packets.Add(MagicProcessPacketWriter.Create(
+            MagicProcessOpcode.Effecting, record.SkillId, record.SourceId, MagicTargetingService.AreaTargetId, data));
+        return packets;
+    }
+
+    internal static byte[] Encode(in EffectRecord record)
+    {
+        var mask = MaskOf(record.Data);
+        var wire = new byte[EncodedSize(record, mask)];
+        var at = 0;
+        wire[at++] = (byte)record.Kind;
+        switch (record.Kind)
+        {
+            case EffectRecordKind.Magic:
+                wire[at++] = record.Sub;
+                at = PutInt(wire, at, record.SkillId);
+                at = PutInt(wire, at, record.SourceId);
+                at = PutInt(wire, at, record.TargetId);
+                PutPayload(wire, at, record.Data, mask);
+                break;
+            case EffectRecordKind.AreaMagic:
+                at = PutInt(wire, at, record.SkillId);
+                at = PutInt(wire, at, record.SourceId);
+                at = PutPayload(wire, at, record.Data, mask);
+                var count = AreaTargetCount(record);
+                BinaryPrimitives.WriteUInt16LittleEndian(wire.AsSpan(at), (ushort)count);
+                at += CountBytes;
+                for (var index = 0; index < count; index++)
+                    at = PutInt(wire, at, record.Targets![index]);
+                break;
+            default:
+                wire[at++] = record.Sub;
+                at = PutInt(wire, at, record.SourceId);
+                PutInt(wire, at, record.TargetId);
+                break;
+        }
+
+        return wire;
+    }
+
+    private static int EncodedSize(in EffectRecord record, uint mask) => record.Kind switch
+    {
+        EffectRecordKind.Magic => KindBytes + sizeof(byte) + 3 * IdBytes + PayloadSize(mask),
+        EffectRecordKind.AreaMagic => KindBytes + 2 * IdBytes + PayloadSize(mask)
+            + CountBytes + IdBytes * AreaTargetCount(record),
+        _ => KindBytes + sizeof(byte) + 2 * IdBytes,
+    };
+
+    private static int PutInt(byte[] wire, int at, int value)
+    {
+        BinaryPrimitives.WriteInt32LittleEndian(wire.AsSpan(at), value);
+        return at + IdBytes;
+    }
+
+    private static int PutPayload(byte[] wire, int at, MagicPayload data, uint mask)
+    {
+        wire[at++] = (byte)mask;
+        for (var index = 0; index < MagicProcessPacketWriter.PayloadSlotCount; index++)
+        {
+            if ((mask & (1u << index)) == 0)
+                continue;
+
+            BinaryPrimitives.WriteInt16LittleEndian(wire.AsSpan(at), (short)data[index]);
+            at += SlotBytes;
+        }
+
+        return at;
+    }
+
     private static int AreaTargetCount(in EffectRecord record) => Math.Min(record.Targets?.Length ?? 0, MaxAreaTargets);
 
-    private static int PayloadSize(MagicPayload data) => MaskBytes + SlotBytes * BitOperations.PopCount(MaskOf(data));
+    private static int PayloadSize(uint mask) => MaskBytes + SlotBytes * BitOperations.PopCount(mask);
 
     private static uint MaskOf(MagicPayload data)
     {
@@ -132,16 +194,5 @@ public static class EffectBatchPacketWriter
         }
 
         return mask;
-    }
-
-    private static void WritePayload(Packet packet, MagicPayload data)
-    {
-        var mask = MaskOf(data);
-        packet.WriteByte((byte)mask);
-        for (var index = 0; index < MagicProcessPacketWriter.PayloadSlotCount; index++)
-        {
-            if ((mask & (1u << index)) != 0)
-                packet.WriteShort((short)data[index]);
-        }
     }
 }

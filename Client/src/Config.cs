@@ -521,6 +521,7 @@ public static class Config
 
     public static void SetVideo(VideoState video)
     {
+        bool paceChanged = video.Sync != VSyncMode || video.Monitor != Monitor;
         WindowMode = video.Mode;
         Monitor = video.Monitor;
         WinWidth = Mathf.Max(MinWindowWidth, video.Width);
@@ -528,6 +529,7 @@ public static class Config
         VSyncMode = video.Sync;
         ApplyVideo();
         Save();
+        if (paceChanged) GraphicsChanged?.Invoke();
     }
 
     public static void SetGraphics(GraphicsOptions options, FpsCap fps, FpsCap background)

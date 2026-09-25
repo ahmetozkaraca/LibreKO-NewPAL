@@ -68,7 +68,7 @@ public partial class MiniMap : Control
     private BlipLayer _blipLayer = null!;
     private HeadingArrow _arrow = null!;
     private Vector2? _center;
-    private string _shownCoords = "";
+    private Vector2I? _shownCoords;
 
     public MiniMap()
     {
@@ -279,14 +279,14 @@ public partial class MiniMap : Control
             if (center != _center)
             {
                 _center = center;
-                _discMat.SetShaderParameter("center", center);
+                _discMat.SetShaderParameter(DiscParams.Center, center);
             }
         }
-        string coords = $"{koX:0}, {koZ:0}";
+        var coords = new Vector2I(Mathf.RoundToInt(koX), Mathf.RoundToInt(koZ));
         if (coords != _shownCoords)
         {
             _shownCoords = coords;
-            _coordLabel.Text = coords;
+            _coordLabel.Text = $"{coords.X}, {coords.Y}";
         }
         RefreshOverlay();
     }
@@ -306,7 +306,7 @@ public partial class MiniMap : Control
     {
         if (!_hasMap || _worldExtent <= 0f) return;
         float span = 2f * ViewRadiusWorld / _worldExtent;
-        _discMat.SetShaderParameter("span", span);
+        _discMat.SetShaderParameter(DiscParams.Span, span);
     }
 
     private float PxPerWorld => Diameter * 0.5f / ViewRadiusWorld;
@@ -453,8 +453,9 @@ public partial class MiniMap : Control
         var size = _overlay.Size;
         float min = EdgeInset, maxX = size.X - EdgeInset, maxY = size.Y - EdgeInset;
         _packer.Clear();
-        foreach (var b in _blips)
+        for (int i = 0; i < _blips.Count; i++)
         {
+            var b = _blips[i];
             var p = ctr + new Vector2((b.X - _koX) * pxw, -(b.Z - _koZ) * pxw);
             bool clamped = p.X < min || p.X > maxX || p.Y < min || p.Y > maxY;
             if (clamped)
@@ -466,8 +467,9 @@ public partial class MiniMap : Control
             else if (!b.Hollow)
                 _packer.AddDisc(p, b.Radius, b.Color, BlipOutline);
         }
-        foreach (var b in _blips)
+        for (int i = 0; i < _blips.Count; i++)
         {
+            var b = _blips[i];
             if (!b.Hollow) continue;
             var p = ctr + new Vector2((b.X - _koX) * pxw, -(b.Z - _koZ) * pxw);
             if (p.X < min || p.X > maxX || p.Y < min || p.Y > maxY) continue;
@@ -488,4 +490,10 @@ public partial class MiniMap : Control
         public Overlay(MiniMap map) => _map = map;
         public override void _Draw() => _map.DrawOverlay(this);
     }
+}
+
+internal static class DiscParams
+{
+    public static readonly StringName Center = "center";
+    public static readonly StringName Span = "span";
 }

@@ -521,7 +521,7 @@ public partial class World
     {
         DressSelfCape();
         foreach (var e in _ents.Values)
-            if (!e.IsNpc)
+            if (!e.IsNpc && NodeVisual(e))
                 DressCape(e.Body, e.CapeId, e.CapeR, e.CapeG, e.CapeB, e.IsGm, e.Race);
     }
 
@@ -586,7 +586,7 @@ public partial class World
             if (!e.IsNpc && e.KnightsId == clanId && e.KnightsId != 0)
             {
                 e.CapeId = capeId; e.CapeR = r; e.CapeG = g; e.CapeB = b;
-                DressCape(e.Body, capeId, r, g, b, e.IsGm, e.Race);
+                if (NodeVisual(e)) DressCape(e.Body, capeId, r, g, b, e.IsGm, e.Race);
             }
         if (_capeMyClan.InClan && _capeMyClan.ClanId == clanId && clanId != 0)
         {

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using Godot;
 
 namespace LibreKO.Crowd;
@@ -38,6 +39,13 @@ public static class CrowdBaker
         foreach (string name in clipNames)
             if (library.HasAnimation(name)) clips.Add((name, library.GetAnimation(name)));
         return new RigSource { BoneNames = names, Parents = parents, Rests = rests, Clips = clips };
+    }
+
+    public static RigSource Detached(RigSource source)
+    {
+        var clips = new List<(string Name, Animation Clip)>(source.Clips.Count);
+        foreach (var (name, clip) in source.Clips) clips.Add((name, (Animation)clip.Duplicate()));
+        return new RigSource { BoneNames = source.BoneNames, Parents = source.Parents, Rests = source.Rests, Clips = clips };
     }
 
     public static uint CacheKey(string scenePath, RigSource source)
@@ -169,15 +177,15 @@ public static class CrowdBaker
         int rowTexels = model.BoneCount * TexelsPerBone;
         int width = blocks * rowTexels;
         int floatsPerTexel = BonePose.FloatsPerMatrix / TexelsPerBone;
-        var data = new float[width * rows * floatsPerTexel];
+        var bytes = new byte[width * rows * floatsPerTexel * sizeof(float)];
+        var data = MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
         int frameFloats = model.BoneCount * BonePose.FloatsPerMatrix;
         for (int f = 0; f < model.FrameCount; f++)
         {
             int block = f / rows, row = f - block * rows;
-            Array.Copy(model.Globals, f * frameFloats, data, (row * width + block * rowTexels) * floatsPerTexel, frameFloats);
+            model.Globals.AsSpan(f * frameFloats, frameFloats)
+                .CopyTo(data.Slice((row * width + block * rowTexels) * floatsPerTexel));
         }
-        var bytes = new byte[data.Length * sizeof(float)];
-        Buffer.BlockCopy(data, 0, bytes, 0, bytes.Length);
         return (Image.CreateFromData(width, rows, false, Image.Format.Rgbaf, bytes), rows);
     }
 

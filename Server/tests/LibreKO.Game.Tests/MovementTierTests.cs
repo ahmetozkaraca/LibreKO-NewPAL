@@ -28,9 +28,8 @@ public class MovementTierTests
     {
         var world = new InterestWorld();
 
-        world.Policy.ShapesPlayerMoves.Should().BeFalse();
+        world.Policy.TracksVisibility.Should().BeFalse();
         world.Policy.ShapesNpcMoves.Should().BeFalse();
-        world.Policy.CapsPlayers.Should().BeFalse();
     }
 
     [Fact]
@@ -110,7 +109,6 @@ public class MovementTierTests
 
         world.PlayerMovesOf(far, mover).Should().HaveCount(2);
         world.PlayerMovesOf(far, mover).Last().X.Should().Be((ushort)((MoverX + 3) * 10));
-        mover.Interest.Fanout.Deferred.Should().BeFalse();
     }
 
     [Fact]
@@ -124,7 +122,7 @@ public class MovementTierTests
         world.Tick();
         InterestWorld.Move(mover, MoverX + 3);
         world.Tick();
-        mover.Interest.Fanout.Settle();
+        mover.Interest.SettleMove();
 
         for (var i = 0; i < TicksPerSecond * 2; i++)
             world.Tick();

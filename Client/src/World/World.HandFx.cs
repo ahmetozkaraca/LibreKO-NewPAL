@@ -6,7 +6,8 @@ namespace LibreKO;
 
 public partial class World
 {
-    private const string HandFxNodePrefix = "handfx_";
+    private const string HandFxIndexPath = "res://assets/handfx/index.json";
+    private const int Hands = 2;
 
     private static readonly int[] HandFxSuppressedZones = { 29, 45, 57, 58, 59, 60, 85, 89 };
 
@@ -16,26 +17,17 @@ public partial class World
         public const int Left = 1;
         public const int RightKurian = 2;
         public const int LeftKurian = 3;
-        public const int Count = 4;
     }
 
     private static readonly string[] HandFxVariantKeys = { "r", "l", "rk", "lk" };
 
-    private readonly record struct HandFxPart(string Fx, int Bone, Vector3 Pos, float Scale);
-
-    private static Dictionary<int, HandFxPart[][]>? _handFxIndex;
+    private static Dictionary<int, FxPlugDef[][]>? _handFxIndex;
 
     internal static void AttachHandFx(Node3D body, int[]? gear, int race, int zone)
     {
-        var skel = FindFirst<Skeleton3D>(body);
+        var skel = body.FindFirst<Skeleton3D>();
         if (skel == null) return;
-        foreach (var old in skel.Kids())
-            if (old is BoneAttachment3D ba
-                && ba.Name.ToString().StartsWith(HandFxNodePrefix, System.StringComparison.Ordinal))
-            {
-                skel.RemoveChild(ba);
-                ba.QueueFree();
-            }
+        RecycleFxGroup(skel, FxGroup.HandFx);
 
         if (gear == null || gear.Length <= InventoryConstants.VisCosGloveLeft) return;
         if (System.Array.IndexOf(HandFxSuppressedZones, zone) >= 0) return;
@@ -43,8 +35,9 @@ public partial class World
         _handFxIndex ??= LoadHandFxIndex();
         if (_handFxIndex.Count == 0) return;
         bool kurian = IsKurianRace(race);
+        int bones = skel.GetBoneCount();
 
-        for (int hand = 0; hand < 2; hand++)
+        for (int hand = 0; hand < Hands; hand++)
         {
             int itemId = gear[hand == 0
                 ? InventoryConstants.VisCosGloveRight
@@ -56,60 +49,25 @@ public partial class World
 
             foreach (var part in variants[variant])
             {
-                if (part.Bone < 0 || part.Bone >= skel.GetBoneCount()) continue;
-                var attach = new BoneAttachment3D { Name = $"{HandFxNodePrefix}{hand}_{part.Fx}" };
-                skel.AddChild(attach);
-                attach.BoneIdx = part.Bone;
-                Fx.Spawn(part.Fx, attach, part.Pos, oneShot: false, sizeScale: part.Scale);
+                if (part.Bone < 0 || part.Bone >= bones) continue;
+                if (Fx.Spawn(part.Fx, skel, Vector3.Zero, oneShot: false, sizeScale: part.Scale) is not FxInstance fx) continue;
+                fx.Group = FxGroup.HandFx;
+                fx.DetailOnly = true;
+                fx.PinBoneFixed(skel, part.Bone, part.Pos);
             }
         }
     }
 
-    private static Dictionary<int, HandFxPart[][]> LoadHandFxIndex()
+    private static void RecycleFxGroup(Node parent, FxGroup group)
     {
-        var map = new Dictionary<int, HandFxPart[][]>();
-        using var file = Godot.FileAccess.Open("res://assets/handfx/index.json",
-                                               Godot.FileAccess.ModeFlags.Read);
-        if (file == null) return map;
-        var parsed = Json.ParseString(file.GetAsText());
-        if (parsed.VariantType != Variant.Type.Dictionary) return map;
-        foreach (var kv in parsed.AsGodotDictionary())
-        {
-            if (!int.TryParse(kv.Key.AsString(), out int itemId)) continue;
-            if (kv.Value.VariantType != Variant.Type.Dictionary) continue;
-            var entry = kv.Value.AsGodotDictionary();
-            var variants = new HandFxPart[HandFxVariant.Count][];
-            for (int v = 0; v < HandFxVariant.Count; v++)
-                variants[v] = ReadHandFxParts(entry, HandFxVariantKeys[v]);
-            map[itemId] = variants;
-        }
-        return map;
+        foreach (var child in parent.Kids())
+            if (child is FxInstance fx && fx.Group == group) Fx.Recycle(fx);
     }
 
-    private static HandFxPart[] ReadHandFxParts(Godot.Collections.Dictionary entry, string key)
+    private static Dictionary<int, FxPlugDef[][]> LoadHandFxIndex()
     {
-        if (!entry.TryGetValue(key, out var lv) || lv.VariantType != Variant.Type.Array)
-            return System.Array.Empty<HandFxPart>();
-        var list = new List<HandFxPart>();
-        foreach (var value in lv.AsGodotArray())
-        {
-            if (value.VariantType != Variant.Type.Dictionary) continue;
-            var part = value.AsGodotDictionary();
-            string fx = part.TryGetValue("fx", out var fv) ? fv.AsString() : "";
-            if (fx.Length == 0) continue;
-            var pos = Vector3.Zero;
-            if (part.TryGetValue("p", out var pv) && pv.VariantType == Variant.Type.Array)
-            {
-                var a = pv.AsGodotArray();
-                if (a.Count >= 3)
-                    pos = new Vector3((float)a[0].AsDouble(), (float)a[1].AsDouble(),
-                                      (float)a[2].AsDouble());
-            }
-            float scale = part.TryGetValue("scale", out var sv) ? (float)sv.AsDouble() : 1f;
-            if (!(scale > 0.0001f)) scale = 1f;
-            list.Add(new HandFxPart(fx, part.TryGetValue("bone", out var bv) ? bv.AsInt32() : -1,
-                                    pos, scale));
-        }
-        return list.ToArray();
+        using var file = Godot.FileAccess.Open(HandFxIndexPath, Godot.FileAccess.ModeFlags.Read);
+        return file == null ? new Dictionary<int, FxPlugDef[][]>()
+            : FxDefinitionParser.ParsePlugSets(file.GetAsText(), HandFxVariantKeys);
     }
 }

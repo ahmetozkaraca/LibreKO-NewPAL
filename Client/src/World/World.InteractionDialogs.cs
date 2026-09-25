@@ -27,8 +27,6 @@ public partial class World
         InteractionCloses(() => _rentShown, () => CloseRental());
     }
 
-    public bool InteractionDialogOpen => AnyInteractionDialogShown();
-
     private bool AnyInteractionDialogShown()
     {
         foreach (var (isOpen, _) in _interactionDialogs)

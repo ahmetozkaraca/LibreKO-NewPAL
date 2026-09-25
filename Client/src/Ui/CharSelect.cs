@@ -243,7 +243,7 @@ public partial class CharSelect : Node3D
         bounds = new Aabb();
         bool found = false;
         var rootInverse = root.GlobalTransform.AffineInverse();
-        foreach (var mesh in FindAll<MeshInstance3D>(root))
+        foreach (var mesh in root.FindAll<MeshInstance3D>())
         {
             if (mesh.Mesh == null || !mesh.Visible || IsBoneAttached(mesh, root))
                 continue;
@@ -300,7 +300,7 @@ public partial class CharSelect : Node3D
         _status.Text = $"Entering world as {_selected.Name}…";
         SetActionsDisabled(true);
 
-        _enterStartedAt = Time.GetTicksMsec() / 1000.0;
+        _enterStartedAt = Time.GetTicksMsec() / TimeUnits.MsPerSecond;
         GD.Print("[enter] requesting character");
         _entering = new LoadingScreen();
         AddChild(_entering);
@@ -389,18 +389,9 @@ public partial class CharSelect : Node3D
     private static string ClassLabel(int characterClass)
         => CharacterClassCatalog.DisplayName(characterClass);
 
-    private static IEnumerable<T> FindAll<T>(Node node) where T : class
-    {
-        if (node is T match)
-            yield return match;
-        foreach (Node child in node.Kids())
-            foreach (var descendant in FindAll<T>(child))
-                yield return descendant;
-    }
-
     private void OnEnterWorld(MyInfo info)
     {
-        double now = Time.GetTicksMsec() / 1000.0;
+        double now = Time.GetTicksMsec() / TimeUnits.MsPerSecond;
         GD.Print($"[enter] server replied (+{now - _enterStartedAt:0.0}s), swapping scene");
         _entering?.Set("Entering world…", 0.08, info.Name);
         GetTree().ChangeSceneToFile("res://scenes/World.tscn");

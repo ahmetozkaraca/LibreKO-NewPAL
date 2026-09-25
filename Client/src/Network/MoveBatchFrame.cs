@@ -12,7 +12,7 @@ public sealed class MoveBatchFrame : IDecodedPacket
 {
     private const int InitialCapacity = 64;
 
-    private static readonly ConcurrentBag<MoveBatchFrame> Pool = new();
+    private static readonly ConcurrentQueue<MoveBatchFrame> Pool = new();
 
     private readonly Action<Packet> _readPlayer;
     private readonly Action<Packet> _readNpc;
@@ -33,7 +33,7 @@ public sealed class MoveBatchFrame : IDecodedPacket
 
     public static MoveBatchFrame Decode(Packet batch)
     {
-        var frame = Pool.TryTake(out var pooled) ? pooled : new MoveBatchFrame();
+        var frame = Pool.TryDequeue(out var pooled) ? pooled : new MoveBatchFrame();
         MoveBatchReader.ForEachEntry(batch, MoveWire.PlayerEntryBytes, frame._readPlayer);
         MoveBatchReader.ForEachEntry(batch, MoveWire.NpcEntryBytes, frame._readNpc);
         return frame;
@@ -42,7 +42,7 @@ public sealed class MoveBatchFrame : IDecodedPacket
     public void Release()
     {
         Count = 0;
-        Pool.Add(this);
+        Pool.Enqueue(this);
     }
 
     private void Add(EntityMove move, int id)

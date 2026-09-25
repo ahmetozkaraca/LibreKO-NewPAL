@@ -8,6 +8,16 @@ public partial class DebugOverlay : CanvasLayer
     private double _accum;
     private const float CompactWidth = 320f;
     private const float DetailWidth = 560f;
+    private const int OverlayLayer = 128;
+    private const double RefreshSeconds = 0.25;
+    private const int FontSize = 14;
+    private const int Outline = 4;
+    private const double GoodFps = 55;
+    private const double FairFps = 30;
+    private const int GoodPingMs = 90;
+    private const int FairPingMs = 180;
+    private const ulong Thousand = 1000;
+    private const ulong BytesPerMegabyte = 1024 * 1024;
 
     private const string Green = "#5cff5c";
     private const string Yellow = "#ffd24a";
@@ -15,7 +25,7 @@ public partial class DebugOverlay : CanvasLayer
 
     public override void _Ready()
     {
-        Layer = 128;
+        Layer = OverlayLayer;
         Visible = false;
 
         _label = new RichTextLabel
@@ -27,9 +37,9 @@ public partial class DebugOverlay : CanvasLayer
         };
         _label.CustomMinimumSize = new Vector2(CompactWidth, 0f);
         HudPlacement.Stats(new Vector2(HudAnchor.Edge, HudAnchor.Edge)).ApplyTo(_label);
-        _label.AddThemeFontSizeOverride("normal_font_size", 14);
+        _label.AddThemeFontSizeOverride("normal_font_size", FontSize);
         _label.AddThemeColorOverride("font_outline_color", Colors.Black);
-        _label.AddThemeConstantOverride("outline_size", 4);
+        _label.AddThemeConstantOverride("outline_size", Outline);
         AddChild(_label);
     }
 
@@ -45,12 +55,12 @@ public partial class DebugOverlay : CanvasLayer
         if (_label.CustomMinimumSize.X != width) _label.CustomMinimumSize = new Vector2(width, 0f);
 
         _accum += delta;
-        if (_accum < 0.25)
+        if (_accum < RefreshSeconds)
             return;
         _accum = 0;
 
         double fps = Engine.GetFramesPerSecond();
-        double avgMs = fps > 0 ? 1000.0 / fps : 0;
+        double avgMs = fps > 0 ? TimeUnits.MsPerSecond / fps : 0;
 
         string c = FpsColor(fps);
         string text = $"[color={c}]FPS {fps:0}[/color]   [color={c}]{avgMs:0} ms[/color]{Ping()}";
@@ -70,12 +80,12 @@ public partial class DebugOverlay : CanvasLayer
     }
 
     private static string PingColor(int ms)
-        => ms < 90 ? Green : ms < 180 ? Yellow : Red;
+        => ms < GoodPingMs ? Green : ms < FairPingMs ? Yellow : Red;
 
     private static string Breakdown()
     {
-        double scriptMs = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0;
-        double physMs = Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0;
+        double scriptMs = Performance.GetMonitor(Performance.Monitor.TimeProcess) * TimeUnits.MsPerSecond;
+        double physMs = Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * TimeUnits.MsPerSecond;
         ulong draws = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame);
         ulong objects = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalObjectsInFrame);
         ulong prims = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame);
@@ -86,8 +96,8 @@ public partial class DebugOverlay : CanvasLayer
         const string dim = "#b9c4d4";
         return
             $"[color={dim}]script {scriptMs:0.0} ms   phys {physMs:0.0} ms[/color]\n" +
-            $"[color={dim}]draws {draws}   objs {objects}   tris {prims / 1000}k[/color]\n" +
-            $"[color={dim}]vram {vram / (1024 * 1024)} MB   nodes {nodes:0}   orphan {orphans:0}[/color]\n" +
+            $"[color={dim}]draws {draws}   objs {objects}   tris {prims / Thousand}k[/color]\n" +
+            $"[color={dim}]vram {vram / BytesPerMegabyte} MB   nodes {nodes:0}   orphan {orphans:0}[/color]\n" +
             $"[color={dim}]{Present()}[/color]\n" +
             $"[color={dim}]{Render3D()}[/color]";
     }
@@ -110,7 +120,7 @@ public partial class DebugOverlay : CanvasLayer
     }
 
     private static string FpsColor(double fps)
-        => fps >= 55 ? Green : fps >= 30 ? Yellow : Red;
+        => fps >= GoodFps ? Green : fps >= FairFps ? Yellow : Red;
 
     public override void _Input(InputEvent ev)
     {

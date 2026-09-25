@@ -16,10 +16,17 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
     private const float ScaleFactor = 0.7f;
     private const float ShineDim = 0.3f;
     private const float MinFps = 0.01f;
+    private const float NormalEpsilon = 1e-6f;
     private const string ShaderInclude = "res://shaders/fx/fx_weapon_glow.gdshaderinc";
+    private const string GuideRoot = "res://assets/items/weapon/fxguide/";
+    private const string GuideExtension = ".glb";
+    private const string ShellName = "shine";
+    private const string GlowKind = "weapon glow";
+    private const string TailKind = "weapon glow tail";
 
     private static readonly StringName PhaseParameter = new("fx_phase");
     private static readonly Dictionary<string, Mesh?> ShellCache = new();
+    private static readonly Dictionary<Mesh, ArrayMesh> LayeredCache = new();
     private static readonly Dictionary<Mesh, Vector3> NormalCache = new();
     private static readonly Dictionary<bool, Shader> Shaders = new();
     private static readonly Dictionary<(FxPartDef Part, Vector3 Wobble), ShaderMaterial> Materials = new();
@@ -29,29 +36,30 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
     private string _tailFx = "";
     private Aabb _bounds;
     private bool _forcedFar;
+    private bool _visible = true;
     private bool _allowed = true;
     private bool _capForced;
     private int _capSlot = -1;
 
     int IFxCapped.CapSlot { get => _capSlot; set => _capSlot = value; }
-    Vector3 IFxCapped.CapPosition => GlobalPosition;
+    Vector3 IFxCapped.CapPosition => FxFollow.Global(this).Origin;
     bool IFxCapped.CapForced => _capForced;
-    bool IFxCapped.CapExcluded => _forcedFar || !IsVisibleInTree();
+    bool IFxCapped.CapExcluded => _forcedFar || !_visible;
 
     public static Node3D? Create(string fxName, string tailFxName, string guideStem)
     {
         if (BuildShine(fxName, guideStem) is not { } root) return null;
         root._tailFx = tailFxName;
         root.AddTails();
-        return FxRegistry.Track(root, fxName, "weapon glow");
+        return FxRegistry.Track(root, fxName, GlowKind);
     }
 
     public static Node3D? CreateTailOnly(string tailFxName, Aabb bounds)
     {
         if (tailFxName.Length == 0 || bounds.Size == Vector3.Zero) return null;
-        var root = new FxWeaponGlow { Name = $"fx_{tailFxName}_scatter", _bounds = bounds, _tailFx = tailFxName };
+        var root = new FxWeaponGlow { _bounds = bounds, _tailFx = tailFxName };
         root.AddTails();
-        return root._tails.Count > 0 ? FxRegistry.Track(root, tailFxName, "weapon glow tail") : null;
+        return root._tails.Count > 0 ? FxRegistry.Track(root, tailFxName, TailKind) : null;
     }
 
     public void SetDetail(bool near) => _forcedFar = !near;
@@ -69,6 +77,7 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
     {
         var body = FxSystem.LocalBody;
         _capForced = body != null && IsInstanceValid(body) && body.IsAncestorOf(this);
+        _visible = IsVisibleInTree();
         FxSystem.Capped.Add(this);
     }
 
@@ -76,14 +85,14 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
 
     public override void _Notification(int what)
     {
-        if (what == NotificationPredelete) FxRegistry.Untrack(this);
+        if (what == NotificationVisibilityChanged) _visible = IsVisibleInTree();
+        else if (what == NotificationPredelete) FxRegistry.Untrack(this);
     }
 
     private static Mesh? GuideShell(string guideStem)
     {
         if (ShellCache.TryGetValue(guideStem, out var cached)) return cached;
-
-        string guidePath = $"res://assets/items/weapon/fxguide/{guideStem}.glb";
+        string guidePath = GuideRoot + guideStem + GuideExtension;
         if (!ResourceLoader.Exists(guidePath) || ResourceLoader.Load(guidePath) is not PackedScene guideScene)
         {
             ShellCache[guideStem] = null;
@@ -103,7 +112,7 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
 
     private static FxWeaponGlow? BuildShine(string fxName, string guideStem)
     {
-        if (GuideShell(guideStem) is not { } shell || Fx.Definition(fxName) is not { } descriptor)
+        if (GuideShell(guideStem) is not { } shell || FxLibrary.Definition(fxName) is not { } descriptor)
             return null;
 
         FxPartDef? part = null;
@@ -115,11 +124,11 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
         }
         if (part == null || Material(part, FirstNormal(shell)) is not { } material) return null;
 
-        var root = new FxWeaponGlow { Name = $"fx_{fxName}_guide", _bounds = shell.GetAabb() };
+        var root = new FxWeaponGlow { _bounds = shell.GetAabb() };
         root._shell = new MeshInstance3D
         {
-            Name = "shine",
-            Mesh = shell,
+            Name = ShellName,
+            Mesh = Layered(shell),
             MaterialOverride = material,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
@@ -128,34 +137,34 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
         return root;
     }
 
+    private static ArrayMesh Layered(Mesh shell)
+    {
+        if (LayeredCache.TryGetValue(shell, out var cached)) return cached;
+        var mesh = new ArrayMesh();
+        for (int s = 0; s < shell.GetSurfaceCount(); s++)
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, FxLayeredMesh.Stack(shell.SurfaceGetArrays(s), Layers));
+        LayeredCache[shell] = mesh;
+        return mesh;
+    }
+
     private static ShaderMaterial? Material(FxPartDef part, Vector3 wobble)
     {
         if (Materials.TryGetValue((part, wobble), out var cached)) return cached;
         bool add = part.Additive || part.SrcColorOverInv;
-        var first = Fx.FrameTexture(part, 0);
+        var first = FxTextures.Frame(part, 0);
         if (first == null) return null;
         var frames = FxMaterials.Sequence(part.Textures, part.Textures.Length, first, add, part.SrcBlend, part.DestBlend);
-        ShaderMaterial? head = null, previous = null;
-        for (int layer = 0; layer < Layers; layer++)
-        {
-            var mat = new ShaderMaterial { Shader = ShaderFor(add), RenderPriority = layer };
-            mat.SetShaderParameter("frames", frames);
-            mat.SetShaderParameter("frame_count", (float)part.Textures.Length);
-            mat.SetShaderParameter("fps", Mathf.Max(MinFps, part.TexFps));
-            mat.SetShaderParameter("layer", (float)layer);
-            mat.SetShaderParameter("tint", new Color(ShineDim, ShineDim, ShineDim, 1f));
-            mat.SetShaderParameter("wobble_dir", wobble);
-            mat.SetShaderParameter("wobble_hz", WobbleHz);
-            mat.SetShaderParameter("wobble_span", WobbleSpan);
-            float side = layer == 0 ? 0f : layer == 1 ? 1f : -1f;
-            mat.SetShaderParameter("roll", -side * Mathf.DegToRad(RollDegrees));
-            mat.SetShaderParameter("wobble_sign", side);
-            if (previous != null) previous.NextPass = mat;
-            head ??= mat;
-            previous = mat;
-        }
-        Materials[(part, wobble)] = head!;
-        return head;
+        var mat = new ShaderMaterial { Shader = ShaderFor(add) };
+        mat.SetShaderParameter("frames", frames);
+        mat.SetShaderParameter("frame_count", (float)part.Textures.Length);
+        mat.SetShaderParameter("fps", Mathf.Max(MinFps, part.TexFps));
+        mat.SetShaderParameter("tint", new Color(ShineDim, ShineDim, ShineDim, 1f));
+        mat.SetShaderParameter("wobble_dir", wobble);
+        mat.SetShaderParameter("wobble_hz", WobbleHz);
+        mat.SetShaderParameter("wobble_span", WobbleSpan);
+        mat.SetShaderParameter("roll_step", Mathf.DegToRad(RollDegrees));
+        Materials[(part, wobble)] = mat;
+        return mat;
     }
 
     private static Shader ShaderFor(bool add)
@@ -174,7 +183,7 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
     private void AddTails()
     {
         if (_tailFx.Length == 0 || _bounds.Size == Vector3.Zero) return;
-        float scale = Fx.Definition(_tailFx) is { ScaleMode: not 0 }
+        float scale = FxLibrary.Definition(_tailFx) is { ScaleMode: not 0 }
             ? (_bounds.Size.Y + _bounds.Size.Z) * ScaleFactor
             : 1f;
         var scatter = new Aabb(_bounds.Position + _bounds.Size * ScatterBias, _bounds.Size * ScatterSpan);
@@ -198,7 +207,7 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
             int slot = (int)Mesh.ArrayType.Normal;
             if (arrays.Count > slot && arrays[slot].VariantType == Variant.Type.PackedVector3Array
                 && arrays[slot].AsVector3Array() is { Length: > 0 } normals
-                && normals[0].LengthSquared() > 1e-6f)
+                && normals[0].LengthSquared() > NormalEpsilon)
                 normal = normals[0].Normalized();
         }
         NormalCache[shell] = normal;

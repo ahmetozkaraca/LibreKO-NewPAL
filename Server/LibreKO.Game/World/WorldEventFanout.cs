@@ -6,6 +6,15 @@ namespace LibreKO.Game.World;
 
 public sealed class WorldEventFanout(SessionManager sessionManager, InterestPolicy policy)
 {
+    [ThreadStatic]
+    private static List<(UserSession Viewer, EventTier Tier)>? t_recipients;
+
+    [ThreadStatic]
+    private static List<UserSession>? t_observers;
+
+    [ThreadStatic]
+    private static HashSet<int>? t_seen;
+
     public void Magic(
         UserSession subject,
         MagicProcessOpcode sub,
@@ -25,8 +34,7 @@ public sealed class WorldEventFanout(SessionManager sessionManager, InterestPoli
     {
         int[] targets = [.. targetIds];
         var record = EffectRecord.AreaMagic(skillId, caster.CharacterId, targets, data);
-        Fan(caster, null, record, includeSubject: true, casting: false, changesState: false,
-            AreaLegacy(caster.CharacterId, skillId, targets, data));
+        Fan(caster, null, record, includeSubject: true, casting: false, changesState: false);
     }
 
     public void Attack(UserSession attacker, AttackResult result, int targetId)
@@ -40,19 +48,16 @@ public sealed class WorldEventFanout(SessionManager sessionManager, InterestPoli
         if (includeSubject)
             _ = subject.Client.SendPacket(packet);
 
-        var now = policy.Now;
-        var concealed = subject.IsInvisible;
-        foreach (var viewer in sessionManager.Regions.GetNearbyUsers(subject))
+        var recipients = Gather(subject, other, targets: null);
+        foreach (var (viewer, tier) in recipients)
         {
-            if (concealed && !StealthSight.Detects(viewer, subject))
-                continue;
-
-            var tier = ReferenceEquals(viewer, other) ? EventTier.Self : ReachOf(viewer, subject, other, now);
-            if (tier is not { } reached || (droppable && reached >= EventTier.Near && policy.Congested(viewer)))
+            if (droppable && tier >= EventTier.Near && policy.Congested(viewer))
                 continue;
 
             _ = viewer.Client.SendPacket(packet);
         }
+
+        recipients.Clear();
     }
 
     public void Flush()
@@ -62,10 +67,9 @@ public sealed class WorldEventFanout(SessionManager sessionManager, InterestPoli
 
         var now = policy.Now;
         Parallel.ForEach(sessionManager.Snapshot(), viewer =>
-        {
-            var budget = new EffectBudget(now, policy.TimestampFrequency, policy.EffectBytesPerSecond, policy.Congested(viewer));
-            viewer.Interest.Effects.Flush(budget, packet => _ = viewer.Client.SendPacket(packet));
-        });
+            viewer.Interest.Effects.Flush(
+                new EffectBudget(now, policy.TimestampFrequency, policy.EffectBytesPerSecond, policy.Congested(viewer)),
+                viewer.Client));
     }
 
     private void Fan(
@@ -74,28 +78,18 @@ public sealed class WorldEventFanout(SessionManager sessionManager, InterestPoli
         in EffectRecord record,
         bool includeSubject,
         bool casting,
-        bool changesState,
-        IReadOnlyList<Packet>? legacy = null)
+        bool changesState)
     {
-        Packet? single = null;
+        var legacy = new LegacyPackets();
         if (includeSubject)
-            SendLegacy(subject, record, legacy, ref single);
+            legacy.SendTo(subject, record);
 
-        var now = policy.Now;
-        var caps = policy.CapsPlayers;
+        var caps = policy.TracksVisibility;
         var batches = caps && policy.BatchesEffects;
-        var concealed = subject.IsInvisible;
-        foreach (var viewer in sessionManager.Regions.GetNearbyUsers(subject))
+        var recipients = Gather(subject, other, record.Targets);
+        foreach (var (viewer, tier) in recipients)
         {
-            if (concealed && !StealthSight.Detects(viewer, subject))
-                continue;
-
-            var tier = ReferenceEquals(viewer, other) ? EventTier.Self
-                : Targets(record, viewer) ? EventTier.Party
-                : ReachOf(viewer, subject, other, now);
-            if (tier is not { } reached)
-                continue;
-
+            var reached = tier;
             if (casting && reached > EventTier.Party && !policy.WithinCastingDistance(viewer, subject))
                 continue;
 
@@ -113,46 +107,118 @@ public sealed class WorldEventFanout(SessionManager sessionManager, InterestPoli
                 || !effects.AdmitImmediate(record)))
                 continue;
 
-            SendLegacy(viewer, record, legacy, ref single);
+            legacy.SendTo(viewer, record);
         }
+
+        recipients.Clear();
     }
 
-    private EventTier? ReachOf(UserSession viewer, UserSession subject, UserSession? other, long now)
+    private List<(UserSession Viewer, EventTier Tier)> Gather(UserSession subject, UserSession? other, int[]? targets)
     {
-        if (!policy.CapsPlayers)
-            return EventTier.Near;
-
-        if (viewer.Interest.Visible.Contains(subject.CharacterId))
-            return policy.TierOf(viewer, subject, now);
-
-        if (other != null && viewer.Interest.Visible.Contains(other.CharacterId))
-            return policy.TierOf(viewer, other, now);
-
-        return PvpRules.SharesPartyWith(viewer, subject) ? EventTier.Party : null;
-    }
-
-    private static void SendLegacy(UserSession viewer, in EffectRecord record, IReadOnlyList<Packet>? legacy, ref Packet? single)
-    {
-        if (legacy != null)
+        var recipients = t_recipients ??= [];
+        recipients.Clear();
+        var seen = t_seen ??= [];
+        seen.Clear();
+        if (targets != null)
         {
-            foreach (var packet in legacy)
-                _ = viewer.Client.SendPacket(packet);
-            return;
+            foreach (var targetId in targets)
+                seen.Add(targetId);
         }
 
-        _ = viewer.Client.SendPacket(single ??= EffectBatchPacketWriter.Legacy(record));
+        if (!policy.TracksVisibility)
+        {
+            GatherRegion(subject, other, targets != null ? seen : null, recipients);
+            return recipients;
+        }
+
+        seen.Clear();
+        seen.Add(subject.CharacterId);
+        if (other != null)
+            Consider(subject, other, EventTier.Self, recipients, seen);
+
+        if (targets != null)
+        {
+            foreach (var targetId in targets)
+            {
+                if (sessionManager.GetByCharacterId(targetId) is { } target)
+                    Consider(subject, target, EventTier.Party, recipients, seen);
+            }
+        }
+
+        GatherObservers(subject, subject, recipients, seen);
+        if (other != null)
+            GatherObservers(subject, other, recipients, seen);
+
+        if (subject.IsInParty && sessionManager.Parties.GetParty(subject.PartyIndex) is { } party)
+        {
+            foreach (var memberId in party.MemberIds)
+            {
+                if (memberId != PartyGroup.NoMember && sessionManager.GetByCharacterId(memberId) is { } member)
+                    Consider(subject, member, EventTier.Party, recipients, seen);
+            }
+        }
+
+        return recipients;
     }
 
-    private static bool Targets(in EffectRecord record, UserSession viewer) =>
-        record.Targets is { } targets && Array.IndexOf(targets, viewer.CharacterId) >= 0;
-
-    private static List<Packet> AreaLegacy(int casterId, int skillId, int[] targets, ReadOnlySpan<int> data)
+    private void GatherRegion(
+        UserSession subject, UserSession? other, HashSet<int>? targets, List<(UserSession, EventTier)> recipients)
     {
-        var packets = new List<Packet>(targets.Length + 1);
-        foreach (var targetId in targets)
-            packets.Add(MagicProcessPacketWriter.Create(MagicProcessOpcode.Effecting, skillId, casterId, targetId, data));
-        packets.Add(MagicProcessPacketWriter.Create(
-            MagicProcessOpcode.Effecting, skillId, casterId, MagicTargetingService.AreaTargetId, data));
-        return packets;
+        var concealed = subject.IsInvisible;
+        foreach (var viewer in sessionManager.Regions.GetNearbyUsers(subject))
+        {
+            if (concealed && !StealthSight.Detects(viewer, subject))
+                continue;
+
+            var tier = ReferenceEquals(viewer, other) ? EventTier.Self
+                : targets != null && targets.Contains(viewer.CharacterId) ? EventTier.Party
+                : EventTier.Near;
+            recipients.Add((viewer, tier));
+        }
+    }
+
+    private void GatherObservers(
+        UserSession subject, UserSession watched, List<(UserSession, EventTier)> recipients, HashSet<int> seen)
+    {
+        var observers = t_observers ??= [];
+        watched.Interest.Observers.CopyTo(observers);
+        var now = policy.Now;
+        foreach (var viewer in observers)
+        {
+            if (Admits(subject, viewer, seen))
+                recipients.Add((viewer, policy.TierOf(viewer, watched, now)));
+        }
+
+        observers.Clear();
+    }
+
+    private static void Consider(
+        UserSession subject, UserSession viewer, EventTier tier, List<(UserSession, EventTier)> recipients, HashSet<int> seen)
+    {
+        if (Admits(subject, viewer, seen))
+            recipients.Add((viewer, tier));
+    }
+
+    private static bool Admits(UserSession subject, UserSession viewer, HashSet<int> seen) =>
+        seen.Add(viewer.CharacterId)
+        && RegionManager.AreNear(subject, viewer)
+        && (!subject.IsInvisible || StealthSight.Detects(viewer, subject));
+
+    private struct LegacyPackets
+    {
+        private Packet? _single;
+        private List<Packet>? _area;
+
+        public void SendTo(UserSession viewer, in EffectRecord record)
+        {
+            if (record.Kind != EffectRecordKind.AreaMagic)
+            {
+                _ = viewer.Client.SendPacket(_single ??= EffectBatchPacketWriter.Legacy(record));
+                return;
+            }
+
+            foreach (var packet in _area ??= EffectBatchPacketWriter.AreaLegacy(record))
+                _ = viewer.Client.SendPacket(packet);
+        }
     }
 }

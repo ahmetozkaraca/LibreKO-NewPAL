@@ -18,7 +18,6 @@ public sealed class FrameStats
 {
     public const double BudgetMs = 1000.0 / 30.0;
 
-    private const double MsPerSecond = 1000.0;
     private const double Median = 0.5;
     private const double P95 = 0.95;
     private const double P99 = 0.99;
@@ -50,13 +49,13 @@ public sealed class FrameStats
             slowTotal += sorted[i];
         return new FrameSummary(
             sorted.Length,
-            total / MsPerSecond,
-            sorted.Length * MsPerSecond / total,
+            total / TimeUnits.MsPerSecond,
+            sorted.Length * TimeUnits.MsPerSecond / total,
             Percentile(sorted, Median),
             Percentile(sorted, P95),
             Percentile(sorted, P99),
             sorted[^1],
-            MsPerSecond * slowCount / slowTotal,
+            TimeUnits.MsPerSecond * slowCount / slowTotal,
             overBudget);
     }
 

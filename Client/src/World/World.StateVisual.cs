@@ -256,6 +256,7 @@ public partial class World
         }
         else if (_ents.TryGetValue(charId, out var e))
         {
+            e.Transformed = true;
             e.RigAnim ??= e.Anim;
             SwapEntityAnim(e, anim);
             AttachWeapons(monster, e.Gear);
@@ -283,13 +284,10 @@ public partial class World
         }
         else if (_ents.TryGetValue(charId, out var e))
         {
-            if (e.RigAnim != null)
-            {
-                ForgetAnimations(e.Anim);
-                SwapEntityAnim(e, e.RigAnim);
-                e.RigAnim = null;
-            }
-            e.Clip = null;
+            e.Transformed = false;
+            ForgetAnimations(e.Anim);
+            SwapEntityAnim(e, e.RigAnim);
+            e.RigAnim = null;
         }
 
         SetOwnLookVisible(host, true);
@@ -309,8 +307,6 @@ public partial class World
                 node.Visible = visible;
         }
     }
-
-
 
     private void ApplyStealthState(int charId, bool stealth)
     {

@@ -46,11 +46,9 @@ void vertex() {
 		-s * VERTEX.x * half_extent.x + c * VERTEX.z * half_extent.y);
 	vec3 centre = (MODEL_MATRIX * vec4(pos, 1.0)).xyz;
 	vec3 world = (MODEL_MATRIX * vec4(pos + corner, 1.0)).xyz;
-	float centre_y = centre.y;
 	float ground;
-	if (fx_ground_height(centre.xz, ground)) {
-		centre_y = ground;
-		world.y = fx_ground_height(world.xz, ground) ? ground + gap : centre_y + gap;
+	if (fx_ground_height(world.xz, ground) || fx_ground_height(centre.xz, ground)) {
+		world.y = ground + gap;
 	} else {
 		world.y += gap;
 	}

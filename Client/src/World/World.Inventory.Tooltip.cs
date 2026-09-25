@@ -136,7 +136,7 @@ public partial class World : Node3D
         if (size.X <= 1 || size.Y <= 1) size = _itemTipPanel.GetCombinedMinimumSize();
         p.X = Mathf.Clamp(p.X, 8, Mathf.Max(8, viewport.X - size.X - 8));
         p.Y = Mathf.Clamp(p.Y, 8, Mathf.Max(8, viewport.Y - size.Y - 8));
-        _itemTipPanel.Position = p;
+        if (_itemTipPanel.Position != p) _itemTipPanel.Position = p;
     }
 
     private List<TooltipLine> BuildTooltipLines(int absSlot, ItemSlot item)

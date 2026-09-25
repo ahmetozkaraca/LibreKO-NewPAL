@@ -25,11 +25,11 @@ public partial class Terrain : Node3D
     }
 
     private readonly List<ChunkNodes> _chunks = new();
-    private KoHeightmap? _hm;
+    public TerrainGrid Grid { get; } = new();
 
     public string ZoneStem { get; private set; } = "";
 
-    public float WorldExtent => _hm != null ? _hm.WorldExtent : 0f;
+    public float WorldExtent => Grid.Heights?.WorldExtent ?? 0f;
 
     public float FogEnd => RenderRange.FogEnd(RenderDistance);
 
@@ -37,8 +37,8 @@ public partial class Terrain : Node3D
 
     public Vector3 MapCenterGodot()
     {
-        if (_hm == null) return Vector3.Zero;
-        float c = (_hm.MapSize - 1) * _hm.CellSize * 0.5f;
+        if (Grid.Heights is not { } hm) return Vector3.Zero;
+        float c = (hm.MapSize - 1) * hm.CellSize * 0.5f;
         return Coord.ToGodot(c, 0, c);
     }
 
@@ -52,16 +52,12 @@ public partial class Terrain : Node3D
         var basis = Basis.Identity.Scaled(new Vector3(mirX ? -1f : 1f, 1f, mirZ ? -1f : 1f));
         basis = new Basis(Vector3.Up, Mathf.DegToRad(-90f * rotQuarters)) * basis;
         Transform = new Transform3D(basis, pivot - basis * pivot);
+        Grid.Orient(Transform);
     }
 
-    public Vector3 KoToWorld(float koX, float koY, float koZ)
-        => Transform * Coord.ToGodot(koX, koY, koZ);
+    public Vector3 KoToWorld(float koX, float koY, float koZ) => Grid.KoToWorld(koX, koY, koZ);
 
-    public (float x, float z) WorldToKo(Vector3 world)
-    {
-        var local = Transform.AffineInverse() * world;
-        return Coord.ToKo(local.X, local.Z);
-    }
+    public (float x, float z) WorldToKo(Vector3 world) => Grid.WorldToKo(world);
 
     public async Task<bool> BuildAsync(int zoneId)
     {
@@ -120,39 +116,12 @@ public partial class Terrain : Node3D
 
     private void Finish(Baked baked)
     {
-        _hm = baked.Heights;
+        Grid.SetHeights(baked.Heights);
         Active = this;
         SetDebugOrientation(DefaultRot, DefaultMirX, DefaultMirZ);
-        int tileCount = baked.Ground?.TileCount ?? 0;
-        GD.Print($"[terrain] {ZoneStem}: {(tileCount > 0 ? $"{tileCount} tile layers" : "height-tint fallback")}, "
-                 + $"{baked.Chunks.Count} chunks");
     }
 
-    public bool SampleHeight(float worldX, float worldZ, out float y)
-    {
-        y = 0f;
-        if (_hm == null) return false;
-
-        float cell = _hm.CellSize;
-        float gx = worldX / cell;
-        float gz = worldZ / cell;
-        int x0 = Mathf.FloorToInt(gx);
-        int z0 = Mathf.FloorToInt(gz);
-        int n = _hm.MapSize;
-        if (x0 < 0 || z0 < 0 || x0 >= n - 1 || z0 >= n - 1)
-            return false;
-
-        float fx = gx - x0;
-        float fz = gz - z0;
-        float h00 = _hm.HeightAt(x0, z0);
-        float h10 = _hm.HeightAt(x0 + 1, z0);
-        float h01 = _hm.HeightAt(x0, z0 + 1);
-        float h11 = _hm.HeightAt(x0 + 1, z0 + 1);
-        float a = Mathf.Lerp(h00, h10, fx);
-        float b = Mathf.Lerp(h01, h11, fx);
-        y = Mathf.Lerp(a, b, fz);
-        return true;
-    }
+    public bool SampleHeight(float koX, float koZ, out float y) => Grid.SampleHeight(koX, koZ, out y);
 
     private void AddChunk(TerrainChunk chunk, Material material)
     {
@@ -162,7 +131,7 @@ public partial class Terrain : Node3D
         {
             var lod = chunk.Lods[level];
             starts[level] = lod.Start;
-            var arrays = new Godot.Collections.Array();
+            using var arrays = new Godot.Collections.Array();
             arrays.Resize((int)Mesh.ArrayType.Max);
             arrays[(int)Mesh.ArrayType.Vertex] = lod.Positions;
             arrays[(int)Mesh.ArrayType.Normal] = lod.Normals;

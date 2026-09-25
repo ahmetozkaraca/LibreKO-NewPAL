@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Godot;
 
@@ -8,6 +9,36 @@ namespace LibreKO;
 public static class NodeKids
 {
     public static ChildList Kids([NotNull] this Node node) => new(node);
+
+    public static T? FindFirst<T>(this Node node) where T : class
+    {
+        if (node is T found) return found;
+        foreach (var child in node.Kids())
+            if (child.FindFirst<T>() is { } nested) return nested;
+        return null;
+    }
+
+    public static List<T> FindAll<T>(this Node node) where T : class
+    {
+        var into = new List<T>();
+        node.CollectAll(into);
+        return into;
+    }
+
+    public static void CollectAll<T>(this Node node, List<T> into) where T : class
+    {
+        if (node is T found) into.Add(found);
+        foreach (var child in node.Kids()) child.CollectAll(into);
+    }
+
+    public static void ForceDoubleSided(this Node node)
+    {
+        if (node is MeshInstance3D mi && mi.Mesh != null)
+            for (int i = 0; i < mi.Mesh.GetSurfaceCount(); i++)
+                if (mi.GetActiveMaterial(i) is BaseMaterial3D bm && bm.CullMode != BaseMaterial3D.CullModeEnum.Disabled)
+                    bm.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+        foreach (var child in node.Kids()) child.ForceDoubleSided();
+    }
 
     public readonly struct ChildList
     {

@@ -19,8 +19,7 @@ public partial class World
         _weaponIndex ??= LoadWeaponIndex();
         if (_weaponIndex.Count == 0) return;
         foreach (var old in skel.Kids())
-            if (old is BoneAttachment3D ba
-                && ba.Name.ToString().StartsWith(WeaponNodePrefix, System.StringComparison.Ordinal))
+            if (old is BoneAttachment3D ba && AttachmentKindOf(ba) == AttachmentKind.Weapon)
             { skel.RemoveChild(ba); ba.QueueFree(); }
         foreach (var old in body.Kids())
             if (old is WeaponTrail wt) { body.RemoveChild(wt); wt.QueueFree(); }
@@ -29,9 +28,10 @@ public partial class World
         {
             if (WeaponScenePath(gear, slot, out var w) is not { } resPath || SceneNow(resPath) is not { } scene)
                 continue;
-            int bone = WeaponBones.For(skel, right: slot == InventoryConstants.VisRightHand, gear[slot]);
+            int bone = WeaponBones.For(skel, WeaponBones.HandOf(slot == InventoryConstants.VisRightHand, gear[slot]));
             if (bone < 0) continue;
             var attach = new BoneAttachment3D { Name = $"{WeaponNodePrefix}{slot}" };
+            MarkAttachment(attach, AttachmentKind.Weapon);
             skel.AddChild(attach);
             attach.BoneIdx = bone;
             var mesh = scene.Instantiate<Node3D>();
@@ -63,6 +63,9 @@ public partial class World
             if (WeaponScenePath(gear, slot, out _) is { } path) into.Add(path);
     }
 
+    private const int AabbCorners = 8;
+    private const float BladeTipShare = 0.62f;
+
     private void AttachWeaponGlow(Node3D weaponMesh, int itemId)
     {
         if (!_glowLoaded) { LoadWeaponGlow(); _glowLoaded = true; }
@@ -74,62 +77,46 @@ public partial class World
             tailFx = "";
         }
         string? element = WeaponElement(itemId, targetEffect: false);
-        if (element == null && !hasTableGlow)
-            return;
+        if (element == null && !hasTableGlow) return;
 
-        var mi = FindFirst<MeshInstance3D>(weaponMesh);
-        Vector3 bladeAt; float radius;
-        if (_weaponIndex != null && _weaponIndex.TryGetValue(baseItemId, out var wi) && wi.FxPos is { } fxp)
-        {
-            bladeAt = mi != null ? mi.Transform * fxp : fxp;
-            radius = wi.FxRadius > 0.01f ? wi.FxRadius : 0.6f;
-        }
-        else if (mi?.Mesh != null)
-        {
-            var ab = mi.Mesh.GetAabb();
-            Vector3 tip = mi.Transform * ab.GetCenter();
-            float best = -1f;
-            for (int c = 0; c < 8; c++)
-            {
-                Vector3 corner = mi.Transform * (ab.Position + ab.Size * new Vector3(c & 1, (c >> 1) & 1, (c >> 2) & 1));
-                float d = corner.LengthSquared();
-                if (d > best) { best = d; tip = corner; }
-            }
-            bladeAt = (mi.Transform * ab.GetCenter()).Lerp(tip, 0.62f);
-            radius = Mathf.Max(0.2f, (mi.Transform.Basis * ab.Size).Length() * 0.32f);
-        }
-        else { bladeAt = Vector3.Zero; radius = 0.6f; }
+        var mi = weaponMesh.FindFirst<MeshInstance3D>();
+        var index = _weaponIndex != null && _weaponIndex.TryGetValue(baseItemId, out var wi) ? wi : null;
+        string mainFx = hasTableGlow && fxName.Length > 0 ? fxName : $"{element}_sword0_1";
+        if (tailFx.Length == 0 && element is { Length: > 0 }) tailFx = $"{element}_sword_tail0_1";
+        var meshAt = mi?.Transform ?? Transform3D.Identity;
 
+        if (index is { FxGuide.Length: > 0 } && FxWeaponGlow.Create(mainFx, tailFx, index.FxGuide) is { } guideGlow)
         {
-            if (hasTableGlow || element is { Length: > 0 })
-            {
-                string mainFx = hasTableGlow && fxName.Length > 0 ? fxName : $"{element}_sword0_1";
-                if (tailFx.Length == 0 && element is { Length: > 0 })
-                    tailFx = $"{element}_sword_tail0_1";
-                if (_weaponIndex != null
-                    && _weaponIndex.TryGetValue(baseItemId, out var info)
-                    && info.FxGuide.Length > 0
-                    && FxWeaponGlow.Create(mainFx, tailFx, info.FxGuide) is { } guideGlow)
-                {
-                    weaponMesh.AddChild(guideGlow);
-                    if (mi != null) guideGlow.Transform = mi.Transform;
-                }
-                else
-                {
-                    CullSpawned(Fx.Spawn(mainFx, weaponMesh, bladeAt));
-                    Aabb bounds = mi?.Mesh != null ? mi.Mesh.GetAabb() : new Aabb(bladeAt, Vector3.Zero);
-                    if (FxWeaponGlow.CreateTailOnly(tailFx, bounds) is { } scatter)
-                    {
-                        weaponMesh.AddChild(scatter);
-                        if (mi != null) scatter.Transform = mi.Transform;
-                        CullAttachedFx(scatter);
-                    }
-                    else CullSpawned(Fx.Spawn(tailFx, weaponMesh, bladeAt));
-                }
-            }
+            guideGlow.Transform = meshAt;
+            weaponMesh.AddChild(guideGlow);
             return;
         }
 
+        var bladeAt = BladePoint(index, mi);
+        Fx.Spawn(mainFx, weaponMesh, bladeAt);
+        var bounds = mi?.Mesh != null ? mi.Mesh.GetAabb() : new Aabb(bladeAt, Vector3.Zero);
+        if (FxWeaponGlow.CreateTailOnly(tailFx, bounds) is { } scatter)
+        {
+            scatter.Transform = meshAt;
+            weaponMesh.AddChild(scatter);
+        }
+        else Fx.Spawn(tailFx, weaponMesh, bladeAt);
+    }
+
+    private static Vector3 BladePoint(WeaponInfo? index, MeshInstance3D? mi)
+    {
+        if (index?.FxPos is { } fxp) return mi != null ? mi.Transform * fxp : fxp;
+        if (mi?.Mesh == null) return Vector3.Zero;
+        var ab = mi.Mesh.GetAabb();
+        Vector3 tip = mi.Transform * ab.GetCenter();
+        float best = -1f;
+        for (int c = 0; c < AabbCorners; c++)
+        {
+            Vector3 corner = mi.Transform * (ab.Position + ab.Size * new Vector3(c & 1, (c >> 1) & 1, (c >> 2) & 1));
+            float d = corner.LengthSquared();
+            if (d > best) { best = d; tip = corner; }
+        }
+        return (mi.Transform * ab.GetCenter()).Lerp(tip, BladeTipShare);
     }
 
     private static string? WeaponElement(int itemId, bool targetEffect)
@@ -242,7 +229,6 @@ public partial class World
                 {
                     var fp = e["fxp"].AsGodotArray();
                     wi.FxPos = new Vector3((float)fp[0], (float)fp[1], (float)fp[2]);
-                    wi.FxRadius = (float)e["fxr"].AsDouble();
                 }
                 if (e.ContainsKey("fxg"))
                     wi.FxGuide = e["fxg"].AsString();

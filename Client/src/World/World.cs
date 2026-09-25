@@ -24,11 +24,23 @@ public partial class World : Node3D, IWorldContext
 
     public override void _Ready()
     {
-        GD.Print("[enter] world scene instantiated");
+        FrameClock.Release();
+        BuildFramePlan();
         _ = Diag.Guard("world-load", LoadWorld);
     }
 
     private double _loadStartedAt;
+    private const float LoadPrepare = 0.04f;
+    private const float LoadTerrain = 0.15f;
+    private const float LoadObjects = 0.45f;
+    private const float LoadCharacter = 0.70f;
+    private const float LoadEnter = 0.92f;
+    private const float LoadServerTime = 0.96f;
+    private const float LoadDone = 1.0f;
+    private const double ServerTimeWait = 2.5;
+    private const float SelfScale = 1f;
+    private const float DefaultCapsuleOffsetY = 0.85f;
+    private static readonly Color SelfFallbackColor = new(1f, 0.82f, 0.3f);
 
     private async System.Threading.Tasks.Task LoadWorld()
     {
@@ -45,7 +57,7 @@ public partial class World : Node3D, IWorldContext
 
         _loadStartedAt = Now();
         BuildLoading();
-        if (!await LoadStep("Preparing…", 0.04f, "Lighting and sky")) return;
+        if (!await LoadStep("Preparing…", LoadPrepare, "Lighting and sky")) return;
 
         BuildEnvironment();
         CrowdInit();
@@ -57,7 +69,7 @@ public partial class World : Node3D, IWorldContext
 
         string zoneLabel = $"Zone {info.Zone}";
         foreach (var z in ZoneCatalog.All) if (z.Id == info.Zone) { zoneLabel = $"{z.Name} (zone {z.Id})"; break; }
-        if (!await LoadStep("Loading terrain…", 0.15f, zoneLabel)) return;
+        if (!await LoadStep("Loading terrain…", LoadTerrain, zoneLabel)) return;
 
         Water.WarmNormals();
         _terrain = new Terrain { Name = "Terrain" };
@@ -65,50 +77,41 @@ public partial class World : Node3D, IWorldContext
         var ground = GetNodeOrNull<MeshInstance3D>("Ground");
         bool hasTerrain = await _terrain.BuildAsync(info.Zone);
         if (!Alive) return;
-        if (hasTerrain) ground?.QueueFree();
+        if (hasTerrain) { ground?.QueueFree(); _grid = _terrain.Grid; }
         else { _terrain = null; if (ground != null) ground.Position = Coord.ToGodot(info.X, 0, info.Z); }
         ApplyCameraRange();
         AddChild(new DynamicResolution { Name = "DynamicResolution" });
         FxBillboard.GroundHeight = hasTerrain ? FxGroundHeight : null;
-        if (!await LoadStep("Loading world objects…", 0.45f,
+        if (!await LoadStep("Loading world objects…", LoadObjects,
             hasTerrain ? "Objects · collision · water · map FX" : "Flat placeholder (zone not baked)")) return;
 
         if (hasTerrain)
         {
-            GD.Print("[load] world objects: placements");
             await BuildObjects();
 
             if (!Alive) return;
-            GD.Print("[load] world objects: collision");
             BuildObjectCollision();
             RegroundEntities();
-            GD.Print("[load] world objects: water");
             BuildWater();
-            GD.Print("[load] world objects: ambient FX");
             BuildFxPlacements();
             WarmRoleFx();
-            GD.Print("[load] world objects: complete");
         }
-        if (!await LoadStep("Loading character…", 0.70f,
+        if (!await LoadStep("Loading character…", LoadCharacter,
             $"{(info.Name.Length > 0 ? info.Name : "You")} · Lv {Sheet.Level} · {ClassName(info.Class)}")) return;
 
         string selfName = info.Name.Length > 0 ? info.Name : "You";
-        GD.Print("[load] character: body scene");
         PackedScene? selfScene = ResolvePlayerScene(info.Race);
         Node3D selfVisual;
         if (selfScene != null)
         {
-            GD.Print("[load] character: rig");
-            (selfVisual, _selfAnim) = MakeAnimatedEntity(selfScene, selfName, 1f);
+            (selfVisual, _selfAnim) = MakeAnimatedEntity(selfScene, selfName, SelfScale);
             _selfFlinch = Flinch.Attach(selfVisual);
             CaptureSelfDefaults(selfVisual);
-            GD.Print("[load] character: equipment");
             GraftEquipment(selfVisual, info.Race, info.Face, info.Gear, info.Hair, Net.I.HelmetHidden);
-            GD.Print("[load] character: complete");
         }
         else
         {
-            selfVisual = MakeEntity(new Color(1f, 0.82f, 0.3f), selfName);
+            selfVisual = MakeEntity(SelfFallbackColor, selfName);
             selfVisual.Position = new Vector3(0, CapsuleHalf, 0);
         }
         _selfLift = 0f;
@@ -117,7 +120,7 @@ public partial class World : Node3D, IWorldContext
         ApplyCollisionPolicy();
         var selfCs = FindFirst<CollisionShape3D>(_selfBody);
         _selfCapsule = selfCs?.Shape as CapsuleShape3D;
-        _selfCapsuleOffsetY = selfCs?.Position.Y ?? 0.85f;
+        _selfCapsuleOffsetY = selfCs?.Position.Y ?? DefaultCapsuleOffsetY;
         _self.Position = GroundPos(info.X, info.Z, info.Y, _selfLift);
         _lastFreePos = _self.Position;
         _entities.AddChild(_self);
@@ -133,9 +136,8 @@ public partial class World : Node3D, IWorldContext
         ApplySelfShadows();
         DressSelfCape();
         _selfStandingVisualTransform = selfVisual.Transform;
-        _lastKoX = info.X; _lastKoZ = info.Z;
 
-        if (!await LoadStep("Entering world…", 0.92f, "Spawning nearby players & monsters")) return;
+        if (!await LoadStep("Entering world…", LoadEnter, "Spawning nearby players & monsters")) return;
 
         Net.I.EntitySpawnEvent += OnSpawn;
         Net.I.EntityMoveEvent += OnMove;
@@ -164,12 +166,12 @@ public partial class World : Node3D, IWorldContext
         if (Net.I.ConsumeZoneChange()) Net.I.SendZoneEnterAck();
         else Net.I.SendReady();
 
-        if (!await LoadStep("Syncing server time…", 0.96f, $"{_ents.Count} entities nearby")) return;
-        await WaitForServerEnvironment(2.5);
+        if (!await LoadStep("Syncing server time…", LoadServerTime, $"{_ents.Count} entities nearby")) return;
+        await WaitForServerEnvironment(ServerTimeWait);
 
         if (!Alive) return;
 
-        if (!await LoadStep("Ready", 1.0f, "Welcome to LibreKO")) return;
+        if (!await LoadStep("Ready", LoadDone, "Welcome to LibreKO")) return;
         HideLoading();
 
     }
@@ -244,120 +246,136 @@ public partial class World : Node3D, IWorldContext
         if (ev is InputEventMouseButton mb)
         {
             bool overUi = GetViewport().GuiGetHoveredControl() != null;
-            float maxDist = _infoShown ? InfoMaxDist : MaxDist;
-            if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp && !overUi)
-                _camDist = Mathf.Clamp(_camDist * 0.9f, MinDist, maxDist);
-            else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown && !overUi)
-                _camDist = Mathf.Clamp(_camDist * 1.12f, MinDist, maxDist);
+            float maxDist = _infoShown ? CameraBoom.InfoMaxDist : CameraBoom.MaxDist;
+            bool wheel = mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown;
+            if (mb.Pressed && wheel && !overUi)
+                _camDist = CameraBoom.Zoom(_camDist, mb.ButtonIndex == MouseButton.WheelUp, maxDist);
             else if (HandleProfilePointer(mb, overUi)) return;
         }
         else if (ev is InputEventMouseMotion mm)
             HandleProfilePointer(mm, GetViewport().GuiGetHoveredControl() != null);
     }
 
+    private readonly FramePlan _framePlan = new();
+    private double _frameDelta;
+    private double _frameNow;
+    private Vector3 _frameSelfPos;
+    private Transform3D _frameCamera;
+
+    private void BuildFramePlan()
+    {
+        _framePlan
+            .Add(FramePhase.Input, () => { if (!Net.I.ReconnectBlocking) UpdateHeldMoveTarget(_frameDelta); })
+            .Add(FramePhase.Input, TickPadTriggers)
+            .Add(FramePhase.Motor, () => { if (!Net.I.ReconnectBlocking) HandleInput(_frameDelta); })
+            .Add(FramePhase.Motor, SelfLocomotionTick)
+            .Add(FramePhase.Motor, CombatStanceTick)
+            .Add(FramePhase.Motor, ApplySelfAnimSpeed)
+            .Add(FramePhase.Camera, () => UpdateCamera(_frameDelta))
+            .Add(FramePhase.Camera, CaptureFrameView)
+            .Add(FramePhase.Entities, ProcessSpawnQueue)
+            .Add(FramePhase.Entities, () => StealthTick(_frameSelfPos))
+            .Add(FramePhase.Entities, () => TickEntities(
+                (float)_frameDelta, _frameNow, _frameSelfPos, _frameCamera.Origin, -_frameCamera.Basis.Z))
+            .Add(FramePhase.Entities, () => CapeBudgetTick(_frameDelta, _frameCamera.Origin))
+            .Add(FramePhase.Entities, () => WingTick(_frameNow))
+            .Add(FramePhase.Entities, AudioFootstepTick)
+            .Add(FramePhase.Entities, () => CombatTick(_frameNow))
+            .Add(FramePhase.Entities, () => AreaCastTick(_frameDelta, _frameNow))
+            .Add(FramePhase.Entities, CastMoveCancelTick)
+            .Add(FramePhase.Entities, () => LootTick(_frameNow))
+            .Add(FramePhase.Entities, () => GatherTick(_frameNow))
+            .Add(FramePhase.Entities, () => NpcTick(_frameDelta))
+            .Add(FramePhase.Entities, PvpTick)
+            .Add(FramePhase.Entities, MapInteractablesTick)
+            .Add(FramePhase.Entities, () => PieceChangeTick(_frameDelta))
+            .Add(FramePhase.Entities, () => KoTextureAnim.Tick(_frameDelta))
+            .Add(FramePhase.Entities, () => UpdateSky(_frameDelta, _frameCamera.Origin))
+            .Add(FramePhase.Entities, () => MapFxCullTick(_frameDelta))
+            .Add(FramePhase.Screen, StallSignTick)
+            .Add(FramePhase.Screen, UpdateSelectionRing)
+            .Add(FramePhase.Screen, () => TargetHpPollTick(_frameNow))
+            .Add(FramePhase.Screen, DriveSelfPlate)
+            .Add(FramePhase.Screen, UpdateTargetHud)
+            .Add(FramePhase.Screen, UpdateInfoPanel)
+            .Add(FramePhase.Screen, () => Chat.TickBubbles(_frameNow))
+            .Add(FramePhase.Screen, () => Floaters?.Tick(_frameNow))
+            .Add(FramePhase.Screen, () => CursorTick(_frameDelta))
+            .Add(FramePhase.Screen, () => TickQuestToast(_frameDelta))
+            .Add(FramePhase.Screen, () => MapHudTick(_frameDelta))
+            .Add(FramePhase.Screen, UpdateInventoryTooltip)
+            .Add(FramePhase.Screen, UpdateDeletePrompt)
+            .Add(FramePhase.Screen, () => PickMarkerTick(_frameDelta))
+            .Seal();
+    }
+
     public override void _Process(double delta)
     {
+        FrameClock.Pin(FrameClock.Live);
         if (!_worldReady) return;
-        if (!Net.I.ReconnectBlocking)
+        _frameDelta = delta;
+        _frameNow = Now();
+        _framePlan.Run();
+    }
+
+    private void CaptureFrameView()
+    {
+        _frameSelfPos = _self.Position;
+        _frameCamera = _camera != null ? _camera.GlobalTransform : new Transform3D(Basis.Identity, _frameSelfPos);
+    }
+
+    private void SelfLocomotionTick()
+    {
+        if (_selfAnim == null || _selfDead) return;
+        if (_frameNow < _selfActionUntil
+            && _walkKeyHeld
+            && !IsRootedByCast()
+            && (_selfActionRank != ActionRankSkill || _movePressedEdge))
         {
-            UpdateHeldMoveTarget(delta);
-            HandleInput(delta);
+            _selfActionUntil = 0;
+            _selfClip = null;
         }
+        if (_frameNow < _selfActionUntil) return;
 
-        ProcessSpawnQueue();
-        TickQuestToast(delta);
+        if (_selfActionUntil != 0) { _selfActionUntil = 0; _selfClip = null; }
+        string locomotion = !_selfMoving
+            ? _selfSitting ? "sit" : "idle"
+            : _selfMovingBackward
+                ? "walk_reverse"
+                : _running ? "run" : "walk";
+        if (_selfClip == locomotion) return;
+        bool combatStance = locomotion == "idle" && SelfCombatStanceReady();
+        var stanceGear = combatStance ? SelfGear() : null;
+        PlayClipOn(
+            _selfAnim,
+            ref _selfClip,
+            locomotion,
+            combatStance ? StanceIdleClips(stanceGear) : null,
+            combatStance ? StanceIdleSlot(stanceGear) : -1);
+    }
 
-        float dt = (float)delta;
-        double nowSec = Now();
-        Vector3 selfPos = _self.Position;
-        var camTransform = _camera != null ? _camera.GlobalTransform : new Transform3D(Basis.Identity, selfPos);
-        StealthTick(selfPos);
-        TickEntities(dt, nowSec, selfPos, camTransform.Origin, -camTransform.Basis.Z);
-        CapeBudgetTick(delta, camTransform.Origin);
-
-        if (_selfAnim != null && !_selfDead)
-        {
-            if (nowSec < _selfActionUntil
-                && _walkKeyHeld
-                && !IsRootedByCast()
-                && (_selfActionRank != ActionRankSkill || _movePressedEdge))
-            {
-                _selfActionUntil = 0;
-                _selfClip = null;
-            }
-
-            if (nowSec < _selfActionUntil) {  }
-            else
-            {
-                if (_selfActionUntil != 0) { _selfActionUntil = 0; _selfClip = null; }
-                string locomotion = !_selfMoving
-                    ? _selfSitting ? "sit" : "idle"
-                    : _selfMovingBackward
-                        ? "walk_reverse"
-                        : _running ? "run" : "walk";
-                bool combatStance = locomotion == "idle" && SelfCombatStanceReady();
-                var stanceGear = combatStance ? SelfGear() : null;
-                PlayClipOn(
-                    _selfAnim,
-                    ref _selfClip,
-                    locomotion,
-                    combatStance ? StanceIdleClips(stanceGear) : null,
-                    combatStance ? StanceIdleSlot(stanceGear) : -1);
-            }
-        }
-
-        WingTick(nowSec);
-        CombatStanceTick();
-        ApplySelfAnimSpeed();
-        AudioFootstepTick();
-        CombatTick(nowSec);
-        TickPadTriggers();
-        AreaCastTick(delta, nowSec);
-        LootTick(nowSec);
-        StallSignTick();
-        GatherTick(nowSec);
-        NpcTick(delta);
-        PvpTick(nowSec);
-        Chat.TickBubbles(nowSec);
-
-        CastMoveCancelTick();
-        WarpGateTick();
-        AnvilTick();
-        PieceChangeTick(delta);
-        KoTextureAnim.Tick(delta);
-        UpdateSelectionRing();
-        TargetHpPollTick(nowSec);
-        UpdateTargetHud();
-        UpdateInfoPanel();
-
-        UpdateCamera(delta);
-        Floaters?.Tick(nowSec);
-        CursorTick(delta);
+    private void MapHudTick(double delta)
+    {
         _mapHudAccum += delta;
-        if (_mapHudAccum >= MapHudInterval) { _mapHudAccum = 0; UpdateMiniMap(); UpdateFullMap(); }
-        UpdateInventoryTooltip();
-        UpdateDeletePrompt();
-        UpdateSky(delta);
-
-        _fxCullAccum += delta;
-        if (_fxCullAccum >= FxCullInterval) { _fxCullAccum = 0; CullMapFx(); }
-
-        _pickMarkerAccum += delta;
-        if (_pickMarkerAccum >= PickMarkerInterval) { _pickMarkerAccum = 0; RefreshPickMarkers(); }
+        if (_mapHudAccum < MapHudInterval) return;
+        _mapHudAccum = 0;
+        UpdateMiniMap();
+        UpdateFullMap();
     }
 
     private (float x, float z) WorldToKo(Vector3 world)
-        => _terrain != null ? _terrain.WorldToKo(world) : Coord.ToKo(world.X, world.Z);
+        => _grid != null ? _grid.WorldToKo(world) : Coord.ToKo(world.X, world.Z);
 
     private float? FxGroundHeight(float worldX, float worldZ)
     {
-        if (_terrain == null) return null;
-        var (koX, koZ) = _terrain.WorldToKo(new Vector3(worldX, 0f, worldZ));
-        if (!_terrain.SampleHeight(koX, koZ, out float gy)) return null;
+        if (_grid == null) return null;
+        var (koX, koZ) = _grid.WorldToKo(new Vector3(worldX, 0f, worldZ));
+        if (!_grid.SampleHeight(koX, koZ, out float gy)) return null;
         return GroundPos(koX, koZ, gy, 0f).Y;
     }
     public override void _ExitTree()
     {
+        FrameClock.Release();
         HudLayout.EditMode = false;
         GameCursor.Disable();
         CrowdDispose();

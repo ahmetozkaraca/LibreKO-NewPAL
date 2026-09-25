@@ -62,8 +62,35 @@ public class PlateRulesTests
 
         Assert.Equal(initial, PlateRules.MeshCapacity(1, 0));
         Assert.Equal(initial * 4, PlateRules.MeshCapacity(initial * 3, initial));
+        Assert.Equal(initial * 4, PlateRules.MeshCapacity(initial * 2 + 1, initial * 4));
         Assert.Equal(initial * 4, PlateRules.MeshCapacity(initial * 2, initial * 4));
-        Assert.Equal(initial, PlateRules.MeshCapacity(initial - 1, initial * 4));
+        Assert.Equal(initial * 2, PlateRules.MeshCapacity(initial, initial * 4));
         Assert.Equal(initial, PlateRules.MeshCapacity(0, initial));
+    }
+
+    [Fact]
+    public void ACountHoveringAroundAPowerOfTwoDoesNotReallocateTheMesh()
+    {
+        int initial = PlateBuffer.InitialCapacity;
+        int capacity = PlateRules.MeshCapacity(initial * 2 + 1, 0);
+        int changes = 0;
+
+        for (int frame = 0; frame < 10; frame++)
+        {
+            int next = PlateRules.MeshCapacity(frame % 2 == 0 ? initial * 2 : initial * 2 + 1, capacity);
+            if (next != capacity) changes++;
+            capacity = next;
+        }
+
+        Assert.Equal(0, changes);
+    }
+
+    [Fact]
+    public void AShrunkMeshKeepsHeadroomBeforeGrowingAgain()
+    {
+        int initial = PlateBuffer.InitialCapacity;
+        int shrunk = PlateRules.MeshCapacity(initial, initial * 4);
+
+        Assert.Equal(shrunk, PlateRules.MeshCapacity(initial + 1, shrunk));
     }
 }

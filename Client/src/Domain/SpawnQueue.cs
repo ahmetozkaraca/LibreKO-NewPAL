@@ -5,11 +5,6 @@ namespace LibreKO.Domain;
 
 public sealed class SpawnQueue<T>
 {
-    public const double BaseBudgetMs = 3.5;
-    public const double MaxBudgetMs = 8.0;
-    public const int BacklogStart = 16;
-    public const double BacklogMsPerEntry = 0.1;
-
     private readonly Dictionary<int, (T Item, long Order)> _pending = new();
     private readonly List<(int Id, float DistanceSq, long Order)> _ranked = new();
     private long _arrivals;
@@ -24,13 +19,9 @@ public sealed class SpawnQueue<T>
 
     public bool Remove(int id) => _pending.Remove(id);
 
-    public static double BudgetMs(int pending) =>
-        Math.Min(MaxBudgetMs, BaseBudgetMs + Math.Max(0, pending - BacklogStart) * BacklogMsPerEntry);
-
-    public int Drain(Func<T, float> distanceSq, Func<int, T, bool> take, Func<double> elapsedMs)
+    public int Drain(Func<T, float> distanceSq, Func<int, T, bool> take, Func<double> elapsedMs, double budgetMs)
     {
-        if (_pending.Count == 0) return 0;
-        double budget = BudgetMs(_pending.Count);
+        if (_pending.Count == 0 || budgetMs <= 0) return 0;
         _ranked.Clear();
         foreach (var (id, queued) in _pending) _ranked.Add((id, distanceSq(queued.Item), queued.Order));
         _ranked.Sort(static (a, b) => a.DistanceSq != b.DistanceSq
@@ -40,7 +31,7 @@ public sealed class SpawnQueue<T>
         int taken = 0;
         foreach (var (id, _, _) in _ranked)
         {
-            if (elapsedMs() >= budget) break;
+            if (elapsedMs() >= budgetMs) break;
             if (!_pending.TryGetValue(id, out var queued) || !take(id, queued.Item)) continue;
             _pending.Remove(id);
             taken++;

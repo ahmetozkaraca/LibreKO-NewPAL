@@ -117,4 +117,15 @@ public class EntityLodTests
             Assert.Equal(1, passes);
         }
     }
+
+    [Fact]
+    public void NearCrowdCharactersSampleEveryFrameAndFarOnesAtTheThrottledStep()
+    {
+        float near = EntityLod.AnimFullRange * EntityLod.AnimFullRange;
+        float far = near * 4f;
+
+        Assert.True(EntityLod.SampleDue(near, 0));
+        Assert.False(EntityLod.SampleDue(far, EntityLod.ThrottledStep / 2));
+        Assert.True(EntityLod.SampleDue(far, EntityLod.ThrottledStep));
+    }
 }

@@ -1,4 +1,5 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol.Writers;
@@ -14,15 +15,19 @@ public sealed class EffectOutbox
 {
     private const float StarvationRelief = 0.25f;
     private const int SourceShift = 32;
+    private const int PendingCastSlots = 64;
 
     private readonly Lock _sync = new();
+    private readonly ConcurrentQueue<(EffectRecord Record, EventTier Tier)> _incoming = new();
+    private readonly int[] _pendingCasts = new int[PendingCastSlots];
     private readonly List<Pending> _pending = [];
     private readonly HashSet<long> _openCasts = [];
-    private readonly HashSet<long> _pendingCasts = [];
     private readonly Dictionary<int, int> _starved = [];
     private readonly List<Pending> _ranked = [];
     private readonly Dictionary<long, int> _castingAt = [];
     private readonly List<EffectRecord> _admitted = [];
+    private readonly Predicate<long> _fromForgottenSource;
+    private int _forgottenSource;
     private double _tokens;
     private long _refilledAt;
     private bool _refilled;
@@ -44,59 +49,87 @@ public sealed class EffectOutbox
         public float Score;
     }
 
-    public void Add(in EffectRecord record, EventTier tier)
+    public EffectOutbox()
     {
-        using var scope = _sync.EnterScope();
-        _pending.Add(new Pending(record, tier, _pending.Count));
-        if (IsCasting(record))
-        {
-            _openCasts.Add(CastKey(record));
-            _pendingCasts.Add(CastKey(record));
-        }
+        _fromForgottenSource = key => (int)(key >> SourceShift) == _forgottenSource;
     }
 
-    public bool Holds(in EffectRecord record)
+    public void Add(in EffectRecord record, EventTier tier)
     {
-        using var scope = _sync.EnterScope();
-        return IsTerminator(record) && _pendingCasts.Contains(CastKey(record));
+        if (IsCasting(record))
+            Interlocked.Increment(ref _pendingCasts[SlotOf(CastKey(record))]);
+        _incoming.Enqueue((record, tier));
     }
+
+    public bool Holds(in EffectRecord record) => IsTerminator(record) && IsPending(CastKey(record));
 
     public bool Closes(in EffectRecord record)
     {
+        if (!IsTerminator(record))
+            return false;
+
+        var key = CastKey(record);
         using var scope = _sync.EnterScope();
-        return IsTerminator(record) && _openCasts.Contains(CastKey(record));
+        return _openCasts.Contains(key) || IsPending(key);
     }
 
     public void Forget(int sourceId)
     {
         using var scope = _sync.EnterScope();
         _starved.Remove(sourceId);
-        _openCasts.RemoveWhere(key => (int)(key >> SourceShift) == sourceId);
+        _forgottenSource = sourceId;
+        _openCasts.RemoveWhere(_fromForgottenSource);
     }
 
     public bool AdmitImmediate(in EffectRecord record)
     {
         using var scope = _sync.EnterScope();
-        if (IsAbort(record) && !_openCasts.Contains(CastKey(record)))
+        if (IsAbort(record) && !_openCasts.Contains(CastKey(record)) && !IsPending(CastKey(record)))
             return false;
 
         Track(record);
         return true;
     }
 
-    public void Flush(in EffectBudget budget, Action<Packet> send)
+    public void Flush(in EffectBudget budget, IClient client)
     {
         using var scope = _sync.EnterScope();
+        Drain();
         if (_pending.Count == 0)
             return;
 
         Refill(budget);
         Classify();
         Rank(budget);
-        Emit(send);
+        Emit(client);
         _pending.Clear();
-        _pendingCasts.Clear();
     }
+
+    private void Drain()
+    {
+        while (_incoming.TryDequeue(out var incoming))
+        {
+            _pending.Add(new Pending(incoming.Record, incoming.Tier, _pending.Count));
+            if (IsCasting(incoming.Record))
+                Interlocked.Decrement(ref _pendingCasts[SlotOf(CastKey(incoming.Record))]);
+        }
+    }
+
+    private bool IsPending(long key)
+    {
+        if (Volatile.Read(ref _pendingCasts[SlotOf(key)]) <= 0)
+            return false;
+
+        foreach (var (record, _) in _incoming)
+        {
+            if (IsCasting(record) && CastKey(record) == key)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static int SlotOf(long key) => (int)((ulong)key.GetHashCode() % PendingCastSlots);
 
     private void Refill(in EffectBudget budget)
     {
@@ -178,7 +211,7 @@ public sealed class EffectOutbox
         }
     }
 
-    private void Emit(Action<Packet> send)
+    private void Emit(IClient client)
     {
         _admitted.Clear();
         var bytes = 0;
@@ -197,7 +230,7 @@ public sealed class EffectOutbox
             var size = EffectBatchPacketWriter.SizeOf(entry.Record);
             if (bytes + size > EffectBatchPacketWriter.MaxBatchBytes && _admitted.Count > 0)
             {
-                send(EffectBatchPacketWriter.Batch(CollectionsMarshal.AsSpan(_admitted)));
+                _ = client.SendPacket(EffectBatchPacketWriter.Batch(CollectionsMarshal.AsSpan(_admitted)));
                 _admitted.Clear();
                 bytes = 0;
             }
@@ -207,7 +240,7 @@ public sealed class EffectOutbox
         }
 
         if (_admitted.Count > 0)
-            send(EffectBatchPacketWriter.Batch(CollectionsMarshal.AsSpan(_admitted)));
+            _ = client.SendPacket(EffectBatchPacketWriter.Batch(CollectionsMarshal.AsSpan(_admitted)));
     }
 
     private void Spend(in EffectBudget budget, in EffectRecord record)

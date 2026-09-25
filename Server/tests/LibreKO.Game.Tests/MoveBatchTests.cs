@@ -26,7 +26,7 @@ public class MoveBatchTests
         ];
         MoveBatchPacketWriter.NpcMove[] npcs = [new(10001, -5, 1234, 12, 20)];
 
-        var batch = MoveBatchPacketWriter.Batch(players, npcs);
+        var batch = MoveBatchPacketWriter.Batch(players.Select(MoveBatchPacketWriter.Record).ToArray(), npcs);
 
         var expected = new List<byte>();
         expected.AddRange(BitConverter.GetBytes((short)players.Length));
@@ -43,7 +43,7 @@ public class MoveBatchTests
     [Fact]
     public void ABatchNeverCarriesMoreThanItsLimitPerKind()
     {
-        var tooMany = new MoveBatchPacketWriter.PlayerMove[MoveBatchPacketWriter.MaxMovesPerKind + 1];
+        var tooMany = new byte[MoveBatchPacketWriter.MaxMovesPerKind + 1][];
 
         var write = () => MoveBatchPacketWriter.Batch(tooMany, []);
 
@@ -142,16 +142,15 @@ public class MoveBatchTests
     }
 
     [Fact]
-    public void AWarpDiscardsTheMoversMovesStillQueuedInViewerOutboxes()
+    public void AWarpDiscardsTheMoversMoveThatNoViewerReceivedYet()
     {
         var world = BatchingWorld();
         var viewer = world.Join(1, X, Z);
         viewer.Interest.AcceptsMoveBatch = true;
         var warper = world.Join(2, X + 1, Z);
         var walker = world.Join(3, X + 2, Z);
-        viewer.Interest.Outbox.Add(new MoveBatchPacketWriter.PlayerMove(warper.CharacterId, 1010, 1000, 0, 45, InterestWorld.Moving));
-        viewer.Interest.Outbox.Add(new MoveBatchPacketWriter.PlayerMove(walker.CharacterId, 1020, 1000, 0, 45, InterestWorld.Moving));
         InterestWorld.Move(warper, X + 3);
+        InterestWorld.Move(walker, X + 4);
 
         world.Fanout.Discard(warper);
         world.Tick();

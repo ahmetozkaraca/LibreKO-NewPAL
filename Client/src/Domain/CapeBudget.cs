@@ -13,18 +13,17 @@ public static class CapeBudget
 
     private const float PriorityRank = -1f;
 
-    public static void Choose(IReadOnlyList<ClothCandidate> candidates, int quota, bool[] simulate, List<int> ranked)
+    public static void Choose(IReadOnlyList<ClothCandidate> candidates, int quota, bool[] simulate, TopK ranked)
     {
-        ranked.Clear();
+        ranked.Reset(candidates.Count);
         for (int i = 0; i < candidates.Count; i++)
         {
             simulate[i] = false;
             var candidate = candidates[i];
             float range = candidate.Active ? Range + RangeHysteresis : Range;
-            if (candidate.Eligible && candidate.DistanceSq <= range * range) ranked.Add(i);
+            if (candidate.Eligible && candidate.DistanceSq <= range * range) ranked.Offer(i, Rank(candidate));
         }
-        ranked.Sort((a, b) => Rank(candidates[a]).CompareTo(Rank(candidates[b])));
-        for (int k = 0; k < ranked.Count && k < quota; k++) simulate[ranked[k]] = true;
+        ranked.Select(quota, simulate);
     }
 
     private static float Rank(ClothCandidate candidate) =>

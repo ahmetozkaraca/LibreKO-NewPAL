@@ -1,20 +1,29 @@
-﻿using Godot;
+﻿using System;
+using System.Runtime.InteropServices;
+using Godot;
 
 namespace LibreKO;
+
+public readonly record struct FxUploadPlan(int From, int Count, bool Whole)
+{
+    public bool Empty => Count == 0;
+}
 
 public sealed class FxBucketRecords
 {
     public const int ColorOffset = 12;
     public const int CustomOffset = 16;
     public const int Stride = 20;
+    public const int StrideBytes = Stride * sizeof(float);
     public const int InitialCapacity = 64;
     public const int ShrinkRatio = 4;
     public const int BoundsRefreshWrites = 32;
+    public const int UploadChunk = 16;
+    public const float WholeUploadShare = 0.5f;
 
     private int[] _slot = new int[InitialCapacity];
     private float[] _scale = new float[InitialCapacity];
     private float[] _seed = new float[InitialCapacity];
-    private float[] _density = new float[InitialCapacity];
     private int[] _idAt = new int[InitialCapacity];
     private bool[] _dirty = new bool[InitialCapacity];
     private int[] _dirtyList = new int[InitialCapacity];
@@ -25,9 +34,10 @@ public sealed class FxBucketRecords
     private int _nextId;
     private int _writes;
 
-    public float[] Data { get; private set; } = new float[InitialCapacity * Stride];
+    public byte[] Bytes { get; private set; } = new byte[InitialCapacity * StrideBytes];
+    public Span<float> Data => MemoryMarshal.Cast<byte, float>(Bytes.AsSpan());
     public int Count { get; private set; }
-    public int Capacity => Data.Length / Stride;
+    public int Capacity => Bytes.Length / StrideBytes;
     public bool Reallocated { get; private set; } = true;
     public int DirtyFrom { get; private set; }
     public int DirtyTo { get; private set; }
@@ -36,16 +46,15 @@ public sealed class FxBucketRecords
 
     public bool HasChanges => _dirtyCount > 0 || Reallocated;
 
-    public int Add(int slot, float scale, float seed, float density)
+    public int Add(int slot, float scale, float seed)
     {
         int id = _freeIdCount > 0 ? _freeIds[--_freeIdCount] : _nextId++;
-        if (id >= _indexOf.Length) System.Array.Resize(ref _indexOf, _indexOf.Length * 2);
+        if (id >= _indexOf.Length) Array.Resize(ref _indexOf, _indexOf.Length * 2);
         if (Count == Capacity) Resize(Capacity * 2);
         int index = Count++;
         _slot[index] = slot;
         _scale[index] = scale;
         _seed[index] = seed;
-        _density[index] = density;
         _idAt[index] = id;
         _indexOf[id] = index;
         MarkDirty(index);
@@ -61,13 +70,12 @@ public sealed class FxBucketRecords
             _slot[index] = _slot[last];
             _scale[index] = _scale[last];
             _seed[index] = _seed[last];
-            _density[index] = _density[last];
             int moved = _idAt[last];
             _idAt[index] = moved;
             _indexOf[moved] = index;
             MarkDirty(index);
         }
-        if (_freeIdCount == _freeIds.Length) System.Array.Resize(ref _freeIds, _freeIds.Length * 2);
+        if (_freeIdCount == _freeIds.Length) Array.Resize(ref _freeIds, _freeIds.Length * 2);
         _freeIds[_freeIdCount++] = id;
         if (Capacity > InitialCapacity && Count * ShrinkRatio < Capacity)
             Resize(Mathf.Max(InitialCapacity, Mathf.NearestPo2(Mathf.Max(1, Count * 2))));
@@ -85,9 +93,10 @@ public sealed class FxBucketRecords
         bool refresh = full || ++_writes >= BoundsRefreshWrites || Count == 0;
         var bounds = refresh ? new Aabb() : Bounds;
         bool haveBounds = !refresh;
+        var buffer = Data;
         if (full)
         {
-            for (int i = 0; i < Count; i++) Pack(slots, i, ref bounds, ref haveBounds);
+            for (int i = 0; i < Count; i++) Pack(buffer, slots, i, ref bounds, ref haveBounds);
             written = Count;
             from = 0;
             to = Count;
@@ -98,7 +107,7 @@ public sealed class FxBucketRecords
             {
                 int i = _dirtyList[k];
                 if (i >= Count) continue;
-                Pack(slots, i, ref bounds, ref haveBounds);
+                Pack(buffer, slots, i, ref bounds, ref haveBounds);
                 written++;
                 if (i < from) from = i;
                 if (i + 1 > to) to = i + 1;
@@ -116,13 +125,22 @@ public sealed class FxBucketRecords
         return written;
     }
 
+    public FxUploadPlan Plan()
+    {
+        if (Reallocated || (DirtyTo - DirtyFrom) > Count * WholeUploadShare) return new FxUploadPlan(0, Count, true);
+        if (DirtyTo <= DirtyFrom) return new FxUploadPlan(0, 0, false);
+        int from = DirtyFrom / UploadChunk * UploadChunk;
+        int span = Mathf.Min(Mathf.NearestPo2(Mathf.Max(DirtyTo - from, UploadChunk)), Capacity);
+        if (from + span > Capacity) from = Capacity - span;
+        return new FxUploadPlan(from, span, false);
+    }
+
     public void Uploaded() => Reallocated = false;
 
-    private void Pack(FxSlots slots, int index, ref Aabb bounds, ref bool haveBounds)
+    private void Pack(Span<float> buffer, FxSlots slots, int index, ref Aabb bounds, ref bool haveBounds)
     {
         int slot = _slot[index];
         int at = index * Stride;
-        var buffer = Data;
         var t = slots.World[slot];
         buffer[at] = t.Basis.Column0.X;
         buffer[at + 1] = t.Basis.Column1.X;
@@ -140,7 +158,7 @@ public sealed class FxBucketRecords
         buffer[at + ColorOffset] = drift.X;
         buffer[at + ColorOffset + 1] = drift.Y;
         buffer[at + ColorOffset + 2] = drift.Z;
-        buffer[at + ColorOffset + 3] = slots.Density[slot] * _density[index];
+        buffer[at + ColorOffset + 3] = slots.Density[slot];
         buffer[at + CustomOffset] = slots.Spawn[slot];
         buffer[at + CustomOffset + 1] = _scale[index];
         buffer[at + CustomOffset + 2] = slots.Shown[slot] ? slots.Alpha[slot] : 0f;
@@ -166,20 +184,19 @@ public sealed class FxBucketRecords
 
     private void Resize(int capacity)
     {
-        var data = new float[capacity * Stride];
-        System.Array.Copy(Data, data, Mathf.Min(Data.Length, data.Length));
-        Data = data;
-        System.Array.Resize(ref _slot, capacity);
-        System.Array.Resize(ref _scale, capacity);
-        System.Array.Resize(ref _seed, capacity);
-        System.Array.Resize(ref _density, capacity);
-        System.Array.Resize(ref _idAt, capacity);
+        var bytes = new byte[capacity * StrideBytes];
+        Array.Copy(Bytes, bytes, Mathf.Min(Bytes.Length, bytes.Length));
+        Bytes = bytes;
+        Array.Resize(ref _slot, capacity);
+        Array.Resize(ref _scale, capacity);
+        Array.Resize(ref _seed, capacity);
+        Array.Resize(ref _idAt, capacity);
         var dirty = new bool[capacity];
         int kept = 0;
         for (int k = 0; k < _dirtyCount; k++)
             if (_dirtyList[k] < capacity) _dirtyList[kept++] = _dirtyList[k];
         _dirtyCount = kept;
-        System.Array.Resize(ref _dirtyList, capacity);
+        Array.Resize(ref _dirtyList, capacity);
         for (int k = 0; k < _dirtyCount; k++) dirty[_dirtyList[k]] = true;
         _dirty = dirty;
         Reallocated = true;

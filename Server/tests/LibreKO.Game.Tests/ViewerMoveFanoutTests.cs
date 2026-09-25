@@ -144,7 +144,36 @@ public class ViewerMoveFanoutTests
     }
 
     [Fact]
-    public async Task AMoveDiscardedWhileTheTickIsPublishingIsNeverSent()
+    public async Task ADiscardWaitsForAViewerPassInFlightSoTheWarpNeverOvertakesAnOldMove()
+    {
+        var world = CappedWorld();
+        var mover = world.Join(1, MoverX, Z);
+        var viewer = world.Join(2, NearX, Z);
+        InterestWorld.Show(viewer, mover);
+        using var passHeld = new ManualResetEventSlim();
+        using var releasePass = new ManualResetEventSlim();
+
+        var pass = Task.Run(() => viewer.Interest.Visible.Visit(
+            0,
+            static (in int _, UserSession _, ref MoveDelivery _) => { },
+            _ =>
+            {
+                passHeld.Set();
+                releasePass.Wait();
+            }));
+        passHeld.Wait();
+        var discard = Task.Run(() => world.Fanout.Discard(mover));
+        Thread.Sleep(TimeSpan.FromMilliseconds(200));
+
+        discard.IsCompleted.Should().BeFalse("a warp waits until every viewer pass that may hold the old move has sent it");
+        releasePass.Set();
+        await pass;
+        await discard;
+        mover.Interest.Published!.Settled.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AMoveDiscardedBeforeTheTickIsNeverSent()
     {
         var world = CappedWorld();
         var mover = world.Join(1, MoverX, Z);
@@ -152,16 +181,9 @@ public class ViewerMoveFanoutTests
         InterestWorld.Show(viewer, mover);
         InterestWorld.Move(mover, MoverX + 5);
 
-        Task tick;
-        using (mover.Interest.Fanout.Enter())
-        {
-            tick = Task.Run(world.Tick);
-            Thread.Sleep(TimeSpan.FromMilliseconds(200));
-            tick.IsCompleted.Should().BeFalse("publishing waits for a warp that holds the mover's fanout lock");
-            world.Fanout.Discard(mover);
-        }
+        world.Fanout.Discard(mover);
+        world.Tick();
 
-        await tick;
         world.PlayerMovesOf(viewer, mover).Should().BeEmpty();
     }
 
@@ -183,25 +205,19 @@ public class ViewerMoveFanoutTests
     }
 
     [Fact]
-    public void AnOutboxKeepsOnlyTheNewestMoveOfEachMover()
+    public void AnNpcOutboxKeepsOnlyTheNewestMoveOfEachNpcAndEmptiesOnDrain()
     {
-        var outbox = new MoveOutbox();
-        outbox.Add(new MoveBatchPacketWriter.PlayerMove(1, 10, 0, 0, 45, InterestWorld.Moving));
-        outbox.Add(new MoveBatchPacketWriter.PlayerMove(2, 20, 0, 0, 45, InterestWorld.Moving));
-        outbox.Add(new MoveBatchPacketWriter.PlayerMove(1, 11, 0, 0, 45, InterestWorld.Moving));
+        var outbox = new NpcMoveOutbox();
         outbox.Add(new MoveBatchPacketWriter.NpcMove(10_001, 1, 0, 0, 20));
+        outbox.Add(new MoveBatchPacketWriter.NpcMove(10_002, 5, 0, 0, 20));
         outbox.Add(new MoveBatchPacketWriter.NpcMove(10_001, 2, 0, 0, 20));
-        outbox.Discard(2);
 
-        List<MoveBatchPacketWriter.PlayerMove> players = [];
         List<MoveBatchPacketWriter.NpcMove> npcs = [];
-        outbox.Flush(0, (_, p, n) =>
-        {
-            players.AddRange(p);
-            npcs.AddRange(n);
-        });
+        outbox.DrainTo(npcs);
+        List<MoveBatchPacketWriter.NpcMove> again = [];
+        outbox.DrainTo(again);
 
-        players.Select(move => (move.CharacterId, move.X)).Should().Equal((1, (ushort)11));
-        npcs.Select(move => move.X).Should().Equal((short)2);
+        npcs.Select(move => (move.UniqueId, move.X)).Should().Equal((10_001, (short)2), (10_002, (short)5));
+        again.Should().BeEmpty();
     }
 }

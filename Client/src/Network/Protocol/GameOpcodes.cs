@@ -2,7 +2,6 @@
 
 public enum GameOpcodes : byte
 {
-    // Character selection
     GS_LOGIN = 0x01,
     GS_CREATE_CHARACTER = 0x02,
     GS_DELETE_CHARACTER = 0x03,
@@ -13,12 +12,10 @@ public enum GameOpcodes : byte
     GS_CHANGE_HAIR = 0x89,
     GS_USER_INFO = 0x98,
 
-    // Game entry
     GS_GAMESTART = 0x0D,
     GS_MYINFO = 0x0E,
     GS_LOGOUT = 0x0F,
 
-    // World
     GS_MOVE = 0x06,
     GS_USER_INOUT = 0x07,
     GS_ROTATE = 0x09,
@@ -33,7 +30,6 @@ public enum GameOpcodes : byte
     GS_HOME = 0x48,
     GS_WARP_LIST = 0x4B,
 
-    // Combat & stats
     GS_ATTACK = 0x08,
     GS_HP_CHANGE = 0x17,
     GS_MSP_CHANGE = 0x18,
@@ -47,14 +43,12 @@ public enum GameOpcodes : byte
     GS_DEAD = 0x11,
     GS_REGENE = 0x12,
 
-    // Time & environment
     GS_TIME = 0x13,
     GS_WEATHER = 0x14,
     GS_VERSION_CHECK = 0x2B,
     GS_NOTICE = 0x2E,
     GS_ZONEABILITY = 0x5E,
 
-    // Items
     GS_ITEM_MOVE = 0x1F,
     GS_NPC_EVENT = 0x20,
     GS_ITEM_TRADE = 0x21,
@@ -74,7 +68,6 @@ public enum GameOpcodes : byte
     GS_ITEM_COUNT_CHANGE = 0x3D,
     GS_ITEM_REMOVE = 0x3F,
 
-    // Social
     GS_CHAT = 0x10,
     GS_CHAT_TARGET = 0x35,
     GS_PARTY = 0x2F,
@@ -83,18 +76,15 @@ public enum GameOpcodes : byte
     GS_MERCHANT = 0x68,
     GS_MERCHANT_INOUT = 0x69,
 
-    // Knights/Clan
     GS_LOYALTY_CHANGE = 0x2A,
     GS_KNIGHTS_PROCESS = 0x3C,
     GS_KNIGHTS_LIST = 0x3E,
     GS_CAPE = 0x70,
 
-    // Class & skills
     GS_CLASS_CHANGE = 0x34,
     GS_SKILLDATA = 0x79,
     GS_DATASAVE = 0x37,
 
-    // System
     GS_SPEEDHACK_CHECK = 0x41,
     GS_COMPRESS_PACKET = 0x42,
     GS_PING = 0x43,
@@ -111,7 +101,6 @@ public enum GameOpcodes : byte
     GS_MAP_EVENT = 0x53,
     GS_KICKOUT = 0x51,
 
-    // Misc
     GS_QUEST = 0x64,
     GS_OBJECT_EVENT = 0x33,
     GS_WAREHOUSE = 0x45,

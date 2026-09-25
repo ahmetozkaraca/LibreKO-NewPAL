@@ -30,7 +30,7 @@ public static class Shutdown
         Ui.Background(canvas, "res://assets/backgrounds/closing.jpg");
         await source.ToSignal(tree.CreateTimer(FadeSeconds), SceneTreeTimer.SignalName.Timeout);
 
-        try { Net.I?.Disconnect(expected: true); } catch { }
+        try { Net.I?.Disconnect(expected: true, flush: true); } catch { }
         try { LoginNet.I?.Disconnect(expected: true); } catch { }
 
         GameCursor.Disable();

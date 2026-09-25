@@ -95,15 +95,14 @@ public class PacketFrameTests
         var writes = new List<int>();
 
         var drain = queue.DrainAsync(
-            TimeSpan.Zero,
-            TimeProvider.System,
+            pump: null,
             () => false,
             (batch, queued) => PacketProvider.WriteFrame(batch, queued, packetCipher: null, sequenceId: 0),
             batch =>
             {
                 writes.Add(batch.Length);
                 queue.Complete();
-                return Task.FromResult(true);
+                return ValueTask.FromResult(true);
             });
         await drain.WaitAsync(ReadTimeout);
 

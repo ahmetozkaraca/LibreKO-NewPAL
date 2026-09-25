@@ -17,6 +17,7 @@ public sealed class BlipPacker
     public int Count { get; private set; }
     public int Capacity => _buffer.Length / FloatsPerBlip;
     public ReadOnlySpan<float> Buffer => _buffer;
+    public ReadOnlySpan<float> Used => _buffer.AsSpan(0, Count * FloatsPerBlip);
 
     public void Clear() => Count = 0;
 

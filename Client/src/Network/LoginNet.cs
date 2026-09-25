@@ -122,7 +122,7 @@ public partial class LoginNet : Node
             _connectFailReported = true;
             ErrorEvent?.Invoke(_conn.LastError ?? "connection failed");
         }
-        while (_conn.Incoming.TryDequeue(out var p))
+        while (_conn.TryReceive(out var p))
         {
             try { Handle(p); }
             finally { p.Release(); }

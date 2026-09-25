@@ -13,11 +13,8 @@ public sealed class MoveFanoutState<TMove> where TMove : struct
     private readonly Dictionary<int, Delivery> _deliveries = [];
     private long _version;
     private long _pruneAt;
-    private volatile bool _deferred;
 
     public TMove Latest { get; private set; }
-
-    public bool Deferred => _deferred;
 
     public Lock.Scope Enter() => _sync.EnterScope();
 
@@ -41,9 +38,8 @@ public sealed class MoveFanoutState<TMove> where TMove : struct
         return MoveClaim.Due;
     }
 
-    public void Conclude(bool deferred, long now, long pruneAge)
+    public void Prune(long now, long pruneAge)
     {
-        _deferred = deferred;
         if (now < _pruneAt)
             return;
 
@@ -54,12 +50,6 @@ public sealed class MoveFanoutState<TMove> where TMove : struct
             if (delivery.DueAt < forgetBefore)
                 _deliveries.Remove(viewerId);
         }
-    }
-
-    public void Settle()
-    {
-        using var scope = _sync.EnterScope();
-        _deferred = false;
     }
 
     private readonly record struct Delivery(long Version, long DueAt);

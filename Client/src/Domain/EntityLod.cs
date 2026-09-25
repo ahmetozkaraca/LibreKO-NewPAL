@@ -52,4 +52,19 @@ public static class EntityLod
         toEntity.Dot(cameraForward) >= toEntity.Length() * ViewConeCos - radius - ViewMargin;
 
     public static bool PassDue(int slot, ulong frame) => (frame + (ulong)slot) % PassSlots == 0;
+
+    public static bool SampleDue(float distanceSq, double sinceSample) =>
+        distanceSq <= AnimFullRange * AnimFullRange || sinceSample >= ThrottledStep;
+}
+
+public static class BodyFlush
+{
+    public const float MoveEpsilon = 0.002f;
+    public const float TurnEpsilonDegrees = 0.05f;
+
+    public static bool Drifted(float movedSq, float turnedDegrees) =>
+        movedSq > MoveEpsilon * MoveEpsilon || turnedDegrees > TurnEpsilonDegrees;
+
+    public static bool Due(AnimationRate rate, bool drifted, double sinceFlush) =>
+        drifted && (rate == AnimationRate.Full || sinceFlush >= EntityLod.ThrottledStep);
 }

@@ -49,7 +49,18 @@ public sealed class FxDefinition
         _ => false,
     };
 
+    private float _boundsScale = float.NaN;
+    private Aabb _bounds;
+
     public Aabb Bounds(float scale)
+    {
+        if (scale == _boundsScale) return _bounds;
+        _boundsScale = scale;
+        _bounds = MeasureBounds(scale);
+        return _bounds;
+    }
+
+    private Aabb MeasureBounds(float scale)
     {
         Aabb? all = null;
         foreach (var part in Parts)

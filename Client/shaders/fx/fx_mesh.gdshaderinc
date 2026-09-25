@@ -75,7 +75,7 @@ void vertex() {
 		to_cam.y = 0.0;
 		if (dot(to_cam, to_cam) > 1e-6) {
 			mat3 parent = mat3(normalize(MODEL_MATRIX[0].xyz), normalize(MODEL_MATRIX[1].xyz), normalize(MODEL_MATRIX[2].xyz));
-			orient = inverse(parent) * fx_rot_y(atan(-to_cam.x, -to_cam.z)) * orient;
+			orient = transpose(parent) * fx_rot_y(atan(-to_cam.x, -to_cam.z)) * orient;
 		}
 	}
 	mat3 part_basis = orient * mat3(vec3(runtime_scale.x, 0.0, 0.0), vec3(0.0, runtime_scale.y, 0.0), vec3(0.0, 0.0, runtime_scale.z));

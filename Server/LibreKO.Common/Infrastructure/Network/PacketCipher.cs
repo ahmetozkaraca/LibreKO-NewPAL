@@ -1,21 +1,29 @@
 ﻿using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace LibreKO.Common.Infrastructure.Network;
 
 public sealed class PacketCipher
 {
-    private const ulong PrivateKey = 0x1207500120128966;
+    public const int MaxLength = ushort.MaxValue + 1;
 
-    private readonly byte[] _keyBytes;
+    private const ulong PrivateKey = 0x1207500120128966;
+    private const int KeyLength = sizeof(ulong);
+    private const int LengthKeyFactor = 157;
+    private const int RollingSeed = 2157;
+    private const int RollingFactor = 2171;
+    private const int RollingShift = 8;
+    private const ulong ByteLanes = 0x0101010101010101UL;
+
+    private static readonly byte[] Rolling = BuildRolling();
+
+    private readonly ulong _key;
 
     public PacketCipher(BigInteger publicKey)
     {
-        // Derive transport key: tkey = public_key ^ private_key
-        // then use the raw little-endian bytes of the uint64 as the XOR key
         var publicKeyUlong = (ulong)(publicKey & ulong.MaxValue);
-        var tKey = publicKeyUlong ^ PrivateKey;
-        _keyBytes = BitConverter.GetBytes(tKey); // little-endian, 8 bytes
+        _key = publicKeyUlong ^ PrivateKey;
     }
 
     public static (byte[], BigInteger) GeneratePublicKey()
@@ -23,10 +31,9 @@ public sealed class PacketCipher
         byte[] keyData;
         BigInteger publicKeyBigInt;
 
-        // Loop until key != 0 to avoid no-op encryption
         do
         {
-            keyData = new byte[8];
+            keyData = new byte[KeyLength];
             RandomNumberGenerator.Fill(keyData);
             publicKeyBigInt = new BigInteger(keyData, isUnsigned: true);
         } while (publicKeyBigInt == 0);
@@ -43,15 +50,45 @@ public sealed class PacketCipher
 
     public void EncryptInPlace(Span<byte> data)
     {
-        var length = data.Length;
-        var lKey = (byte)((length * 157) & 0xFF);
-        var rKey = 2157;
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(data.Length, MaxLength);
 
-        for (var i = 0; i < length; i++)
+        var lengthKey = (byte)(data.Length * LengthKeyFactor);
+        var mask = _key ^ (lengthKey * ByteLanes);
+        var rolling = Rolling.AsSpan(0, data.Length);
+        var index = 0;
+
+        if (Vector.IsHardwareAccelerated && data.Length >= Vector<byte>.Count)
         {
-            var rsk = (byte)((rKey >> 8) & 0xFF);
-            data[i] = (byte)(((data[i] ^ rsk) ^ _keyBytes[i % 8]) ^ lKey);
-            unchecked { rKey *= 2171; }
+            var maskVector = Vector.AsVectorByte(new Vector<ulong>(mask));
+            for (; index <= data.Length - Vector<byte>.Count; index += Vector<byte>.Count)
+            {
+                var block = new Vector<byte>(data[index..]) ^ new Vector<byte>(rolling[index..]) ^ maskVector;
+                block.CopyTo(data[index..]);
+            }
         }
+
+        var words = MemoryMarshal.Cast<byte, ulong>(data[index..]);
+        var rollingWords = MemoryMarshal.Cast<byte, ulong>(rolling[index..]);
+        for (var word = 0; word < words.Length; word++)
+            words[word] ^= rollingWords[word] ^ mask;
+
+        index += words.Length * KeyLength;
+        Span<byte> maskBytes = stackalloc byte[KeyLength];
+        MemoryMarshal.Write(maskBytes, in mask);
+        for (; index < data.Length; index++)
+            data[index] ^= (byte)(rolling[index] ^ maskBytes[index % KeyLength]);
+    }
+
+    private static byte[] BuildRolling()
+    {
+        var rolling = new byte[MaxLength];
+        var key = RollingSeed;
+        for (var index = 0; index < rolling.Length; index++)
+        {
+            rolling[index] = (byte)(key >> RollingShift);
+            unchecked { key *= RollingFactor; }
+        }
+
+        return rolling;
     }
 }

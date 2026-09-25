@@ -47,7 +47,7 @@ public partial class World
 
     private void BuildHotbar()
     {
-        var layer = new CanvasLayer { Layer = 64 };
+        var layer = new CanvasLayer { Layer = HudLayerIndex };
         AddChild(layer);
 
         var col = new VBoxContainer();
@@ -191,7 +191,6 @@ public partial class World
             for (int abs = GridStart; abs < Inv.Length; abs++)
                 if (Inv[abs].ItemId == itemId) { InventoryActivate(abs); return true; }
         }
-        // Effect1 naming a magic row the bake never produced is what made quest potions inert.
         if (def.Effect1 != 0)
         {
             CombatNotice($"{ItemData.DisplayName(itemId)} has no usable effect.");
@@ -537,7 +536,7 @@ public partial class World
             if (_cool.Visible != on) _cool.Visible = on;
             if (on && Mathf.Abs(frac - _coolShown) > 0.002f)
             {
-                _coolMat.SetShaderParameter("remain", frac);
+                _coolMat.SetShaderParameter(HotbarParams.Remain, frac);
                 _coolShown = frac;
             }
         }
@@ -553,14 +552,12 @@ public partial class World
             if (_countOk != enough)
             {
                 _countOk = enough;
-                _count.AddThemeColorOverride("font_color", enough ? Colors.White : ShortColor);
+                _count.AddThemeColorOverride(ThemeKeys.FontColor, enough ? Colors.White : ShortColor);
             }
         }
 
         private static Shader CooldownShader => Shaders.Get("cooldown");
 
-        // Icon-first like retail KO: the real skillicon/itemicon fills the slot; the name only shows as a
-        // fallback caption for the (~11% of) skills with no shipped icon. Tooltip always carries the name.
         public void Set(int id)
         {
             if (!GodotObject.IsInstanceValid(this) || !GodotObject.IsInstanceValid(_icon) || !GodotObject.IsInstanceValid(_name))
@@ -601,7 +598,6 @@ public partial class World
                 preview.AddChild(new TextureRect { Texture = icon, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered });
             else { var lbl = HudStyle.Label(11, HorizontalAlignment.Center); lbl.Text = _name.Text; preview.AddChild(lbl); }
             SetDragPreview(preview);
-            // "barFrom" = this bar cell's page-relative slot; the world resolves it against the active page.
             return new Godot.Collections.Dictionary { { "id", _id }, { "barFrom", SlotInPage } };
         }
 
@@ -645,4 +641,9 @@ public partial class World
             else if (_pressed) { _pressed = false; OnActivate?.Invoke(SlotInPage); }
         }
     }
+}
+
+internal static class HotbarParams
+{
+    public static readonly StringName Remain = "remain";
 }

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace LibreKO;
 
-public partial class ItemShineLight : OmniLight3D
+public partial class ItemShineLight : OmniLight3D, IFxCapped
 {
     public const uint SceneryLayer = 1u << 18;
     private const int LitLimit = 4;
@@ -11,14 +11,13 @@ public partial class ItemShineLight : OmniLight3D
     private const float Attenuation = 1.3f;
     private const float FadeBegin = 24f;
     private const float FadeLength = 10f;
+    private const string LightName = "equipment_light";
     private static readonly Color Warmth = new(1f, 0.84f, 0.57f);
     private static readonly float[] RangeByLevel = { 3.5f, 5f, 6.5f, 8f };
     private static readonly float[] EnergyByLevel = { 0.7f, 1.1f, 1.6f, 2.2f };
 
     private static readonly List<ItemShineLight> Live = new();
-    private static float[] _distances = System.Array.Empty<float>();
-    private static bool[] _chosen = System.Array.Empty<bool>();
-    private static double _nextPick;
+    private static readonly FxCapList Cap = new();
 
     private readonly List<ItemShineDriver> _sources = new();
     private Vector3 _lastPosition = new(float.NaN, float.NaN, float.NaN);
@@ -28,6 +27,15 @@ public partial class ItemShineLight : OmniLight3D
     private bool _lit;
     private bool _shown;
     private bool _forcedFar;
+    private bool _bodyVisible = true;
+    private bool _capForced;
+    private int _capSlot = -1;
+    private Node3D? _body;
+
+    int IFxCapped.CapSlot { get => _capSlot; set => _capSlot = value; }
+    Vector3 IFxCapped.CapPosition => IsInstanceValid(_body) ? FxFollow.Global(_body!).Origin : Vector3.Zero;
+    bool IFxCapped.CapForced => _capForced;
+    bool IFxCapped.CapExcluded => _forcedFar || !_bodyVisible || !IsInstanceValid(_body);
 
     public static void Refresh(Node3D body)
     {
@@ -46,7 +54,7 @@ public partial class ItemShineLight : OmniLight3D
             FxSystem.Ensure();
             light = new ItemShineLight
             {
-                Name = "equipment_light",
+                Name = LightName,
                 TopLevel = true,
                 LightColor = Warmth,
                 LightSpecular = 0f,
@@ -59,7 +67,6 @@ public partial class ItemShineLight : OmniLight3D
                 Visible = false,
             };
             body.AddChild(light);
-            _nextPick = 0;
         }
         light._sources.Clear();
         light._sources.AddRange(sources);
@@ -78,57 +85,43 @@ public partial class ItemShineLight : OmniLight3D
         foreach (var child in node.Kids()) MarkScenery(child);
     }
 
-    public void SetDetail(bool near)
-    {
-        _forcedFar = !near;
-        _nextPick = 0;
-    }
+    public void SetDetail(bool near) => _forcedFar = !near;
+
+    void IFxCapped.SetCapAllowed(bool allowed) => _lit = allowed;
 
     public override void _EnterTree()
     {
+        _body = GetParentOrNull<Node3D>();
+        _capForced = _body == null || _body == FxSystem.LocalBody || !FxSystem.InMainView(_body);
+        _bodyVisible = _body != null && _body.IsVisibleInTree();
         Live.Add(this);
-        _nextPick = 0;
+        Cap.Add(this);
     }
 
-    public override void _ExitTree() => Live.Remove(this);
+    public override void _ExitTree()
+    {
+        Live.Remove(this);
+        Cap.Remove(this);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationVisibilityChanged && IsInstanceValid(_body)) _bodyVisible = _body!.IsVisibleInTree();
+    }
+
+    internal static void Select(Vector3 eye)
+    {
+        if (Live.Count == 0) return;
+        Cap.Select(eye, LitLimit, float.PositiveInfinity);
+        foreach (var light in Live)
+            if (light._lit) light.Evaluate();
+            else light.SetShown(false);
+    }
 
     internal static void TickAll(double now)
     {
-        if (Live.Count == 0) return;
-        if (now >= _nextPick)
-        {
-            _nextPick = now + FxSystem.DetailInterval;
-            Pick();
-        }
         foreach (var light in Live)
             if (light._lit && light._shown) light.Pulse(now);
-    }
-
-    private static void Pick()
-    {
-        if (_distances.Length < Live.Count)
-        {
-            _distances = new float[Live.Count * 2];
-            _chosen = new bool[Live.Count * 2];
-        }
-        for (int i = 0; i < Live.Count; i++)
-        {
-            var light = Live[i];
-            var body = light.GetParentOrNull<Node3D>();
-            _distances[i] = light._forcedFar || body == null || !body.IsVisibleInTree() ? float.PositiveInfinity
-                : body == FxSystem.LocalBody || !FxSystem.InMainView(body) ? -1f
-                : FxSystem.HasCamera ? body.GlobalPosition.DistanceSquaredTo(FxSystem.CameraPosition)
-                : 0f;
-        }
-        var chosen = _chosen.AsSpan(0, Live.Count);
-        FxNearest.Select(_distances.AsSpan(0, Live.Count), LitLimit, float.PositiveInfinity, chosen);
-        for (int i = 0; i < Live.Count; i++)
-        {
-            var light = Live[i];
-            light._lit = chosen[i];
-            if (light._lit) light.Evaluate();
-            else light.SetShown(false);
-        }
     }
 
     private void SetShown(bool shown)
@@ -155,7 +148,7 @@ public partial class ItemShineLight : OmniLight3D
                 _visibility = alpha;
             }
         }
-        bool visible = _strongest != null && GetParent() is Node3D body && body.IsVisibleInTree();
+        bool visible = _strongest != null && _bodyVisible;
         SetShown(visible);
         if (!visible) return;
         float range = RangeByLevel[LevelIndex];
@@ -166,8 +159,8 @@ public partial class ItemShineLight : OmniLight3D
 
     private void Pulse(double seconds)
     {
-        if (_strongest == null || GetParent() is not Node3D body) return;
-        Vector3 position = body.GlobalPosition + Vector3.Up * Lift;
+        if (_strongest == null || !IsInstanceValid(_body)) return;
+        Vector3 position = FxFollow.Global(_body!).Origin + Vector3.Up * Lift;
         if (_lastPosition != position) { GlobalPosition = position; _lastPosition = position; }
         int level = _strongest.Level;
         float pulse = ItemShine.Envelope(level, seconds, _strongest.PartIndex) / ItemShine.PeakFor(level);

@@ -31,7 +31,7 @@ public static partial class CharacterPreview
             World.PlayWingClip(wingAnim, ref wingClip, World.WingState.Breath);
         }
         World.AttachHandFx(body, gear, race, 0);
-        ForceDoubleSided(body);
+        body.ForceDoubleSided();
         var ap = World.BodyAnim(body);
         if (ap != null)
         {
@@ -110,7 +110,7 @@ public static partial class CharacterPreview
         string path = $"res://assets/{dir}/{stem}.glb";
         if (!ResourceLoader.Exists(path) || ResourceLoader.Load(path) is not PackedScene scene) return false;
         var inst = scene.Instantiate<Node3D>();
-        var src = FindFirst<MeshInstance3D>(inst);
+        var src = inst.FindFirst<MeshInstance3D>();
         bool ok = false;
         if (src?.Mesh != null) { target.Mesh = src.Mesh; target.Skin = src.Skin; target.Visible = true; ok = true; }
         inst.QueueFree();
@@ -216,7 +216,7 @@ public static partial class CharacterPreview
     private static void AttachWeapons(Node3D body, int[]? gear, bool enableShine)
     {
         if (gear == null) return;
-        var skel = FindFirst<Skeleton3D>(body);
+        var skel = body.FindFirst<Skeleton3D>();
         if (skel == null) return;
         _weapons ??= LoadWeapons();
         foreach (int slot in new[] { InventoryConstants.VisRightHand, InventoryConstants.VisLeftHand })
@@ -225,7 +225,7 @@ public static partial class CharacterPreview
             if (!TryGetWeapon(gear[slot], out var w)) continue;
             string path = $"res://assets/items/weapon/{w.Stem}.glb";
             if (!ResourceLoader.Exists(path) || ResourceLoader.Load(path) is not PackedScene scene) continue;
-            int bone = WeaponBones.For(skel, right: slot == 6, gear[slot]);
+            int bone = WeaponBones.For(skel, WeaponBones.HandOf(slot == InventoryConstants.VisRightHand, gear[slot]));
             if (bone < 0) continue;
             var attach = new BoneAttachment3D { Name = $"weapon_{slot}", BoneIdx = bone };
             skel.AddChild(attach);
@@ -292,29 +292,5 @@ public static partial class CharacterPreview
             foreach (var k in d.Keys)
                 if (int.TryParse(k.AsString(), out int id)) map[id] = d[k].AsString();
         return map;
-    }
-
-    private static void ForceDoubleSided(Node n)
-    {
-        if (n is MeshInstance3D mi && mi.Mesh != null)
-            for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
-                if (mi.GetActiveMaterial(s) is BaseMaterial3D m && m.CullMode != BaseMaterial3D.CullModeEnum.Disabled)
-                    m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-        foreach (var c in n.Kids()) ForceDoubleSided(c);
-    }
-
-    private static T? FindFirst<T>(Node n) where T : class
-    {
-        if (n is T t) return t;
-        foreach (var c in n.Kids()) { var r = FindFirst<T>(c); if (r != null) return r; }
-        return null;
-    }
-
-    private static List<T> FindAll<T>(Node n) where T : class
-    {
-        var outp = new List<T>();
-        void Rec(Node x) { if (x is T t) outp.Add(t); foreach (var c in x.Kids()) Rec(c); }
-        Rec(n);
-        return outp;
     }
 }

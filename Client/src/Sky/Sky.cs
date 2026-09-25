@@ -31,13 +31,6 @@ public partial class Sky : Node3D
     public float NightAltitude = -22f;
     public float VolFogDensity = 0.003f;
 
-    private const float DaylightAltitudeDeg = 3f;
-    private const float StarAltitudeDeg = -5f;
-    private const float GoldPeakAltitudeDeg = 0f;
-    private const float GoldRiseSpanDeg = 14f;
-    private const float GoldFallSpanDeg = 17f;
-    private const float GoldStrength = 0.62f;
-
     private static readonly Color NightTop = new(0.015f, 0.025f, 0.06f);
     private static readonly Color DayTop = new(0.24f, 0.42f, 0.72f);
     private static readonly Color NightHorizon = new(0.04f, 0.05f, 0.10f);
@@ -53,18 +46,14 @@ public partial class Sky : Node3D
     private static readonly Color MoonDiscHigh = new(0.94f, 0.95f, 1.00f);
     private static readonly Color MoonDiscLow = new(1.00f, 0.84f, 0.66f);
 
-    private const float SunPeakAltitudeDeg = 60f;
     private const float SunAngularClear = 1.2f;
     private const float SunAngularOvercast = 2.4f;
     private const float MoonAngularRadius = 0.075f;
     private const float MoonDiscBrightness = 1.75f;
     private const float MoonHaloStrength = 0.30f;
-    private const float MoonPeakElevationDeg = 22f;
-    private const float MoonRiseCurve = 0.45f;
-    private const float MoonRiseBandDeg = 8f;
     private const float MoonOvercastHaze = 0.6f;
 
-    private const double MsPerSecond = 1000.0;
+    private const double UsPerSecond = 1_000_000.0;
     private const int RainAmount = 2200;
     private const int SnowAmount = 700;
     private const float BaseContrast = 1.12f;
@@ -75,13 +64,35 @@ public partial class Sky : Node3D
     private const float UniformJump = 0.25f;
     private const float ColorEpsilon = 0.002f;
     private const float DirectionEpsilon = 0.0005f;
+    private const float AngleEpsilonDeg = 0.001f;
     private const float ExactEpsilon = 0f;
 
     private enum Slot
     {
         MoonDir, MoonDisc, MoonTint, SkyTop, SkyHorizon, SkyEnergy, SunTint, SunDisc, Stars, SunDir,
-        CloudScale, CloudHeight, CloudDensity, CloudLit, CloudDark, Cirrus, Count,
+        CloudScale, CloudHeight, CloudDensity, CloudLit, CloudDark, Cirrus,
+        SunRotation, SunColor, SunEnergy, SunAngular, MoonColor, MoonEnergy,
+        AmbientEnergy, FogDensity, FogLight, FogAlbedo, RainFall, Count,
     }
+
+    private static class Uniforms
+    {
+        public static readonly StringName[] Names =
+        {
+            "moon_dir", "moon_disc", "moon_tint", "sky_top", "sky_horizon", "sky_energy", "sun_tint", "sun_disc",
+            "star_amount", "sun_dir", "cloud_scale", "cloud_height", "cloud_density", "cloud_lit", "cloud_dark",
+            "cirrus_amount",
+        };
+
+        public static readonly StringName CloudTex = "cloud_tex";
+    }
+
+    private bool _sunShown = true;
+    private bool _moonShown = true;
+    private bool _rainOn;
+    private bool _snowOn;
+    private double _lastTickAt = double.NaN;
+    private ParticleProcessMaterial _rainMotion = null!;
 
     private readonly UniformGate _gate = new((int)Slot.Count, UniformInterval, UniformJump);
     private bool _pcss;
@@ -163,6 +174,7 @@ public partial class Sky : Node3D
 
         _rain = BuildPrecip(rain: true);
         _snow = BuildPrecip(rain: false);
+        _rainMotion = (ParticleProcessMaterial)_rain.ProcessMaterial;
         AddChild(_rain);
         AddChild(_snow);
 
@@ -170,11 +182,10 @@ public partial class Sky : Node3D
         Config.ToneChanged += ApplyTone;
     }
 
-    public override void _Process(double delta)
+    private void Simulate(float dt)
     {
-        float dt = (float)delta;
         _t += dt;
-        Wetness = Mathf.MoveToward(Wetness, _wetTarget, dt * 0.4f);
+        Wetness = Mathf.MoveToward(Wetness, _wetTarget, dt * SkyCurves.WetnessRate);
         ProcessClouds(dt);
 
         if (_storm)
@@ -182,11 +193,11 @@ public partial class Sky : Node3D
             _nextBolt -= dt;
             if (_nextBolt <= 0f)
             {
-                _flash = GD.Randf() < 0.35f ? 1f : 0.6f;
-                _nextBolt = 5f + GD.Randf() * 9f;
+                _flash = GD.Randf() < SkyCurves.BoltStrongChance ? SkyCurves.BoltStrong : SkyCurves.BoltWeak;
+                _nextBolt = SkyCurves.BoltMinGap + GD.Randf() * SkyCurves.BoltGapRange;
             }
         }
-        _flash = Mathf.MoveToward(_flash, 0f, dt * 4f);
+        _flash = Mathf.MoveToward(_flash, 0f, dt * SkyCurves.FlashDecayRate);
     }
 
     public void ApplyGraphics()
@@ -233,19 +244,26 @@ public partial class Sky : Node3D
         if (_snow.Amount != snow) _snow.Amount = snow;
     }
 
-    private void Push(Slot slot, string name, Vector4 packed, Variant value, float epsilon)
+    private bool Changed(Slot slot, Vector4 packed, float epsilon) => _gate.Offer((int)slot, packed, epsilon);
+
+    private bool Changed(Slot slot, float value) => Changed(slot, new Vector4(value, 0f, 0f, 0f), ColorEpsilon);
+
+    private bool Changed(Slot slot, Color value) =>
+        Changed(slot, new Vector4(value.R, value.G, value.B, value.A), ColorEpsilon);
+
+    private void Push(Slot slot, Vector4 packed, Variant value, float epsilon)
     {
-        if (_gate.Offer((int)slot, packed, epsilon)) _skyMat.SetShaderParameter(name, value);
+        if (Changed(slot, packed, epsilon)) _skyMat.SetShaderParameter(Uniforms.Names[(int)slot], value);
     }
 
-    private void Push(Slot slot, string name, float value, float epsilon = ColorEpsilon) =>
-        Push(slot, name, new Vector4(value, 0f, 0f, 0f), value, epsilon);
+    private void Push(Slot slot, float value, float epsilon = ColorEpsilon) =>
+        Push(slot, new Vector4(value, 0f, 0f, 0f), value, epsilon);
 
-    private void Push(Slot slot, string name, Vector3 value, float epsilon = DirectionEpsilon) =>
-        Push(slot, name, new Vector4(value.X, value.Y, value.Z, 0f), value, epsilon);
+    private void Push(Slot slot, Vector3 value, float epsilon = DirectionEpsilon) =>
+        Push(slot, new Vector4(value.X, value.Y, value.Z, 0f), value, epsilon);
 
-    private void Push(Slot slot, string name, Color value) =>
-        Push(slot, name, new Vector4(value.R, value.G, value.B, value.A), value, ColorEpsilon);
+    private void Push(Slot slot, Color value) =>
+        Push(slot, new Vector4(value.R, value.G, value.B, value.A), value, ColorEpsilon);
 
     private void ApplyFog(float haze)
     {
@@ -258,50 +276,38 @@ public partial class Sky : Node3D
         _env.FogDepthCurve = fog.Curve;
     }
 
-    private static Vector3 SkyDir(float azDeg, float altDeg)
+    public void Tick(float dayFrac, Weather weather, Vector3 eye) => Tick(dayFrac, weather, eye, eye);
+
+    public void Tick(float dayFrac, Weather weather, Vector3 followPos, Vector3 eye)
     {
-        float a = Mathf.DegToRad(azDeg), e = Mathf.DegToRad(altDeg);
-        float ce = Mathf.Cos(e);
-        return new Vector3(Mathf.Sin(a) * ce, Mathf.Sin(e), Mathf.Cos(a) * ce);
-    }
-
-    // Dusk keys off SUN ALTITUDE, never the clock -- ATMOSPHERE_REFERENCE.md "Dusk is one curve".
-    private float AmbientFor(float sunAltDeg) =>
-        Mathf.SmoothStep(NightAltitude, DaylightAltitudeDeg, sunAltDeg);
-
-    private float StarsFor(float sunAltDeg) =>
-        1f - Mathf.SmoothStep(NightAltitude, Mathf.Min(StarAltitudeDeg, NightAltitude + 1f), sunAltDeg);
-
-    private static float GoldFor(float sunAltDeg)
-    {
-        float span = sunAltDeg >= GoldPeakAltitudeDeg ? GoldRiseSpanDeg : GoldFallSpanDeg;
-        float w = Mathf.Clamp(1f - Mathf.Abs(sunAltDeg - GoldPeakAltitudeDeg) / span, 0f, 1f);
-        return w * w * (3f - 2f * w) * GoldStrength;
-    }
-
-    public void Tick(float dayFrac, Weather weather, Vector3 followPos)
-    {
-        dayFrac -= Mathf.Floor(dayFrac);
+        dayFrac = SkyCurves.Wrap(dayFrac);
         _lastWeather = weather;
         _followPos = followPos;
-        _gate.BeginFrame(Time.GetTicksMsec() / MsPerSecond);
+        double now = Time.GetTicksUsec() / UsPerSecond;
+        Simulate(double.IsNaN(_lastTickAt) ? 0f : (float)(now - _lastTickAt));
+        _lastTickAt = now;
+        _gate.BeginFrame(now, urgent: _flash > SkyCurves.FlashVisible);
 
-        float sunAlt = Mathf.Sin((dayFrac - 0.25f) * Mathf.Tau) * SunPeakAltitudeDeg;
-        float az = dayFrac * 360f + 20f;
-        float moonAlt = MoonPeakElevationDeg * Mathf.Pow(
-            Mathf.Clamp(-sunAlt / SunPeakAltitudeDeg, 0f, 1f), MoonRiseCurve);
-        _sun.RotationDegrees = new Vector3(-sunAlt, az, 0f);
-        _moon.RotationDegrees = new Vector3(sunAlt, az + 180f, 0f);
-        _sunDir = _sun.Transform.Basis.Z.Normalized();
-        _moonDir = SkyDir(az + 180f, moonAlt);
+        float sunAlt = SkyCurves.SunAltitude(dayFrac);
+        float az = SkyCurves.Azimuth(dayFrac);
+        float moonAz = az + SkyCurves.MoonOppositionDeg;
+        float moonAlt = SkyCurves.MoonAltitude(sunAlt);
+        var sunRotation = SkyCurves.LightRotationDeg(sunAlt, az);
+        if (Changed(Slot.SunRotation, new Vector4(sunRotation.X, sunRotation.Y, 0f, 0f), AngleEpsilonDeg))
+        {
+            _sun.RotationDegrees = sunRotation;
+            _moon.RotationDegrees = SkyCurves.LightRotationDeg(-sunAlt, moonAz);
+            _sunDir = SkyCurves.LightForward(sunRotation);
+            _moonDir = SkyCurves.Direction(moonAz, moonAlt);
+        }
 
-        float day = Mathf.Clamp((sunAlt + 6f) / 12f, 0f, 1f);
-        float amb = AmbientFor(sunAlt);
-        float gold = GoldFor(sunAlt);
+        float day = SkyCurves.Day(sunAlt);
+        float amb = SkyCurves.Ambient(sunAlt, NightAltitude);
+        float gold = SkyCurves.Gold(sunAlt);
         _storm = weather == Weather.Rainy;
-        float overcast = weather switch { Weather.Windy => 0.5f, Weather.Rainy => 0.95f, Weather.Snow => 0.7f, _ => 0f };
-        gold *= 1f - 0.9f * overcast;
-        Color cloudTop = _storm ? StormTop : Overcast * 0.6f;
+        float overcast = SkyCurves.Overcast(weather);
+        gold *= 1f - SkyCurves.GoldOvercastDim * overcast;
+        Color cloudTop = _storm ? StormTop : Overcast * SkyCurves.OvercastCloudTopShade;
         Color cloudHor = _storm ? StormHorizon : Overcast;
 
         Color top = NightTop.Lerp(DayTop, amb);
@@ -309,69 +315,100 @@ public partial class Sky : Node3D
         if (overcast > 0f)
         {
             float tintDay = overcast * amb;
-            float tint = _storm ? Mathf.Max(tintDay, overcast * 0.55f) : tintDay;
+            float tint = _storm ? Mathf.Max(tintDay, overcast * SkyCurves.StormTintFloor) : tintDay;
             top = top.Lerp(cloudTop, tint);
             hor = hor.Lerp(cloudHor, tint);
         }
-        float skyEnergy = Mathf.Lerp(NightSkyEnergy, 1.0f, amb) * (_storm ? 0.72f : 1f);
-        float ambient = Mathf.Lerp(NightAmbient, 1.0f, amb) * (1f - (_storm ? 0.5f : 0.3f) * overcast);
-        if (_flash > 0.001f) { skyEnergy += _flash * 1.3f; ambient += _flash * 1.6f; }
+        float skyEnergy = Mathf.Lerp(NightSkyEnergy, 1f, amb) * (_storm ? SkyCurves.StormSkyEnergy : 1f);
+        float ambient = Mathf.Lerp(NightAmbient, 1f, amb)
+                        * (1f - (_storm ? SkyCurves.StormAmbientDim : SkyCurves.OvercastAmbientDim) * overcast);
+        if (_flash > SkyCurves.FlashVisible)
+        {
+            skyEnergy += _flash * SkyCurves.FlashSkyEnergy;
+            ambient += _flash * SkyCurves.FlashAmbient;
+        }
 
         var sunLight = SunGoldColor.Lerp(SunDayColor, day);
-        float cloudSun = ApplyClouds(day, amb, overcast, sunLight, hor);
+        float cloudSun = ApplyClouds(day, amb, overcast, sunLight, hor, eye);
 
-        _sun.Visible = sunAlt > -3f;
-        _sun.LightColor = sunLight.Lerp(new Color(0.74f, 0.80f, 0.93f), _sunBlock * 0.35f);
-        _sun.LightEnergy = Mathf.Lerp(0f, 1.5f, day) * (1f - (_storm ? 0.9f : 0.75f) * overcast) * cloudSun;
+        SetShown(_sun, ref _sunShown, sunAlt > SkyCurves.SunHiddenBelowDeg);
+        var sunColor = sunLight.Lerp(SkyCurves.SunBlockColor, _sunBlock * SkyCurves.SunBlockTint);
+        if (Changed(Slot.SunColor, sunColor)) _sun.LightColor = sunColor;
+        float sunEnergy = Mathf.Lerp(0f, SkyCurves.SunDayEnergy, day)
+                          * (1f - (_storm ? SkyCurves.StormSunDim : SkyCurves.OvercastSunDim) * overcast) * cloudSun;
+        if (Changed(Slot.SunEnergy, sunEnergy)) _sun.LightEnergy = sunEnergy;
         // NOT _sunBlock: a penumbra that breathes with cloud cover is what made tree shadows crawl.
-        _sun.LightAngularDistance = _pcss ? Mathf.Lerp(SunAngularClear, SunAngularOvercast, overcast) : 0f;
-        SunShine = day * (1f - 0.85f * overcast) * cloudSun;
+        float angular = _pcss ? Mathf.Lerp(SunAngularClear, SunAngularOvercast, overcast) : 0f;
+        if (Changed(Slot.SunAngular, angular)) _sun.LightAngularDistance = angular;
+        SunShine = day * (1f - SkyCurves.OvercastShineDim * overcast) * cloudSun;
 
-        float moonRise = Mathf.Clamp(moonAlt / MoonRiseBandDeg, 0f, 1f);
-        float moonWarm = Mathf.Clamp(moonAlt / MoonPeakElevationDeg, 0f, 1f);
+        float moonRise = Mathf.Clamp(moonAlt / SkyCurves.MoonRiseBandDeg, 0f, 1f);
+        float moonWarm = Mathf.Clamp(moonAlt / SkyCurves.MoonPeakElevationDeg, 0f, 1f);
         _moonLit = moonRise * (1f - day);
-        _moon.Visible = _moonLit > 0.002f;
-        _moon.LightColor = MoonLightLow.Lerp(MoonLightHigh, moonWarm);
-        _moon.LightEnergy = _moonLit * NightMoonEnergy * (1f - (_storm ? 0.7f : 0.5f) * overcast)
-                          * (1f - MoonCloudBlock * _moonBlock);
-        Push(Slot.MoonDir, "moon_dir", _moonDir);
-        Push(Slot.MoonDisc, "moon_disc", _moonLit * (1f - MoonOvercastHaze * overcast));
-        Push(Slot.MoonTint, "moon_tint", MoonDiscLow.Lerp(MoonDiscHigh, moonWarm));
+        SetShown(_moon, ref _moonShown, _moonLit > SkyCurves.MoonVisibleAbove);
+        var moonColor = MoonLightLow.Lerp(MoonLightHigh, moonWarm);
+        if (Changed(Slot.MoonColor, moonColor)) _moon.LightColor = moonColor;
+        float moonEnergy = _moonLit * NightMoonEnergy
+                           * (1f - (_storm ? SkyCurves.StormMoonDim : SkyCurves.OvercastMoonDim) * overcast)
+                           * (1f - MoonCloudBlock * _moonBlock);
+        if (Changed(Slot.MoonEnergy, moonEnergy)) _moon.LightEnergy = moonEnergy;
+        Push(Slot.MoonDir, _moonDir);
+        Push(Slot.MoonDisc, _moonLit * (1f - MoonOvercastHaze * overcast));
+        Push(Slot.MoonTint, MoonDiscLow.Lerp(MoonDiscHigh, moonWarm));
 
-        Push(Slot.SkyTop, "sky_top", top);
-        Push(Slot.SkyHorizon, "sky_horizon", hor);
-        Push(Slot.SkyEnergy, "sky_energy", skyEnergy);
-        Push(Slot.SunTint, "sun_tint", sunLight);
-        Push(Slot.SunDisc, "sun_disc", day * (1f - 0.95f * overcast));
-        Push(Slot.Stars, "star_amount", StarsFor(sunAlt) * (1f - 0.8f * overcast) * (1f - _flash));
+        Push(Slot.SkyTop, top);
+        Push(Slot.SkyHorizon, hor);
+        Push(Slot.SkyEnergy, skyEnergy);
+        Push(Slot.SunTint, sunLight);
+        Push(Slot.SunDisc, day * (1f - SkyCurves.OvercastSunDiscDim * overcast));
+        Push(Slot.Stars,
+            SkyCurves.Stars(sunAlt, NightAltitude) * (1f - SkyCurves.OvercastStarDim * overcast) * (1f - _flash));
 
-        _env.AmbientLightEnergy = ambient;
-        _env.VolumetricFogDensity = VolFogDensity + overcast * (_storm ? 0.02f : 0.012f);
-        ApplyFog(_storm ? 1f : overcast);
-        _env.FogLightColor = hor;
-        _env.VolumetricFogAlbedo = new Color(0.16f, 0.18f, 0.24f).Lerp(new Color(0.92f, 0.90f, 0.86f), amb);
+        if (Changed(Slot.AmbientEnergy, ambient)) _env.AmbientLightEnergy = ambient;
+        float fogDensity = VolFogDensity
+                           + overcast * (_storm ? SkyCurves.StormFogDensity : SkyCurves.OvercastFogDensity);
+        if (Changed(Slot.FogDensity, fogDensity)) _env.VolumetricFogDensity = fogDensity;
+        ApplyFog(_storm ? SkyCurves.StormHaze : overcast);
+        if (Changed(Slot.FogLight, hor)) _env.FogLightColor = hor;
+        var fogAlbedo = SkyCurves.NightFogAlbedo.Lerp(SkyCurves.DayFogAlbedo, amb);
+        if (Changed(Slot.FogAlbedo, fogAlbedo)) _env.VolumetricFogAlbedo = fogAlbedo;
 
         bool rain = weather == Weather.Rainy, snow = weather == Weather.Snow;
-        _rain.Emitting = rain && _precipAllowed;
-        _snow.Emitting = snow && _precipAllowed;
+        SetEmitting(_rain, ref _rainOn, rain && _precipAllowed);
+        SetEmitting(_snow, ref _snowOn, snow && _precipAllowed);
         _wetTarget = rain ? 1f : 0f;
-        _env.SsrEnabled = false;
         if (rain || snow)
         {
-            var p = followPos; p.Y += 16f;
+            var p = followPos;
+            p.Y += SkyCurves.PrecipHeight;
             _rain.GlobalPosition = p;
             _snow.GlobalPosition = p;
         }
         if (rain)
         {
-            float gust = 0.28f + 0.12f * Mathf.Sin(_t * 0.6f) + 0.07f * Mathf.Sin(_t * 1.7f + 1f);
             var wd = WindDir;
-            var wind = new Vector3(wd.X, 0f, wd.Y) * gust;
+            var wind = new Vector3(wd.X, 0f, wd.Y) * SkyCurves.Gust(_t);
             var fall = (Vector3.Down + wind).Normalized();
-            _rain.Quaternion = new Quaternion(Vector3.Down, fall);
-            if (_rain.ProcessMaterial is ParticleProcessMaterial pm)
-                pm.Gravity = fall * 75f;
+            if (Changed(Slot.RainFall, new Vector4(fall.X, fall.Y, fall.Z, 0f), DirectionEpsilon))
+            {
+                _rain.Quaternion = new Quaternion(Vector3.Down, fall);
+                _rainMotion.Gravity = fall * SkyCurves.RainGravity;
+            }
         }
+    }
+
+    private static void SetShown(Node3D light, ref bool shown, bool want)
+    {
+        if (shown == want) return;
+        shown = want;
+        light.Visible = want;
+    }
+
+    private static void SetEmitting(GpuParticles3D particles, ref bool on, bool want)
+    {
+        if (on == want) return;
+        on = want;
+        particles.Emitting = want;
     }
 
     private static GpuParticles3D BuildPrecip(bool rain)

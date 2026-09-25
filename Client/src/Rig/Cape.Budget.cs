@@ -9,8 +9,9 @@ public partial class Cape : MeshInstance3D
     private const string PinNodeName = "cape_pin";
 
     private static readonly List<Cape> Live = new();
+    private static readonly Dictionary<Node3D, Cape> ByBody = new(ReferenceEqualityComparer.Instance);
     private static readonly List<ClothCandidate> Candidates = new();
-    private static readonly List<int> Ranked = new();
+    private static readonly LibreKO.Domain.TopK Ranked = new();
     private static bool[] _chosen = Array.Empty<bool>();
     private static Vector3 _cameraAt;
 
@@ -25,9 +26,7 @@ public partial class Cape : MeshInstance3D
 
     public static Cape? On(Node3D body)
     {
-        foreach (var cape in Live)
-            if (cape._bodyRoot == body && IsInstanceValid(cape) && !cape.IsQueuedForDeletion()) return cape;
-        return null;
+        return ByBody.TryGetValue(body, out var cape) && IsInstanceValid(cape) && !cape.IsQueuedForDeletion() ? cape : null;
     }
 
     public static void Schedule(Vector3 camera)
@@ -55,7 +54,9 @@ public partial class Cape : MeshInstance3D
 
     public override void _Notification(int what)
     {
-        if (what == NotificationPredelete) Live.Remove(this);
+        if (what != NotificationPredelete) return;
+        Live.Remove(this);
+        if (ByBody.TryGetValue(_bodyRoot, out var owner) && owner == this) ByBody.Remove(_bodyRoot);
     }
 
     private bool Schedulable() =>
@@ -65,6 +66,7 @@ public partial class Cape : MeshInstance3D
     private void Register()
     {
         Live.Add(this);
+        ByBody[_bodyRoot] = this;
         ScheduleDue = true;
         Freeze();
     }

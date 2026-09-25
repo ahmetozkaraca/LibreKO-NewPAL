@@ -3,32 +3,30 @@ using LibreKO.Common.Infrastructure.Network;
 
 namespace LibreKO.Game.World;
 
-public class RegionManager
+public class RegionManager(TimeProvider time)
 {
     public const float RegionSize = 48.0f;
-    public const int ViewDistance = 1; // ±1 neighbors (3x3 grid)
+    public const int ViewDistance = 1;
     public const long NoRegionKey = -1;
     public const ushort OpenWorldRoom = 0;
-
-    // Key: packed zoneId|regionX|regionZ -> set of session IDs in that region
-    private readonly ConcurrentDictionary<long, ConcurrentDictionary<int, UserSession>> _regions = new();
-
-    // NPC instances: uniqueId -> NpcInstance
-    private readonly ConcurrentDictionary<int, NpcInstance> _npcs = new();
-    private readonly ConcurrentDictionary<long, ConcurrentDictionary<int, NpcInstance>> _npcRegions = new();
-    private int _nextNpcId = 10000; // NPC IDs start at 10000 to avoid collision with character IDs
-
-    // NPCs that need AI ticks even without nearby players (in combat, returning, damaged, etc.)
-    private readonly ConcurrentDictionary<int, NpcInstance> _engagedNpcs = new();
-
-    // Ground loot bundles: bundleId -> LootBundle
-    private readonly ConcurrentDictionary<int, LootBundle> _bundles = new();
-    private int _nextBundleId = 1;
+    public const int FirstNpcId = 10000;
 
     private const int RoomShift = 40;
     private const int ZoneShift = 32;
     private const int RegionXShift = 16;
     private const int RegionMask = 0xFFFF;
+
+    private readonly ConcurrentDictionary<long, ConcurrentDictionary<int, UserSession>> _regions = new();
+    private readonly ConcurrentDictionary<int, NpcInstance> _npcs = new();
+    private readonly ConcurrentDictionary<long, ConcurrentDictionary<int, NpcInstance>> _npcRegions = new();
+    private readonly ConcurrentDictionary<int, NpcInstance> _engagedNpcs = new();
+    private readonly ConcurrentDictionary<int, LootBundle> _bundles = new();
+    private int _nextNpcId = FirstNpcId;
+    private int _nextBundleId = 1;
+
+    public RegionManager() : this(TimeProvider.System)
+    {
+    }
 
     private static long RegionKey(ushort room, byte zoneId, int rx, int rz) =>
         ((long)room << RoomShift) | ((long)zoneId << ZoneShift)
@@ -36,17 +34,24 @@ public class RegionManager
 
     public static bool IsInWorld(UserSession session) => session.RegisteredRegionKey != NoRegionKey;
 
+    public static bool AreNear(UserSession subject, UserSession viewer) =>
+        IsInWorld(viewer)
+        && viewer.Room == subject.Room
+        && viewer.ZoneId == subject.ZoneId
+        && Math.Abs(viewer.RegionX - subject.RegionX) <= ViewDistance
+        && Math.Abs(viewer.RegionZ - subject.RegionZ) <= ViewDistance;
+
     public void AddToRegion(UserSession session) => session.WithLock(Register);
 
     public void RemoveFromRegion(UserSession session) => session.WithLock(Unregister);
 
-    public bool UpdateRegion(UserSession session) => session.WithLock(s =>
+    public bool UpdateRegion(UserSession session) => session.WithLock(this, static (s, regions) =>
     {
         if (s.RegionX == s.NewRegionX && s.RegionZ == s.NewRegionZ)
             return false;
 
-        Unregister(s);
-        Register(s);
+        regions.Unregister(s);
+        regions.Register(s);
         return true;
     });
 
@@ -108,9 +113,6 @@ public class RegionManager
 
     public Task SendToRegion(UserSession sender, Packet packet, bool excludeSender = true)
     {
-        // SendPacket enqueues and returns synchronously (a background writer does the
-        // socket I/O), so there's nothing to await. Fire-and-forget avoids allocating a
-        // List<Task> + WhenAll per broadcast — millions of allocs/sec under dense load.
         var concealed = sender.IsInvisible;
         foreach (var nearby in GetNearbyUsers(sender))
         {
@@ -124,9 +126,6 @@ public class RegionManager
         return Task.CompletedTask;
     }
 
-    // ─────────────────────────────────────────────
-    // NPC management
-    // ─────────────────────────────────────────────
     public NpcInstance SpawnNpc(NpcInstance npc)
     {
         npc.UniqueId = Interlocked.Increment(ref _nextNpcId);
@@ -186,6 +185,38 @@ public class RegionManager
         }
     }
 
+    public List<NpcInstance> GetNpcsNearPlayers()
+    {
+        var watched = new HashSet<long>();
+        foreach (var (key, region) in _regions)
+        {
+            if (region.IsEmpty)
+                continue;
+
+            var room = (ushort)(key >> RoomShift);
+            var zoneId = (byte)(key >> ZoneShift);
+            int regionX = (short)(key >> RegionXShift);
+            int regionZ = (short)key;
+            for (var dx = -ViewDistance; dx <= ViewDistance; dx++)
+            {
+                for (var dz = -ViewDistance; dz <= ViewDistance; dz++)
+                    watched.Add(RegionKey(room, zoneId, regionX + dx, regionZ + dz));
+            }
+        }
+
+        var npcs = new List<NpcInstance>();
+        foreach (var key in watched)
+        {
+            if (_npcRegions.TryGetValue(key, out var region))
+            {
+                foreach (var kvp in region)
+                    npcs.Add(kvp.Value);
+            }
+        }
+
+        return npcs;
+    }
+
     public IEnumerable<UserSession> GetNearbyUsersForNpc(NpcInstance npc)
     {
         for (var dx = -ViewDistance; dx <= ViewDistance; dx++)
@@ -218,8 +249,6 @@ public class RegionManager
 
     public Task BroadcastFromNpc(NpcInstance npc, Packet packet)
     {
-        // Fire-and-forget enqueue (see SendToRegion): avoids a List<Task>+WhenAll per NPC
-        // move, which at hundreds of NPCs × hundreds of nearby players is a huge alloc sink.
         for (var dx = -ViewDistance; dx <= ViewDistance; dx++)
         {
             for (var dz = -ViewDistance; dz <= ViewDistance; dz++)
@@ -243,12 +272,10 @@ public class RegionManager
 
         var origin = (npc.RegionX, npc.RegionZ);
 
-        // Remove from old region
         var oldKey = RegionKey(npc.Room, npc.ZoneId, npc.RegionX, npc.RegionZ);
         if (_npcRegions.TryGetValue(oldKey, out var oldRegion))
             oldRegion.TryRemove(npc.UniqueId, out _);
 
-        // Add to new region
         AddNpcToRegion(npc);
         return origin;
     }
@@ -322,7 +349,7 @@ public class RegionManager
 
     public void DropAggroOn(int characterId)
     {
-        var nowTicks = DateTime.UtcNow.Ticks;
+        var nowTicks = time.GetUtcNow().UtcTicks;
         foreach (var npc in _engagedNpcs.Values)
             npc.WithLock(engaged => ForgetTarget(engaged, characterId, nowTicks));
     }
@@ -368,9 +395,6 @@ public class RegionManager
             && (nowTicks - n.DeathTimeTicks) >= TimeSpan.FromMilliseconds(n.RespawnDelayMs).Ticks);
     }
 
-    // ─────────────────────────────────────────────
-    // Ground loot bundle management
-    // ─────────────────────────────────────────────
     public LootBundle CreateBundle(float x, float z, float y)
     {
         var bundle = new LootBundle
@@ -379,7 +403,7 @@ public class RegionManager
             X = x,
             Z = z,
             Y = y,
-            DropTimeTicks = DateTime.UtcNow.Ticks
+            DropTimeTicks = time.GetUtcNow().UtcTicks
         };
         _bundles[bundle.BundleId] = bundle;
         return bundle;
@@ -410,7 +434,7 @@ public class RegionManager
 
     public void CleanupExpiredBundles()
     {
-        var now = DateTime.UtcNow.Ticks;
+        var now = time.GetUtcNow().UtcTicks;
         foreach (var kvp in _bundles)
         {
             if (kvp.Value.IsExpired(now))

@@ -1,35 +1,64 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Godot;
 using LibreKO.Domain;
 
 namespace LibreKO;
+
+public enum WeaponHand
+{
+    Right,
+    Left,
+    Shield,
+}
 
 public static class WeaponBones
 {
     private const string RightWrist = "rightwrist";
     private const string LeftWrist = "leftwrist";
     private const string LeftForearm = "leftelbow";
+    private const int Hands = 3;
+    public const int NoBone = -1;
 
-    public static int For(Skeleton3D skel, bool right, int itemId)
+    private static readonly ConditionalWeakTable<Skeleton3D, int[]> BySkeleton = new();
+
+    public static WeaponHand HandOf(bool right, int itemId) =>
+        right ? WeaponHand.Right
+        : ItemData.Get(itemId)?.Kind == ItemData.Kind.Shield ? WeaponHand.Shield
+        : WeaponHand.Left;
+
+    public static int For(Skeleton3D skel, WeaponHand hand)
     {
-        int count = skel.GetBoneCount();
-        var names = new string[count];
-        var parents = new int[count];
-        for (int i = 0; i < count; i++)
+        if (!BySkeleton.TryGetValue(skel, out var bones))
         {
-            names[i] = skel.GetBoneName(i);
-            parents[i] = skel.GetBoneParent(i);
+            int count = skel.GetBoneCount();
+            var names = new string[count];
+            var parents = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                names[i] = skel.GetBoneName(i);
+                parents[i] = skel.GetBoneParent(i);
+            }
+            bones = Table(names, parents);
+            BySkeleton.AddOrUpdate(skel, bones);
         }
-        return For(names, parents, right, itemId);
+        return bones[(int)hand];
     }
 
-    public static int For(IReadOnlyList<string> names, IReadOnlyList<int> parents, bool right, int itemId)
+    public static int[] Table(IReadOnlyList<string> names, IReadOnlyList<int> parents)
     {
-        if (!right && ItemData.Get(itemId)?.Kind == ItemData.Kind.Shield)
-            return Find(names, LeftForearm);
+        var bones = new int[Hands];
+        for (int hand = 0; hand < Hands; hand++) bones[hand] = For(names, parents, (WeaponHand)hand);
+        return bones;
+    }
 
-        int wrist = Find(names, right ? RightWrist : LeftWrist);
-        if (wrist < 0) return -1;
+    public static int For(IReadOnlyList<string> names, IReadOnlyList<int> parents, WeaponHand hand)
+    {
+        if (hand == WeaponHand.Shield) return Find(names, LeftForearm);
+
+        int wrist = Find(names, hand == WeaponHand.Right ? RightWrist : LeftWrist);
+        if (wrist < 0) return NoBone;
         for (int i = 0; i < parents.Count; i++)
             if (parents[i] == wrist) return i;
         return wrist;
@@ -38,7 +67,19 @@ public static class WeaponBones
     private static int Find(IReadOnlyList<string> names, string key)
     {
         for (int i = 0; i < names.Count; i++)
-            if (names[i].Replace(" ", "").ToLower() == key) return i;
-        return -1;
+            if (SameBone(names[i], key)) return i;
+        return NoBone;
+    }
+
+    public static bool SameBone(string name, string key)
+    {
+        int k = 0;
+        foreach (char c in name)
+        {
+            if (c == ' ') continue;
+            if (k >= key.Length || char.ToLowerInvariant(c) != key[k]) return false;
+            k++;
+        }
+        return k == key.Length;
     }
 }
