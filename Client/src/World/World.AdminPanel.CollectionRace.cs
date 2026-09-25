@@ -64,7 +64,7 @@ public partial class World
     private void RefreshAdminRaceList()
     {
         if (_admRaceList == null || !GodotObject.IsInstanceValid(_admRaceList)) return;
-        foreach (var child in _admRaceList.GetChildren())
+        foreach (var child in _admRaceList.Kids())
         {
             _admRaceList.RemoveChild(child);
             child.QueueFree();

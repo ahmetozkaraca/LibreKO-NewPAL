@@ -126,7 +126,7 @@ public partial class World
         _seekTotal = total;
         if (!_seekShown) return;
 
-        foreach (var c in _seekListBox.GetChildren()) c.QueueFree();
+        foreach (var c in _seekListBox.Kids()) c.QueueFree();
 
         int pages = Mathf.Max(1, (total + 9) / 10);
         _seekPageLbl.Text = $"Page {page + 1} / {pages}";

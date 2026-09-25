@@ -101,7 +101,7 @@ public partial class Cape : MeshInstance3D
             if (node is Cape or BoneAttachment3D or FxInstance or FxWeaponGlow or ItemShineDriver) return;
             if (node is MeshInstance3D { Mesh: { } mesh, Visible: true } instance)
                 key.Append('|').Append(mesh.GetInstanceId()).Append(':').Append(instance.Skin?.GetInstanceId() ?? 0);
-            foreach (var child in node.GetChildren()) Walk(child);
+            foreach (var child in node.Kids()) Walk(child);
         }
         Walk(root);
         return key.ToString();

@@ -14,17 +14,10 @@ public partial class Net
         return v;
     }
 
-    public const byte MoveEchoFinish = 0;
-
     private void HandleMove(Packet p)
     {
-        int id = p.ReadInt();
-        float x = p.ReadUShort() / 10f;
-        float z = p.ReadUShort() / 10f;
-        float y = p.ReadUShort() / 10f;
-        short speed = p.ReadShort();
-        byte echo = p.RemainingBytes >= 1 ? p.ReadByte() : MoveEchoFinish;
-        RaiseMove(id, x, z, y, speed / 10f, echo != MoveEchoFinish);
+        var move = MoveWire.ReadPlayer(p, out int id);
+        RaiseMove(id, move);
     }
 
     private void HandleRotate(Packet p)
@@ -88,13 +81,8 @@ public partial class Net
 
     private void HandleNpcMove(Packet p)
     {
-        p.ReadByte();
-        int id = p.ReadInt();
-        float x = p.ReadShort() / 10f;
-        float z = p.ReadShort() / 10f;
-        float y = p.ReadShort() / 10f;
-        ushort rate = p.ReadUShort();
-        RaiseMove(id, x, z, y, rate / 10f, true);
+        var move = MoveWire.ReadNpc(p, out int id);
+        RaiseMove(id, move);
     }
 
     private void HandleTime(Packet p)

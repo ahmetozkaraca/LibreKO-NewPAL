@@ -64,7 +64,7 @@ public partial class World
 
     private void OnInstanceList(List<InstanceEntry> list)
     {
-        foreach (var c in _instanceList.GetChildren()) c.QueueFree();
+        foreach (var c in _instanceList.Kids()) c.QueueFree();
         foreach (var inst in list)
         {
             var row = new PanelContainer();

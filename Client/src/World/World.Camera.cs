@@ -30,7 +30,7 @@ public partial class World
     private const int CamTerrainSteps = 10;
     private const float CamReturnSpeed = 6f;
     private float _camDistClear = MaxDist;
-    private PhysicsRayQueryParameters3D? _cameraObstacleRay;
+    private RayProbe? _cameraObstacleProbe;
 
     private static float CameraHalfTurnDuration =>
         180f / Mathf.Max(1f, Config.CamTurnSpeed);
@@ -132,16 +132,9 @@ public partial class World
     private float ObstacleClearDist(Vector3 target, Vector3 dir, float dist)
     {
         if (NoClip) return dist;
-        var query = _cameraObstacleRay ??= new PhysicsRayQueryParameters3D
-        {
-            CollisionMask = WorldCollisionLayer,
-            Exclude = _selfBody != null ? SelfExclude() : new Godot.Collections.Array<Rid>(),
-        };
-        query.From = target;
-        query.To = target + dir * dist;
-        var hit = GetWorld3D().DirectSpaceState.IntersectRay(query);
-        if (hit.Count == 0) return dist;
-        float atHit = target.DistanceTo((Vector3)hit["position"]);
+        var probe = _cameraObstacleProbe ??= RayProbe.Attach(this, WorldCollisionLayer, _selfBody);
+        if (!probe.Cast(target, target + dir * dist, out var point, out _)) return dist;
+        float atHit = target.DistanceTo(point);
         return dist - atHit < CamNearPad * 2f ? dist : Mathf.Max(MinDist, atHit);
     }
 

@@ -22,7 +22,16 @@ internal sealed class InterestWorld
         configure?.Invoke(settings.Interest);
         Policy = new InterestPolicy(Options.Create(settings), Clock);
         Fanout = new MovementFanout(Sessions, Policy);
+        Events = new WorldEventFanout(Sessions, Policy);
     }
+
+    public WorldEventFanout Events { get; }
+
+    public static void Show(UserSession viewer, params UserSession[] users) =>
+        viewer.Interest.Visible.Reconcile(_ => users, long.MaxValue, _ => { });
+
+    public static void Congest(UserSession session, int queuedPackets) =>
+        session.Client.QueuedPackets.Returns(queuedPackets);
 
     public ManualClock Clock { get; } = new();
 

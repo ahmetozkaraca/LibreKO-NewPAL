@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 
 namespace LibreKO.Network;
@@ -18,10 +19,14 @@ public class FramedConn
     private NetworkStream? _stream;
     private CancellationTokenSource? _cts;
     private readonly object _sendLock = new();
+    private Channel<byte[]>? _outgoing;
+    private Task? _writer;
 
     private const int ConnectTimeoutMs = 5000;
+    private const int FlushOnCloseMs = 500;
     private const int FramePrefixLength = 4;
     private const int ReceiveBufferLength = 64 * 1024;
+    private const int SendBufferLength = 16 * 1024;
 
     public readonly ConcurrentQueue<Packet> Incoming = new();
     public volatile bool Connected;
@@ -51,6 +56,9 @@ public class FramedConn
                 }
                 _tcp = tcp;
                 _stream = tcp.GetStream();
+                var outgoing = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+                _outgoing = outgoing;
+                _writer = Task.Run(() => WriteLoopAsync(_stream, outgoing.Reader));
                 Connected = true;
                 ReceiveLoop(ct);
             }
@@ -66,17 +74,35 @@ public class FramedConn
 
     public void Send(Packet packet)
     {
-        var s = _stream;
-        if (s == null || !Connected) return;
-        var body = TransformOutgoing(packet.GetBytes());
-        var frame = new byte[2 + 2 + body.Length + 2];
-        frame[0] = Header[0]; frame[1] = Header[1];
-        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(2), (ushort)body.Length);
-        body.CopyTo(frame.AsSpan(4));
-        frame[^2] = Tail[0]; frame[^1] = Tail[1];
+        var outgoing = _outgoing;
+        if (outgoing == null || !Connected) return;
+        lock (_sendLock)
+            outgoing.Writer.TryWrite(Frame(TransformOutgoing(packet.GetBytes())));
+    }
+
+    public static byte[] Frame(byte[] body)
+    {
+        var frame = new byte[FramePrefixLength + body.Length + Tail.Length];
+        Header.CopyTo(frame, 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(Header.Length), (ushort)body.Length);
+        body.CopyTo(frame.AsSpan(FramePrefixLength));
+        Tail.CopyTo(frame, FramePrefixLength + body.Length);
+        return frame;
+    }
+
+    private async Task WriteLoopAsync(Stream stream, ChannelReader<byte[]> frames)
+    {
+        var buffer = new MemoryStream(SendBufferLength);
         try
         {
-            lock (_sendLock) { s.Write(frame, 0, frame.Length); s.Flush(); }
+            while (await frames.WaitToReadAsync())
+            {
+                buffer.SetLength(0);
+                while (frames.TryRead(out var frame))
+                    buffer.Write(frame, 0, frame.Length);
+                await stream.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
+                await stream.FlushAsync();
+            }
         }
         catch (Exception e)
         {
@@ -157,9 +183,13 @@ public class FramedConn
     public void Close()
     {
         Connected = false;
+        _outgoing?.Writer.TryComplete();
+        try { _writer?.Wait(FlushOnCloseMs); } catch { }
         try { _cts?.Cancel(); } catch { }
         try { _stream?.Dispose(); } catch { }
         try { _tcp?.Close(); } catch { }
+        _outgoing = null;
+        _writer = null;
         _stream = null;
         _tcp = null;
     }

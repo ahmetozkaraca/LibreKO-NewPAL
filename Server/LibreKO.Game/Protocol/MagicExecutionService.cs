@@ -13,7 +13,7 @@ public interface IMagicExecutionService
 }
 
 public class MagicExecutionService(
-    SessionManager sessionManager,
+    WorldEventFanout worldEvents,
     IGameDataService gameDataService,
     IMagicCombatEffectService magicCombatEffectService,
     IMagicStatusEffectService magicStatusEffectService,
@@ -82,15 +82,7 @@ public class MagicExecutionService(
                     break;
                 }
 
-                await sessionManager.Regions.SendToRegion(
-                    session,
-                    MagicProcessPacketWriter.Create(
-                        MagicProcessOpcode.Effecting,
-                        skillId,
-                        session.CharacterId,
-                        targetId,
-                        data),
-                    excludeSender: false);
+                worldEvents.Magic(session, MagicProcessOpcode.Effecting, skillId, session.CharacterId, targetId, data);
                 break;
         }
     }

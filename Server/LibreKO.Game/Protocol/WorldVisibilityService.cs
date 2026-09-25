@@ -34,6 +34,9 @@ public class WorldVisibilityService(
     MovementFanout movementFanout,
     ILogger<WorldVisibilityService> logger) : IWorldVisibilityService
 {
+    [ThreadStatic]
+    private static HashSet<int>? t_seen;
+
     public async Task HandleReqUserInAsync(IClient client, Packet packet)
     {
         var session = sessionManager.GetByClientId(client.Id);
@@ -107,7 +110,7 @@ public class WorldVisibilityService(
             ReconcileShown(session, nearbyUsers, change =>
             {
                 SendRemoved(session, change);
-                Enqueue(session, UserSnapshotPackets(session, [.. nearbyUsers.Where(user => change.Next.Contains(user.CharacterId))]));
+                Enqueue(session, UserSnapshotPackets(session, [.. change.Shown]));
             });
         else
             await SendUserSnapshotAsync(session, nearbyUsers);
@@ -226,20 +229,39 @@ public class WorldVisibilityService(
                 string.Join(",", nearbyUsers.Select(u => $"{u.Name}#{u.CharacterId}")),
                 session.ZoneId, session.RegionX, session.RegionZ, session.X, session.Z);
 
+        if (interestPolicy.CapsPlayers)
+        {
+            ReconcileShown(session, nearbyUsers, change =>
+            {
+                Enqueue(session, RegionUserListPackets([.. change.Shown.Select(shown => shown.CharacterId)]));
+                ShowBeyondRegionList(session, change);
+            });
+            return;
+        }
+
         if (nearbyUsers.Count > VisibilityPacketWriter.RegionListMax)
             logger.LogWarning(
                 "REGIONCHANGE for {Name} in zone {Zone} has {Count} users; only the first {Max} are listed",
                 session.Name, session.ZoneId, nearbyUsers.Count, VisibilityPacketWriter.RegionListMax);
 
-        if (interestPolicy.CapsPlayers)
-        {
-            ReconcileShown(session, nearbyUsers, change => Enqueue(session, RegionUserListPackets(
-                [.. nearbyUsers.Select(nearby => nearby.CharacterId).Where(change.Next.Contains)])));
-            return;
-        }
-
         foreach (var packet in RegionUserListPackets([.. nearbyUsers.Select(nearby => nearby.CharacterId)]))
             await session.Client.SendPacket(packet);
+    }
+
+    private void ShowBeyondRegionList(UserSession viewer, VisibleChange change)
+    {
+        if (change.Shown.Count <= VisibilityPacketWriter.RegionListMax)
+            return;
+
+        var listed = new HashSet<int>(VisibilityPacketWriter.RegionListMax);
+        for (var index = 0; index < VisibilityPacketWriter.RegionListMax; index++)
+            listed.Add(change.Shown[index].CharacterId);
+
+        foreach (var user in change.Added)
+        {
+            if (!listed.Contains(user.CharacterId))
+                Enqueue(viewer, AppearancePackets(user, BuildUserInOutPacket(user, InOutType.In)));
+        }
     }
 
     private static Packet[] RegionUserListPackets(IReadOnlyCollection<int> characterIds) =>
@@ -450,16 +472,11 @@ public class WorldVisibilityService(
 
     public void RefreshVisiblePlayers(UserSession viewer)
     {
-        var candidates = VisibleUsersAround(viewer);
-        var candidatesById = candidates.ToDictionary(user => user.CharacterId);
-        ReconcileShown(viewer, candidates, change =>
+        ReconcileShown(viewer, VisibleUsersAround(viewer), change =>
         {
             SendRemoved(viewer, change);
-            foreach (var characterId in change.Added)
-            {
-                var user = candidatesById[characterId];
+            foreach (var user in change.Added)
                 Enqueue(viewer, AppearancePackets(user, BuildUserInOutPacket(user, InOutType.In)));
-            }
         });
     }
 
@@ -472,7 +489,7 @@ public class WorldVisibilityService(
     private void ReconcileShown(UserSession viewer, List<UserSession> candidates, Action<VisibleChange> apply) =>
         viewer.Interest.Visible.Reconcile(
             shown => interestPolicy.SelectVisible(viewer, candidates, shown),
-            interestPolicy.NextCapRefresh(interestPolicy.Now),
+            interestPolicy.NextCapRefresh(viewer, interestPolicy.Now),
             apply);
 
     private void ShowCapped(UserSession user, IEnumerable<UserSession> viewers, IReadOnlyList<Packet> packets)
@@ -481,9 +498,9 @@ public class WorldVisibilityService(
         foreach (var viewer in viewers)
         {
             viewer.Interest.Visible.Admit(
-                user.CharacterId,
+                user,
                 interestPolicy.AlwaysShows(viewer, user, now),
-                interestPolicy.VisiblePlayerCap,
+                interestPolicy.CapFor(viewer),
                 () => Enqueue(viewer, packets));
         }
     }
@@ -503,7 +520,7 @@ public class WorldVisibilityService(
         }
 
         viewer.Interest.Visible.Read(shown =>
-            Enqueue(viewer, UserSnapshotPackets(viewer, [.. users.Where(user => shown.Contains(user.CharacterId))])));
+            Enqueue(viewer, UserSnapshotPackets(viewer, [.. users.Where(user => shown(user.CharacterId))])));
     }
 
     private static void Enqueue(UserSession viewer, IEnumerable<Packet> packets)
@@ -526,9 +543,18 @@ public class WorldVisibilityService(
         => [.. sessionManager.Regions.GetNearbyUsers(user).Where(viewer => StealthSight.CanSee(viewer, user))];
 
     private List<UserSession> VisibleUsersAround(UserSession session)
-        => [.. sessionManager.Regions.GetNearbyUsers(session)
-            .Where(user => StealthSight.CanSee(session, user))
-            .DistinctBy(user => user.CharacterId)];
+    {
+        var seen = t_seen ??= [];
+        seen.Clear();
+        List<UserSession> users = [];
+        foreach (var user in sessionManager.Regions.GetNearbyUsers(session))
+        {
+            if (StealthSight.CanSee(session, user) && seen.Add(user.CharacterId))
+                users.Add(user);
+        }
+
+        return users;
+    }
 
     private Packet BuildUserInOutPacket(UserSession session, InOutType type) =>
         UserInfoPacketWriter.InOut(

@@ -487,18 +487,34 @@ internal sealed class ChatSystem
     private const double BubbleFade = 1.2;
     private const float BubbleHeadY = 2.35f;
     private const float BubbleWrap = 360f;
+    private const float BubblePad = 0.09f;
+    private const float BubbleFrame = 0.035f;
+    private const float BubbleBorderAlpha = 0.92f;
+    private const float BubbleBorderDepth = -0.002f;
+    private const float BubbleBackDepth = -0.001f;
+    private const int BubbleBorderPriority = 10;
+    private const int BubbleBackPriority = 11;
+    private const int BubbleTextPriority = 12;
+    private static readonly Color BubbleBack = new(0.05f, 0.05f, 0.07f, 0.62f);
+    private static readonly Color BubbleOutline = new(0, 0, 0, 0.95f);
 
     private sealed class Bubble
     {
         public Node3D Holder = null!;
         public Label3D Label = null!;
-        public StandardMaterial3D? BgMat, BorderMat;
+        public MeshInstance3D Border = null!;
+        public MeshInstance3D Back = null!;
+        public QuadMesh BorderMesh = null!;
+        public QuadMesh BackMesh = null!;
         public double Start;
         public bool Sized;
         public float Alpha = 1f;
     }
 
     private readonly Dictionary<int, Bubble> _bubbles = new();
+    private readonly Stack<Bubble> _bubblePool = new();
+    private readonly Dictionary<Color, StandardMaterial3D> _bubbleBorderMats = new();
+    private StandardMaterial3D? _bubbleBackMat;
 
     private readonly List<int> _expiredBubbles = new();
 
@@ -507,17 +523,30 @@ internal sealed class ChatSystem
         Node3D? host = _ctx.BodyOf(charId);
         if (host == null || message.Length == 0) return;
 
-        if (_bubbles.TryGetValue(charId, out var old))
-        {
-            if (GodotObject.IsInstanceValid(old.Holder)) old.Holder.QueueFree();
-            _bubbles.Remove(charId);
-        }
+        if (_bubbles.Remove(charId, out var old)) RecycleBubble(old);
 
+        var bubble = TakeBubble();
         var col = new Color("#" + ChanStyle(type).Col);
+        bubble.Label.Text = message;
+        bubble.Label.Modulate = col;
+        bubble.Border.MaterialOverride = BubbleBorderMat(col);
+        bubble.Border.Visible = false;
+        bubble.Back.Visible = false;
+        bubble.Start = _ctx.Now;
+        bubble.Sized = false;
+        SetBubbleAlpha(bubble, 1f);
+        host.AddChild(bubble.Holder);
+        _bubbles[charId] = bubble;
+    }
+
+    private Bubble TakeBubble()
+    {
+        while (_bubblePool.TryPop(out var pooled))
+            if (GodotObject.IsInstanceValid(pooled.Holder)) return pooled;
+
         var holder = new Node3D { Position = new Vector3(0, BubbleHeadY, 0) };
         var label = new Label3D
         {
-            Text = message,
             Width = BubbleWrap,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -527,13 +556,36 @@ internal sealed class ChatSystem
             FontSize = 48,
             OutlineSize = 10,
             PixelSize = 0.005f,
-            Modulate = col,
-            OutlineModulate = new Color(0, 0, 0, 0.95f),
-            RenderPriority = 12,
+            OutlineModulate = BubbleOutline,
+            RenderPriority = BubbleTextPriority,
         };
+        var bubble = new Bubble
+        {
+            Holder = holder,
+            Label = label,
+            BorderMesh = new QuadMesh(),
+            BackMesh = new QuadMesh(),
+        };
+        bubble.Border = new MeshInstance3D { Mesh = bubble.BorderMesh };
+        bubble.Back = new MeshInstance3D { Mesh = bubble.BackMesh, MaterialOverride = _bubbleBackMat ??= BubbleMat(BubbleBack, BubbleBackPriority) };
         holder.AddChild(label);
-        host.AddChild(holder);
-        _bubbles[charId] = new Bubble { Holder = holder, Label = label, Start = _ctx.Now };
+        holder.AddChild(bubble.Border);
+        holder.AddChild(bubble.Back);
+        return bubble;
+    }
+
+    private void RecycleBubble(Bubble b)
+    {
+        if (!GodotObject.IsInstanceValid(b.Holder)) return;
+        b.Holder.GetParent()?.RemoveChild(b.Holder);
+        _bubblePool.Push(b);
+    }
+
+    private StandardMaterial3D BubbleBorderMat(Color col)
+    {
+        if (!_bubbleBorderMats.TryGetValue(col, out var mat))
+            _bubbleBorderMats[col] = mat = BubbleMat(new Color(col, BubbleBorderAlpha), BubbleBorderPriority);
+        return mat;
     }
 
     internal void TickBubbles(double now)
@@ -543,44 +595,42 @@ internal sealed class ChatSystem
         done.Clear();
         foreach (var (id, b) in _bubbles)
         {
-            if (!GodotObject.IsInstanceValid(b.Holder) || !GodotObject.IsInstanceValid(b.Label))
-            { done.Add(id); continue; }
+            if (!GodotObject.IsInstanceValid(b.Holder)) { done.Add(id); continue; }
 
             double t = now - b.Start;
-            if (t >= BubbleDur) { b.Holder.QueueFree(); done.Add(id); continue; }
+            if (t >= BubbleDur) { RecycleBubble(b); done.Add(id); continue; }
 
             if (!b.Sized) SizeBubble(b);
 
             float a = t > BubbleDur - BubbleFade
                 ? Mathf.Clamp((float)((BubbleDur - t) / BubbleFade), 0f, 1f) : 1f;
-            if (a == b.Alpha) continue;
-            b.Alpha = a;
-            var m = b.Label.Modulate; m.A = a; b.Label.Modulate = m;
-            var o = b.Label.OutlineModulate; o.A = 0.95f * a; b.Label.OutlineModulate = o;
-            if (b.BgMat != null) { var c = b.BgMat.AlbedoColor; c.A = 0.62f * a; b.BgMat.AlbedoColor = c; }
-            if (b.BorderMat != null) { var c = b.BorderMat.AlbedoColor; c.A = 0.92f * a; b.BorderMat.AlbedoColor = c; }
+            if (a != b.Alpha) SetBubbleAlpha(b, a);
         }
         foreach (var id in done) _bubbles.Remove(id);
     }
 
-    private void SizeBubble(Bubble b)
+    private static void SetBubbleAlpha(Bubble b, float alpha)
+    {
+        b.Alpha = alpha;
+        float transparency = 1f - alpha;
+        b.Label.Transparency = transparency;
+        b.Border.Transparency = transparency;
+        b.Back.Transparency = transparency;
+    }
+
+    private static void SizeBubble(Bubble b)
     {
         var aabb = b.Label.GetAabb();
         if (aabb.Size.X <= 0f || aabb.Size.Y <= 0f) return;
 
         var cx = aabb.Position.X + aabb.Size.X / 2f;
         var cy = aabb.Position.Y + aabb.Size.Y / 2f;
-        const float pad = 0.09f, frame = 0.035f;
-        var col = b.Label.Modulate;
-
-        b.BorderMat = BubbleMat(new Color(col.R, col.G, col.B, 0.92f), 10);
-        b.Holder.AddChild(BubbleQuad(b.BorderMat,
-            aabb.Size.X + (pad + frame) * 2f, aabb.Size.Y + (pad + frame) * 2f, cx, cy, -0.002f));
-
-        b.BgMat = BubbleMat(new Color(0.05f, 0.05f, 0.07f, 0.62f), 11);
-        b.Holder.AddChild(BubbleQuad(b.BgMat,
-            aabb.Size.X + pad * 2f, aabb.Size.Y + pad * 2f, cx, cy, -0.001f));
-
+        b.BorderMesh.Size = new Vector2(aabb.Size.X + (BubblePad + BubbleFrame) * 2f, aabb.Size.Y + (BubblePad + BubbleFrame) * 2f);
+        b.BorderMesh.CenterOffset = new Vector3(cx, cy, BubbleBorderDepth);
+        b.BackMesh.Size = new Vector2(aabb.Size.X + BubblePad * 2f, aabb.Size.Y + BubblePad * 2f);
+        b.BackMesh.CenterOffset = new Vector3(cx, cy, BubbleBackDepth);
+        b.Border.Visible = true;
+        b.Back.Visible = true;
         b.Sized = true;
     }
 
@@ -617,12 +667,6 @@ internal sealed class ChatSystem
         _bubbleTex = ImageTexture.CreateFromImage(img);
         return _bubbleTex;
     }
-
-    private static MeshInstance3D BubbleQuad(Material mat, float w, float h, float cx, float cy, float z) => new()
-    {
-        Mesh = new QuadMesh { Size = new Vector2(w, h), CenterOffset = new Vector3(cx, cy, z) },
-        MaterialOverride = mat,
-    };
 
     private void OnChatTarget(int result, string name)
     {

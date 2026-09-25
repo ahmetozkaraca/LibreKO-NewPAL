@@ -224,7 +224,7 @@ public partial class World
         if (_upgradeBackpackGrid == null) return;
         HideItemTooltip();
         _upgradeBackpackCells.Clear();
-        foreach (var c in _upgradeBackpackGrid.GetChildren()) c.QueueFree();
+        foreach (var c in _upgradeBackpackGrid.Kids()) c.QueueFree();
 
         var grid = new GridContainer { Columns = 5 };
         grid.AddThemeConstantOverride("h_separation", 4);

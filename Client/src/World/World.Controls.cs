@@ -314,7 +314,7 @@ public partial class World
     private Vector3 AutoAttackWish(Ent autoTarget)
     {
         if (RangedAutoAttack()) return Vector3.Zero;
-        Vector3 towardTarget = autoTarget.Body.GlobalPosition - _self.Position;
+        Vector3 towardTarget = autoTarget.Pos - _self.Position;
         towardTarget.Y = 0;
         float closeTo = BasicAttackRange(autoTarget) * ApproachFraction;
         if (towardTarget.LengthSquared() <= closeTo * closeTo) return Vector3.Zero;

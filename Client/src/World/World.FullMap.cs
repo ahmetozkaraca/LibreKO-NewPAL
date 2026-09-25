@@ -67,62 +67,72 @@ public partial class World
 
     private sealed partial class FullMapView : Control
     {
+        private const float FrameMargin = 56f;
+        private const float FrameWidth = 2.5f;
+        private const float BlipScale = 1.4f;
+        private const float BlipGrow = 1.5f;
+        private const float BlipOutline = 1.5f;
+        private const float RingGap = 1.5f;
+        private const float RingWidth = 2.5f;
+        private const float ArrowTip = 14f;
+        private const float ArrowWing = 9f;
+        private const float ArrowNotch = 4f;
+        private const float ArrowOutline = 2f;
+        private const float ArrowOutlineAlpha = 0.85f;
+        private static readonly Color EmptyMap = new(0.06f, 0.07f, 0.09f);
+
+        private readonly BlipPacker _packer = new();
+        private readonly BlipLayer _layer = new();
+        private readonly HeadingArrow _arrow =
+            new(ArrowTip, ArrowWing, ArrowNotch, ArrowOutline, ArrowOutlineAlpha);
         private Texture2D? _tex;
         private float _extent;
-        private float _koX, _koZ, _heading;
-        private readonly List<MiniMap.Blip> _blips = new();
+
+        public FullMapView()
+        {
+            AddChild(_layer);
+            AddChild(_arrow);
+            Resized += QueueRedraw;
+        }
 
         public void SetMap(Texture2D? tex, float extent) { _tex = tex; _extent = extent; QueueRedraw(); }
 
+        private float Side => Mathf.Min(Size.X, Size.Y) - FrameMargin;
+
+        private Vector2 Origin => (Size - new Vector2(Side, Side)) * 0.5f;
+
         public void SetView(float koX, float koZ, float heading, IReadOnlyList<MiniMap.Blip> blips)
         {
-            _koX = koX; _koZ = koZ; _heading = heading;
-            _blips.Clear();
-            _blips.AddRange(blips);
-            QueueRedraw();
+            float side = Side;
+            bool shown = side > 0f && _extent > 0f;
+            _layer.Visible = shown;
+            _arrow.Visible = shown;
+            if (!shown) return;
+            var origin = Origin;
+            float scale = side / _extent;
+            Vector2 ToPx(float x, float z) => origin + new Vector2(x * scale, side - z * scale);
+
+            _packer.Clear();
+            foreach (var b in blips)
+                if (!b.Hollow)
+                    _packer.AddDisc(ToPx(b.X, b.Z), (b.Radius + BlipGrow) * BlipScale, b.Color, BlipOutline);
+            foreach (var b in blips)
+                if (b.Hollow)
+                    _packer.AddRing(ToPx(b.X, b.Z), (b.Radius + BlipGrow) * BlipScale + RingGap, b.Color, RingWidth);
+            _layer.Show(_packer);
+            _arrow.Point(ToPx(koX, koZ), heading);
         }
 
         public override void _Draw()
         {
-            var vp = Size;
-            float side = Mathf.Min(vp.X, vp.Y) - 56f;
+            float side = Side;
             if (side <= 0f) return;
-            var origin = (vp - new Vector2(side, side)) * 0.5f;
-            var rect = new Rect2(origin, new Vector2(side, side));
-
+            var rect = new Rect2(Origin, new Vector2(side, side));
             if (_tex != null)
                 DrawTextureRect(_tex, rect, false);
             else
-                DrawRect(rect, new Color(0.06f, 0.07f, 0.09f));
-            DrawRect(rect, new Color(UiTheme.Gold, 0.85f), false, 2.5f);
-
-            if (_extent <= 0f) return;
-            float scale = side / _extent;
-            Vector2 ToPx(float x, float z) => origin + new Vector2(x * scale, side - z * scale);
-
-            foreach (var b in _blips)
-            {
-                var p = ToPx(b.X, b.Z);
-                float r = (b.Radius + 1.5f) * 1.4f;
-                if (b.Hollow)
-                    DrawArc(p, r + 1.5f, 0, Mathf.Tau, 18, b.Color, 2.5f, true);
-                else
-                {
-                    DrawCircle(p, r + 1.5f, new Color(0, 0, 0, 0.7f));
-                    DrawCircle(p, r, b.Color);
-                }
-            }
-
-            var pp = ToPx(_koX, _koZ);
-            float a = Mathf.DegToRad(_heading);
-            Vector2 Rot(Vector2 v) => new(v.X * Mathf.Cos(a) - v.Y * Mathf.Sin(a), v.X * Mathf.Sin(a) + v.Y * Mathf.Cos(a));
-            var tip = pp + Rot(new Vector2(0, -14));
-            var bl = pp + Rot(new Vector2(-9, 9));
-            var br = pp + Rot(new Vector2(9, 9));
-            var notch = pp + Rot(new Vector2(0, 4));
-            DrawColoredPolygon(new[] { tip, bl, notch }, UiTheme.Self);
-            DrawColoredPolygon(new[] { tip, notch, br }, UiTheme.Self.Darkened(0.18f));
-            DrawPolyline(new[] { tip, bl, notch, br, tip }, new Color(0, 0, 0, 0.85f), 2f, true);
+                DrawRect(rect, EmptyMap);
+            DrawRect(rect, new Color(UiTheme.Gold, 0.85f), false, FrameWidth);
         }
     }
 }

@@ -3,6 +3,8 @@ using LibreKO.Common.Domain.Entities;
 using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Common.Infrastructure.Persistence;
+using LibreKO.Common.Enums;
+using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.World;
 using Microsoft.EntityFrameworkCore;
@@ -171,6 +173,92 @@ public class PhantomCrowdTests : GameTestBase
             MathF.Sqrt(MathF.Pow(x - AnchorX, 2) + MathF.Pow(z - AnchorZ, 2)).Should().BeLessThanOrEqualTo(Radius + 0.01f);
         }
     }
+
+    [Fact]
+    public void TwoThousandPhantomsFitBelowTheNpcIdsFromTheDefaultRange()
+    {
+        var options = new PhantomSettings { MaxCount = PhantomSettings.MaxPhantoms };
+
+        options.FitsBelowNpcIds.Should().BeTrue();
+        PhantomWalker.FreeIds(options.FirstId, options.MaxCount, _ => false).Last()
+            .Should().BeLessThan(PhantomSettings.NpcIdFloor);
+    }
+
+    [Fact]
+    public void ThePhantomSkillMixStartsWithAnAreaSkillAndKeepsEffectsDistinct()
+    {
+        MagicData[] magic =
+        [
+            Skill(1, MagicSkillType.OverTime, SkillMoral.FriendWithMe, effect: 10),
+            Skill(2, MagicSkillType.OverTime, SkillMoral.FriendWithMe, effect: 10),
+            Skill(3, MagicSkillType.Buff, SkillMoral.Party, effect: 11),
+            Skill(4, MagicSkillType.OverTime, SkillMoral.AreaFriend, effect: 12),
+            Skill(5, MagicSkillType.Melee, SkillMoral.Enemy, effect: 13),
+            Skill(6, MagicSkillType.Buff, SkillMoral.Self, effect: 14),
+            Skill(7, MagicSkillType.Buff, SkillMoral.Self, effect: 15, useItem: 379_000_000),
+            Skill(8, MagicSkillType.Buff, SkillMoral.Self, effect: 16),
+        ];
+
+        var picked = PhantomSkills.Pick(magic, skill => skill.Id != 8, count: 4);
+
+        picked.Select(skill => skill.Id).Should().Equal(4, 1, 3, 6);
+    }
+
+    [Fact]
+    public async Task AFramedPhantomPaysTheRealFramingCostAndCountsItsBytes()
+    {
+        var client = new PhantomClient(FirstPhantom, PhantomTransport.Encrypted, TimeProvider.System, _ => { });
+        var packet = new Packet(GameOpcodes.GS_MOVE);
+        packet.WriteInt(FirstPhantom);
+        packet.WriteUShort(10);
+
+        await client.SendPacket(packet);
+        await client.SendPacket(packet);
+
+        var encryptedFrame = packet.GetFrame().Length + EncryptionOverhead;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (client.BytesSent < 2 * encryptedFrame && !timeout.IsCancellationRequested)
+            await Task.Delay(10);
+
+        client.BytesSent.Should().Be(2 * encryptedFrame);
+        client.PacketsSent.Should().Be(2);
+        client.Overflows.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ViewingPhantomsAnnounceTheirCapAndTakeBatches()
+    {
+        using var provider = CreateProvider(_ => { }, configureSettings: settings =>
+        {
+            settings.Phantoms.Enabled = true;
+            settings.Phantoms.FirstId = FirstPhantom;
+            settings.Phantoms.Radius = Radius;
+            settings.Phantoms.ViewerCap = 2;
+            settings.Interest.VisiblePlayerCap = 10;
+            settings.Interest.AnnouncedCapLimit = 10;
+        });
+        var anchor = Anchor(provider);
+        var crowd = provider.GetRequiredService<PhantomCrowd>();
+
+        await crowd.SummonAsync(anchor, 4);
+
+        var phantom = provider.GetRequiredService<SessionManager>().GetByCharacterId(FirstPhantom + 3)!;
+        phantom.Interest.AnnouncedCap.Should().Be(2);
+        phantom.Interest.AcceptsEffectBatch.Should().BeTrue();
+        phantom.Interest.AcceptsMoveBatch.Should().BeTrue();
+        phantom.Interest.Visible.Count.Should().Be(2, "a viewing phantom holds a capped visible set like a player");
+    }
+
+    private const int EncryptionOverhead = 5;
+
+    private static MagicData Skill(int id, MagicSkillType type, SkillMoral moral, short effect, int useItem = 0) => new()
+    {
+        Id = id,
+        Type1 = (byte)type,
+        Moral = (byte)moral,
+        TargetEffect = effect,
+        UseItem = useItem,
+    };
 
     [Fact]
     public void FreeIdsSkipTakenOnesAndStopAtTheRangeEnd()

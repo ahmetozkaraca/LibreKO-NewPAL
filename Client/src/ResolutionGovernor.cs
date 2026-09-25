@@ -25,16 +25,19 @@ public sealed class ResolutionGovernor
 
     public float Scale { get; private set; } = 1f;
 
-    public static double BudgetMs(int fpsCap, double refreshHz, bool vsync)
+    public static double BudgetMs(int fpsCap, double refreshHz, bool vsync) =>
+        FrameMs(fpsCap, refreshHz, vsync) * GpuShareOfFrame;
+
+    public static double FrameMs(int fpsCap, double refreshHz, bool vsync)
     {
         double target = fpsCap > 0 ? fpsCap : FallbackTargetFps;
         if (vsync && refreshHz > 0) target = fpsCap > 0 ? Math.Min(fpsCap, refreshHz) : refreshHz;
-        return MsPerSecond / target * GpuShareOfFrame;
+        return MsPerSecond / target;
     }
 
     public void Reset(float maxScale, double now)
     {
-        _max = Math.Clamp(maxScale, MinScale, 1f);
+        _max = Math.Clamp(maxScale, MinScale, Config.RenderScaleMax);
         Scale = _max;
         _sum = 0;
         _count = 0;

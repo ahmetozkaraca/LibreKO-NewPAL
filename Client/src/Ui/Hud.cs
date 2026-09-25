@@ -19,31 +19,43 @@ public partial class StatBar : Control
 {
     public enum RibbonKind { None, Upper, Lower, Plain }
 
-    private const float Skew = 14f;
-    private const float FlowWrapSeconds = 120f;
-    private const float RibbonRedrawsPerSecond = 20f;
+    private const string ShaderName = "stat_bar";
+    private const int SkewedStyle = 0;
+    private const int RibbonStyle = 1;
+    private const float EdgeDarkUpper = 0.45f;
+    private const float EdgeDarkLower = 0.40f;
+    private const float CoreBoostUpper = 0f;
+    private const float CoreBoostOther = 0.08f;
+    private const float BorderMargin = 3f;
     private static readonly Vector2[] UpperSilhouette = { new(0, 0), new(251, 0), new(273, 23), new(23, 24) };
     private static readonly Vector2[] LowerSilhouette = { new(13, 0), new(264, 1), new(245, 16), new(0, 15) };
-    private readonly Color _fill;
+    private static readonly StringName FillParam = "fill";
+    private static readonly StringName FillColorParam = "fill_color";
+    private static readonly StringName StyleParam = "style";
+    private static readonly StringName BarSizeParam = "bar_size";
+    private static readonly StringName EdgeDarkParam = "edge_dark";
+    private static readonly StringName CoreBoostParam = "core_boost";
+    private static readonly StringName[] CornerParams = { "s0", "s1", "s2", "s3" };
     private readonly Label _text;
     private readonly RibbonKind _ribbon;
-    private readonly Vector2[] _plainSilhouette = new Vector2[4];
-    private readonly Vector2[] _filled = new Vector2[4];
-    private readonly Vector2[] _band = new Vector2[4];
-    private readonly Color[] _bandColors = new Color[4];
-    private readonly Vector2[] _border = new Vector2[5];
-    private float _frac;
-    private float _flowTime;
-    private int _flowFrame = -1;
+    private readonly ShaderMaterial _material;
+    private float _frac = -1f;
     private bool _hasValue;
     private int _cur, _max;
     private string? _fullText;
 
     public StatBar(Color fill, Vector2 size, RibbonKind ribbon = RibbonKind.None)
     {
-        _fill = fill;
         _ribbon = ribbon;
         CustomMinimumSize = size;
+
+        _material = Shaders.Material(ShaderName);
+        _material.SetShaderParameter(FillColorParam, fill);
+        _material.SetShaderParameter(StyleParam, ribbon == RibbonKind.None ? SkewedStyle : RibbonStyle);
+        _material.SetShaderParameter(EdgeDarkParam, ribbon == RibbonKind.Lower ? EdgeDarkLower : EdgeDarkUpper);
+        _material.SetShaderParameter(CoreBoostParam, ribbon == RibbonKind.Upper ? CoreBoostUpper : CoreBoostOther);
+        Material = _material;
+        SetFraction(0f);
 
         _text = HudStyle.Label(_ribbon is RibbonKind.None or RibbonKind.Plain ? 11 : 10,
                                HorizontalAlignment.Center);
@@ -53,21 +65,8 @@ public partial class StatBar : Control
             _ribbon is RibbonKind.None or RibbonKind.Plain ? 2 : 1);
         _text.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(_text);
-        Resized += QueueRedraw;
-        VisibilityChanged += RefreshFlow;
-    }
-
-    public override void _Ready() => RefreshFlow();
-
-    private void RefreshFlow() => SetProcess(_ribbon != RibbonKind.None && IsVisibleInTree());
-
-    public override void _Process(double delta)
-    {
-        _flowTime = Mathf.PosMod(_flowTime + (float)delta, FlowWrapSeconds);
-        int frame = (int)(_flowTime * RibbonRedrawsPerSecond);
-        if (frame == _flowFrame) return;
-        _flowFrame = frame;
-        QueueRedraw();
+        Resized += OnResized;
+        OnResized();
     }
 
     public void Set(int cur, int max)
@@ -77,9 +76,8 @@ public partial class StatBar : Control
         _cur = cur;
         _max = max;
         _fullText = null;
-        _frac = max > 0 ? Mathf.Clamp((float)cur / max, 0f, 1f) : 0f;
+        SetFraction(max > 0 ? Mathf.Clamp((float)cur / max, 0f, 1f) : 0f);
         _text.Text = $"{cur} / {max}";
-        QueueRedraw();
     }
 
     public void SetFull(string text = "")
@@ -87,188 +85,36 @@ public partial class StatBar : Control
         if (!_hasValue && _fullText == text) return;
         _hasValue = false;
         _fullText = text;
-        _frac = 1f;
+        SetFraction(1f);
         _text.Text = text;
+    }
+
+    private void SetFraction(float frac)
+    {
+        if (frac == _frac) return;
+        _frac = frac;
+        _material.SetShaderParameter(FillParam, frac);
+    }
+
+    private void OnResized()
+    {
+        _material.SetShaderParameter(BarSizeParam, Size);
+        var silhouette = _ribbon switch
+        {
+            RibbonKind.Upper => UpperSilhouette,
+            RibbonKind.Lower => LowerSilhouette,
+            _ => new[] { Vector2.Zero, new Vector2(Size.X, 0f), Size, new Vector2(0f, Size.Y) },
+        };
+        for (int i = 0; i < CornerParams.Length; i++)
+            _material.SetShaderParameter(CornerParams[i], silhouette[i]);
         QueueRedraw();
     }
 
     public override void _Draw()
     {
-        float w = Size.X, h = Size.Y;
-        if (w <= 0f || h <= 0f) return;
-        if (_ribbon != RibbonKind.None)
-        {
-            DrawRibbon();
-            return;
-        }
-        if (_ribbon == RibbonKind.Plain)
-        {
-            DrawPlain(w, h);
-            return;
-        }
-
-        Vector2[] outer = { new(Skew, 0), new(w, 0), new(w - Skew, h), new(0, h) };
-        DrawColoredPolygon(outer, new Color(0.025f, 0.026f, 0.030f, 0.92f));
-
-        if (_frac > 0f)
-        {
-            float topLeft = Skew + 2f, bottomLeft = 3f;
-            float topLimit = w - 3f, bottomLimit = w - Skew - 2f;
-            float topRight = Mathf.Lerp(topLeft, topLimit, _frac);
-            float bottomRight = Mathf.Lerp(bottomLeft, bottomLimit, _frac);
-            Vector2[] fill =
-            {
-                new(topLeft, 3), new(topRight, 3),
-                new(bottomRight, h - 3), new(bottomLeft, h - 3),
-            };
-            Color top = _fill.Lightened(0.34f);
-            Color bottom = _fill.Darkened(0.38f);
-            DrawPolygon(fill, new[] { top, top, bottom, bottom });
-
-            float filledSpan = Mathf.Max(0f, topRight - topLeft);
-            for (int i = 0; i < 7; i++)
-            {
-                float x = topLeft + filledSpan * ((i + 1f) / 8f);
-                if (x >= topRight - 3f) break;
-                float y = 5f + ((i * 7) % Mathf.Max(2, (int)h - 10));
-                DrawCircle(new Vector2(x, y), i % 3 == 0 ? 1.1f : 0.65f,
-                    new Color(1f, 1f, 0.9f, i % 3 == 0 ? 0.24f : 0.15f));
-            }
-        }
-
-        Vector2[] gloss =
-        {
-            new(Skew + 1f, 2), new(w - 2f, 2),
-            new(w - Skew * 0.42f, h * 0.43f), new(Skew * 0.58f, h * 0.43f),
-        };
-        DrawColoredPolygon(gloss, new Color(1f, 1f, 1f, 0.09f));
-
-        Vector2[] border = { outer[0], outer[1], outer[2], outer[3], outer[0] };
-        DrawPolyline(border, new Color(0.025f, 0.027f, 0.031f, 0.98f), 3f, true);
-        DrawPolyline(border, new Color(0.49f, 0.41f, 0.23f, 0.90f), 1.25f, true);
-    }
-
-    private void DrawPlain(float w, float h)
-    {
-        DrawRect(new Rect2(0f, 0f, w, h), new Color(0.020f, 0.022f, 0.027f, 0.90f));
-        if (_frac > 0f)
-        {
-            var fill = new Rect2(1f, 1f, Mathf.Max(0f, (w - 2f) * _frac), h - 2f);
-            DrawRect(fill, _fill.Darkened(0.30f));
-            DrawRect(new Rect2(fill.Position, new Vector2(fill.Size.X, fill.Size.Y * 0.45f)),
-                     _fill.Lightened(0.22f));
-        }
-        DrawRect(new Rect2(0.5f, 0.5f, w - 1f, h - 1f),
-                 new Color(0.62f, 0.56f, 0.38f, 0.55f), false, 1f);
-    }
-
-    private Vector2[] RibbonSilhouette()
-    {
-        if (_ribbon == RibbonKind.Upper) return UpperSilhouette;
-        if (_ribbon == RibbonKind.Lower) return LowerSilhouette;
-        _plainSilhouette[0] = new Vector2(0, 0);
-        _plainSilhouette[1] = new Vector2(Size.X, 0);
-        _plainSilhouette[2] = new Vector2(Size.X, Size.Y);
-        _plainSilhouette[3] = new Vector2(0, Size.Y);
-        return _plainSilhouette;
-    }
-
-    private void DrawBand(Vector2[] quad, float top, float bottom, Color upper, Color lower)
-    {
-        _band[0] = quad[0].Lerp(quad[3], top);
-        _band[1] = quad[1].Lerp(quad[2], top);
-        _band[2] = quad[1].Lerp(quad[2], bottom);
-        _band[3] = quad[0].Lerp(quad[3], bottom);
-        _bandColors[0] = upper;
-        _bandColors[1] = upper;
-        _bandColors[2] = lower;
-        _bandColors[3] = lower;
-        DrawPolygon(_band, _bandColors);
-    }
-
-    private void DrawRibbon()
-    {
-        Vector2[] silhouette = RibbonSilhouette();
-
-        DrawColoredPolygon(silhouette, new Color(0.035f, 0.038f, 0.040f, 0.90f));
-
-        if (_frac > 0f)
-        {
-            Vector2[] filled = _filled;
-            filled[0] = silhouette[0];
-            filled[1] = silhouette[0].Lerp(silhouette[1], _frac);
-            filled[2] = silhouette[3].Lerp(silhouette[2], _frac);
-            filled[3] = silhouette[3];
-
-            Color edge = _fill.Darkened(_ribbon == RibbonKind.Lower ? 0.40f : 0.45f);
-            float breathe = 0.19f + Mathf.Sin(_flowTime * 0.62f) * 0.025f;
-            Color core = _fill.Lightened(_ribbon == RibbonKind.Upper ? breathe : breathe + 0.08f);
-            DrawColoredPolygon(filled, edge);
-
-            DrawBand(filled, 0.22f, 0.72f, edge, core);
-            DrawBand(filled, 0.48f, 0.88f, core, edge);
-
-            DrawRibbonTexture(filled);
-        }
-
-        Vector2[] border = _border;
-        for (int i = 0; i < silhouette.Length; i++) border[i] = silhouette[i];
-        border[^1] = silhouette[0];
-        DrawPolyline(border, new Color(_fill, 0.13f), 3f, true);
-        DrawPolyline(border, new Color(0.055f, 0.060f, 0.060f, 0.96f), 1.5f, true);
-        DrawPolyline(border, new Color(0.56f, 0.48f, 0.27f, 0.48f), 0.75f, true);
-    }
-
-    private void DrawRibbonTexture(Vector2[] quad)
-    {
-        for (int i = 0; i < 18; i++)
-        {
-            float speed = 0.010f + Hash01(i * 73 + 9) * 0.012f;
-            float u = Mathf.PosMod(Hash01(i * 17 + 3) + _flowTime * speed, 1f);
-            float v = Hash01(i * 29 + 11);
-            Vector2 top = quad[0].Lerp(quad[1], u);
-            Vector2 bottom = quad[3].Lerp(quad[2], u);
-            Vector2 p = top.Lerp(bottom, 0.20f + v * 0.60f);
-            float length = 4f + Hash01(i * 43 + 7) * 10f;
-            float available = Mathf.Max(0f, quad[1].X - p.X - 1.5f);
-            length = Mathf.Min(length, available);
-            if (length < 0.5f) continue;
-            DrawLine(p, p + new Vector2(length, 0.15f),
-                new Color(1f, 1f, 0.88f, 0.025f), 3.0f, true);
-            DrawLine(p, p + new Vector2(length, 0.15f),
-                new Color(1f, 1f, 0.90f, 0.075f), 0.7f, true);
-        }
-
-        for (int i = 0; i < 76; i++)
-        {
-            float speed = 0.006f + Hash01(i * 53 + 19) * 0.016f;
-            float u = Mathf.PosMod(Hash01(i * 31 + 5) + _flowTime * speed, 1f);
-            float v = 0.13f + Hash01(i * 47 + 13) * 0.74f;
-            Vector2 top = quad[0].Lerp(quad[1], u);
-            Vector2 bottom = quad[3].Lerp(quad[2], u);
-            Vector2 p = top.Lerp(bottom, v);
-            float radius = 0.22f + Hash01(i * 67 + 23) * 0.52f;
-            DrawCircle(p, radius, new Color(1f, 1f, 0.88f, 0.08f + radius * 0.10f));
-            if (i % 13 == 0)
-            {
-                float pulse = 0.5f + 0.5f * Mathf.Sin(_flowTime * 1.15f + i * 1.7f);
-                DrawCircle(p, 1.8f + pulse * 0.8f,
-                    new Color(1f, 1f, 0.90f, 0.025f + pulse * 0.025f));
-                DrawCircle(p, 0.45f + pulse * 0.30f,
-                    new Color(1f, 1f, 0.92f, 0.22f + pulse * 0.20f));
-            }
-        }
-    }
-
-    private static float Hash01(int value)
-    {
-        uint x = unchecked((uint)value);
-        x ^= x >> 16;
-        x *= 0x7feb352dU;
-        x ^= x >> 15;
-        x *= 0x846ca68bU;
-        x ^= x >> 16;
-        return (x & 0x00ffffffU) / 16777215f;
+        if (Size.X <= 0f || Size.Y <= 0f) return;
+        var margin = new Vector2(BorderMargin, BorderMargin);
+        DrawRect(new Rect2(-margin, Size + margin * 2f), Colors.White);
     }
 }
 

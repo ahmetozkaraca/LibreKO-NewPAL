@@ -57,7 +57,7 @@ public partial class World
 
     private void OnDisguiseList(List<DisguiseEntry> list)
     {
-        foreach (var c in _disguiseList.GetChildren()) c.QueueFree();
+        foreach (var c in _disguiseList.Kids()) c.QueueFree();
         foreach (var d in list)
         {
             bool active = d.Id == _disguiseCurrent && _disguiseCurrent != 0;

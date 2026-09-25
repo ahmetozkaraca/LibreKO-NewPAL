@@ -82,33 +82,38 @@ public partial class World
         return first;
     }
 
-    private static double ActionLength(Animation? clip, double blend) =>
-        clip == null ? ActionClip.MissingClip : ActionClip.Hold(clip.Length, blend);
+    private static double ActionLength(double? length, double blend) =>
+        length is not { } seconds ? ActionClip.MissingClip : ActionClip.Hold(seconds, blend);
 
-    private static double PlayActionOn(AnimationPlayer? anim, string[] candidates)
+    private static double PlayActionOn(AnimationPlayer? anim, string[] candidates) =>
+        anim == null ? 0 : PlayActionOn(new PlayerDeck(anim), candidates);
+
+    private static double PlayActionOn<T>(T deck, string[] candidates) where T : IClipDeck
     {
-        if (anim == null) return 0;
-        string? name = Pick(anim, candidates);
+        string? name = Pick(deck, candidates);
         if (name == null) return 0;
-        return StartAction(anim, name, AnimationMetaFor(anim, name)?.Blend ?? ActionClip.DefaultBlend);
+        return StartAction(deck, name, AnimationMetaFor(deck, name)?.Blend ?? ActionClip.DefaultBlend);
     }
 
     internal static double StartAction(AnimationPlayer anim, string name, double blend) =>
-        ActionLength(anim.GetAnimation(PlayTracked(anim, name, blend, loop: false)), blend);
+        StartAction(new PlayerDeck(anim), name, blend);
 
-    private static double StartHold(AnimationPlayer anim, int action, string[] fallback)
+    private static double StartAction<T>(T deck, string name, double blend) where T : IClipDeck =>
+        ActionLength(deck.Length(deck.PlayTracked(name, blend, loop: false)), blend);
+
+    private static double StartHold<T>(T deck, int action, string[] fallback) where T : IClipDeck
     {
-        string? name = AnimationNameAt(anim, action);
+        string? name = AnimationNameAt(deck, action);
         double blend;
-        if (name != null && anim.HasAnimation(name))
-            blend = AnimationMetaAt(anim, action)?.Blend ?? ActionClip.DefaultBlend;
+        if (name != null && deck.Has(name))
+            blend = AnimationMetaAt(deck, action)?.Blend ?? ActionClip.DefaultBlend;
         else
         {
-            name = Pick(anim, fallback);
+            name = Pick(deck, fallback);
             if (name == null) return 0;
-            blend = AnimationMetaFor(anim, name)?.Blend ?? ActionClip.DefaultBlend;
+            blend = AnimationMetaFor(deck, name)?.Blend ?? ActionClip.DefaultBlend;
         }
-        return ActionLength(anim.GetAnimation(PlayTracked(anim, name, blend, loop: true)), blend);
+        return ActionLength(deck.Length(deck.PlayTracked(name, blend, loop: true)), blend);
     }
 
     private const int ActionRankStruck = 0;
@@ -158,22 +163,30 @@ public partial class World
             if (_selfDead || _selfAnim == null) return;
             if (now < _selfActionUntil && action == _selfActionAnim) return;
             if (!CanPlaySelfAction(rank, now)) return;
-            string? back = ReturnClip(_selfAnim);
-            double len = loop ? StartHold(_selfAnim, action, fallback) : PlayActionOn(_selfAnim, action, fallback);
+            var deck = new PlayerDeck(_selfAnim);
+            string? back = ReturnClip(deck);
+            double len = loop ? StartHold(deck, action, fallback) : PlayActionOn(deck, action, fallback);
             if (len <= 0) return;
             BeginSelfAction(len, rank, now, action);
-            if (!loop) QueueReturn(_selfAnim, back, rank);
+            if (!loop) QueueReturn(deck, back, rank);
         }
-        else if (_ents.TryGetValue(entityId, out var e) && e.Anim != null && !e.Dead)
+        else if (_ents.TryGetValue(entityId, out var e) && !e.Dead)
         {
-            if (now < e.ActionUntil && action == e.ActionAnim) return;
-            if (!CanPlayEntityAction(e, rank, now)) return;
-            string? back = ReturnClip(e.Anim);
-            double len = loop ? StartHold(e.Anim, action, fallback) : PlayActionOn(e.Anim, action, fallback);
-            if (len <= 0) return;
-            BeginEntityAction(e, len, rank, now, action);
-            if (!loop) QueueReturn(e.Anim, back, rank);
+            if (e.Anim != null) PlayEntitySkill(e, new PlayerDeck(e.Anim), action, fallback, rank, loop, now);
+            else if (CrowdDeckOf(e, now) is { } crowd) PlayEntitySkill(e, crowd, action, fallback, rank, loop, now);
         }
+    }
+
+    private static void PlayEntitySkill<T>(Ent e, T deck, int action, string[] fallback, int rank, bool loop, double now)
+        where T : IClipDeck
+    {
+        if (now < e.ActionUntil && action == e.ActionAnim) return;
+        if (!CanPlayEntityAction(e, rank, now)) return;
+        string? back = ReturnClip(deck);
+        double len = loop ? StartHold(deck, action, fallback) : PlayActionOn(deck, action, fallback);
+        if (len <= 0) return;
+        BeginEntityAction(e, len, rank, now, action);
+        if (!loop) QueueReturn(deck, back, rank);
     }
 
     private void SelfAction(string[] candidates, int rank)
@@ -183,50 +196,53 @@ public partial class World
         double now = Now();
         if (!CanPlaySelfAction(rank, now)) return;
         bool basicAttack = candidates == BasicAttackClips;
-        string? back = ReturnClip(_selfAnim);
+        var deck = new PlayerDeck(_selfAnim);
+        string? back = ReturnClip(deck);
         double len;
         if (basicAttack)
         {
             var gear = SelfGear();
-            len = PlayActionOn(_selfAnim, AttackSlot(gear), AttackVariant(AttackClips(gear)));
+            len = PlayActionOn(deck, AttackSlot(gear), AttackVariant(AttackClips(gear)));
         }
-        else len = PlayActionOn(_selfAnim, candidates);
+        else len = PlayActionOn(deck, candidates);
         if (len <= 0) return;
         BeginSelfAction(len, rank, now);
-        QueueReturn(_selfAnim, back, rank);
+        QueueReturn(deck, back, rank);
     }
 
     private void PlayEntityAction(Ent e, string[] candidates, int rank)
     {
-        if (e.Anim == null || e.Dead) return;
+        if (e.Dead) return;
         double now = Now();
+        if (e.Anim != null) PlayEntityAction(e, new PlayerDeck(e.Anim), candidates, rank, now);
+        else if (CrowdDeckOf(e, now) is { } crowd) PlayEntityAction(e, crowd, candidates, rank, now);
+    }
+
+    private static void PlayEntityAction<T>(Ent e, T deck, string[] candidates, int rank, double now) where T : IClipDeck
+    {
         if (!CanPlayEntityAction(e, rank, now)) return;
         bool playerSwing = candidates == BasicAttackClips && !e.IsNpc;
-        string? back = ReturnClip(e.Anim);
+        string? back = ReturnClip(deck);
         double len = playerSwing
-            ? PlayActionOn(e.Anim, AttackSlot(e.Gear), AttackVariant(AttackClips(e.Gear)))
-            : PlayActionOn(e.Anim, candidates == BasicAttackClips ? AttackVariant(candidates) : candidates);
+            ? PlayActionOn(deck, AttackSlot(e.Gear), AttackVariant(AttackClips(e.Gear)))
+            : PlayActionOn(deck, candidates == BasicAttackClips ? AttackVariant(candidates) : candidates);
         if (len <= 0) return;
         BeginEntityAction(e, len, rank, now);
-        QueueReturn(e.Anim, back, rank);
+        QueueReturn(deck, back, rank);
         if (candidates == BasicAttackClips && !e.IsNpc)
             e.CombatStanceUntil = e.ActionUntil + 3.0;
     }
 
-    private static string? ReturnClip(AnimationPlayer anim)
+    private static string? ReturnClip<T>(T deck) where T : IClipDeck
     {
-        string current = anim.CurrentAnimation;
-        bool loops = current.Length > 0
-                     && anim.GetAnimation(current) is { LoopMode: not Animation.LoopModeEnum.None };
-        string? clip = ClipPlan.ReturnTo(current, loops, TrackOf(anim)?.Loop ?? "");
-        return clip != null && anim.HasAnimation(clip) ? clip : null;
+        string? clip = ClipPlan.ReturnTo(deck.Current, deck.CurrentLoops, deck.LastLoop);
+        return clip != null && deck.Has(clip) ? clip : null;
     }
 
-    private static void QueueReturn(AnimationPlayer anim, string? clip, int rank)
+    private static void QueueReturn<T>(T deck, string? clip, int rank) where T : IClipDeck
     {
         if (clip == null || rank is ActionRankPosture or ActionRankDeath) return;
-        if (anim.PlaybackDefaultBlendTime != AnimBlend) anim.PlaybackDefaultBlendTime = AnimBlend;
-        anim.Queue(clip);
+        deck.Queue(clip, AnimBlend);
     }
 
     private static int StruckAnim(bool npc) =>
@@ -256,6 +272,7 @@ public partial class World
             return;
         }
         if (e.IsNpc && GD.Randi() % NpcFlinchOneIn != 0) return;
+        if (!e.IsNpc && e.Anim == null) return;
         PlaySkillAction(entityId, StruckAnim(e.IsNpc), StruckClips, ActionRankStruck);
     }
 

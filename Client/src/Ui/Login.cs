@@ -466,7 +466,7 @@ public partial class Login : Control
 
     private void OnServerList(List<LoginNet.ServerEntry> servers)
     {
-        foreach (Node c in _serverBox.GetChildren()) c.QueueFree();
+        foreach (Node c in _serverBox.Kids()) c.QueueFree();
         _serversReady = servers.Count > 0;
         if (servers.Count == 0)
         {
@@ -549,7 +549,7 @@ public partial class Login : Control
         _resuming = false;
         _loginPending = false;
         _serversReady = false;
-        foreach (Node c in _serverBox.GetChildren()) c.QueueFree();
+        foreach (Node c in _serverBox.Kids()) c.QueueFree();
         _serverPanel.Visible = false;
         _footer.OffsetRight = -12;
         _session.Visible = false;

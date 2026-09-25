@@ -84,7 +84,7 @@ public partial class World
     private void OnAuctionList(List<AuctionLot> list)
     {
         _auctionLots.Clear();
-        foreach (var c in _auctionList.GetChildren()) c.QueueFree();
+        foreach (var c in _auctionList.Kids()) c.QueueFree();
 
         int myId = Net.I.LastEnter.CharId;
         foreach (var lot in list)

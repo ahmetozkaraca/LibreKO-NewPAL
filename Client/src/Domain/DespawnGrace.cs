@@ -29,11 +29,14 @@ public sealed class DespawnGrace<T>
         return false;
     }
 
-    public void TakeExpired(double now, List<T> into)
+    public void TakeExpired(double now, List<T> into, int max)
     {
         _expired.Clear();
         foreach (var (id, parked) in _parked)
+        {
+            if (_expired.Count >= max) break;
             if (now >= parked.ExpiresAt) _expired.Add(id);
+        }
         foreach (int id in _expired)
             if (_parked.Remove(id, out var parked)) into.Add(parked.Item);
     }

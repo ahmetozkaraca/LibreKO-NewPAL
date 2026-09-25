@@ -1,4 +1,5 @@
-﻿using System.Buffers.Binary;
+﻿using System.Buffers;
+using System.Buffers.Binary;
 using System.Net;
 using System.Numerics;
 using System.Net.Sockets;
@@ -49,6 +50,92 @@ public class PacketFrameTests
 
         first.Should().NotBeSameAs(packet.GetFrame());
         first.Should().NotEqual(second);
+    }
+
+    [Fact]
+    public void WritingAFrameInPlaceMatchesTheAllocatingWrapper()
+    {
+        var cipher = new PacketCipher(new BigInteger(987654321));
+        var packet = Move(7);
+        var writer = new ArrayBufferWriter<byte>();
+
+        PacketProvider.WriteFrame(writer, packet, cipher, sequenceId: 3);
+        PacketProvider.WriteFrame(writer, packet, packetCipher: null, sequenceId: 0);
+
+        writer.WrittenSpan.ToArray().Should().Equal(
+            [.. PacketProvider.WrapPacket(packet, cipher, sequenceId: 3), .. packet.GetFrame()]);
+    }
+
+    [Fact]
+    public void AnEncryptedFrameWrittenInPlaceDecryptsBackToThePacket()
+    {
+        var cipher = new PacketCipher(new BigInteger(55555));
+        var packet = Move(9);
+        var writer = new ArrayBufferWriter<byte>();
+        PacketProvider.WriteFrame(writer, packet, cipher, sequenceId: 12);
+        var frame = writer.WrittenSpan;
+        var body = frame[(Packet.Header.Length + sizeof(short))..^Packet.Tail.Length].ToArray();
+        var wrapped = new Packet(body[0]);
+        wrapped.WriteBytes(body[1..]);
+
+        var (unwrapped, sequence) = PacketProvider.UnwrapPacket(wrapped, encrypted: true, cipher, asClient: true);
+
+        sequence.Should().Be(12u);
+        unwrapped.GetBytes().Should().Equal(packet.GetBytes());
+    }
+
+    [Fact]
+    public async Task ASendQueueFramesEverythingQueuedIntoOneWriteAndCountsWhatWaits()
+    {
+        var queue = new PacketSendQueue();
+        var packet = Move(3);
+        queue.TryEnqueue(packet).Should().BeTrue();
+        queue.TryEnqueue(packet).Should().BeTrue();
+        queue.Count.Should().Be(2);
+        var writes = new List<int>();
+
+        var drain = queue.DrainAsync(
+            TimeSpan.Zero,
+            TimeProvider.System,
+            () => false,
+            (batch, queued) => PacketProvider.WriteFrame(batch, queued, packetCipher: null, sequenceId: 0),
+            batch =>
+            {
+                writes.Add(batch.Length);
+                queue.Complete();
+                return Task.FromResult(true);
+            });
+        await drain.WaitAsync(ReadTimeout);
+
+        writes.Should().Equal(2 * packet.GetFrame().Length);
+        queue.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public void AFullSendQueueRefusesMorePackets()
+    {
+        var queue = new PacketSendQueue();
+        var packet = Move(4);
+        for (var i = 0; i < PacketSendQueue.Capacity; i++)
+            queue.TryEnqueue(packet).Should().BeTrue();
+
+        queue.TryEnqueue(packet).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ATokenBucketRefillsAtItsRateUpToItsCapacity()
+    {
+        var clock = new ManualClock();
+        var bucket = new TokenBucket(new TokenRate(2, 1), clock.GetTimestamp());
+
+        bucket.TryTake(clock.GetTimestamp(), clock).Should().BeTrue();
+        bucket.TryTake(clock.GetTimestamp(), clock).Should().BeTrue();
+        bucket.TryTake(clock.GetTimestamp(), clock).Should().BeFalse();
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        bucket.TryTake(clock.GetTimestamp(), clock).Should().BeTrue();
+        bucket.TryTake(clock.GetTimestamp(), clock).Should().BeTrue();
+        bucket.TryTake(clock.GetTimestamp(), clock).Should().BeFalse();
     }
 
     [Fact]

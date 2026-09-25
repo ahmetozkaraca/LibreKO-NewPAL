@@ -1,6 +1,5 @@
 ﻿using FluentAssertions;
 using LibreKO.Game.Configuration;
-using LibreKO.Game.Protocol.Writers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -52,12 +51,32 @@ public class GameServerSettingsTests
         interest.TieredMovement.Should().BeFalse();
         interest.BatchMovement.Should().BeFalse();
         interest.VisiblePlayerCap.Should().Be(InterestSettings.NoVisiblePlayerCap);
+        interest.AnnouncedCapLimit.Should().Be(InterestSettings.NoVisiblePlayerCap);
+        interest.BatchEffects.Should().BeFalse();
+        interest.CastingDistance.Should().Be(0f);
+        interest.NearRateHz.Should().Be(InterestSettings.EveryUpdateRate);
+        interest.ClanRankBoost.Should().Be(1f);
+        interest.EffectBytesPerSecond.Should().Be(InterestSettings.NoByteBudget);
+        interest.DroppableQueueLimit.Should().Be(InterestSettings.NeverDrop);
+        interest.ZoneDeathNoticesPerSecond.Should().Be(InterestSettings.UnlimitedNotices);
     }
 
     [Fact]
-    public void AVisiblePlayerCapBeyondTheRegionListIsRefusedAtStartup()
+    public void AVisiblePlayerCapOfTwoThousandIsAccepted()
     {
-        var read = () => Resolve(settings => settings.Interest.VisiblePlayerCap = VisibilityPacketWriter.RegionListMax + 1);
+        var interest = Resolve(settings =>
+        {
+            settings.Interest.VisiblePlayerCap = InterestSettings.MaxVisiblePlayerCap;
+            settings.Interest.AnnouncedCapLimit = InterestSettings.MaxVisiblePlayerCap;
+        }).Interest;
+
+        interest.VisiblePlayerCap.Should().Be(InterestSettings.MaxVisiblePlayerCap);
+    }
+
+    [Fact]
+    public void AVisiblePlayerCapBeyondTheMaximumIsRefusedAtStartup()
+    {
+        var read = () => Resolve(settings => settings.Interest.VisiblePlayerCap = InterestSettings.MaxVisiblePlayerCap + 1);
 
         read.Should().Throw<OptionsValidationException>()
             .Which.Message.Should().Contain(nameof(InterestSettings.VisiblePlayerCap));

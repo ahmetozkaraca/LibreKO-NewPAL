@@ -158,7 +158,7 @@ public partial class World
 
     private void RefreshRankRows()
     {
-        foreach (var c in _rankRows.GetChildren()) c.QueueFree();
+        foreach (var c in _rankRows.Kids()) c.QueueFree();
 
         var list = _rankNation == Nations.ElMorad ? _rankElmorad : _rankKarus;
         if (list.Count == 0)

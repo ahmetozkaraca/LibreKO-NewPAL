@@ -129,7 +129,7 @@ public partial class World
             return;
         }
 
-        if (e.Body.Position.DistanceTo(_self.Position) > TradeRange)
+        if (e.Pos.DistanceTo(_self.Position) > TradeRange)
         {
             CombatNotice($"{name} is too far away to trade.");
             return;

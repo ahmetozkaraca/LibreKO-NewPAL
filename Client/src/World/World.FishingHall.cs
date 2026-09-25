@@ -52,7 +52,7 @@ public partial class World
 
     private void OnFishingHallList(List<FishingHallEntry> list)
     {
-        foreach (var c in _fishHallList.GetChildren()) c.QueueFree();
+        foreach (var c in _fishHallList.Kids()) c.QueueFree();
         string myName = Net.I.LastEnter.Name ?? "";
         foreach (var e in list)
         {

@@ -63,6 +63,7 @@ public static class PacketTriage
         GameOpcodes.GS_MOVE,
         GameOpcodes.GS_NPC_MOVE,
         GameOpcodes.GS_MOVE_BATCH,
+        GameOpcodes.GS_EFFECT_BATCH,
         GameOpcodes.GS_ROTATE,
         GameOpcodes.GS_USER_INOUT,
         GameOpcodes.GS_NPC_INOUT,

@@ -53,7 +53,7 @@ public partial class World
 
     private void OnItemExchangeList(List<ItemExchangeRecipe> list)
     {
-        foreach (var c in _itemExchangeList.GetChildren()) c.QueueFree();
+        foreach (var c in _itemExchangeList.Kids()) c.QueueFree();
         foreach (var r in list)
         {
             var row = new PanelContainer();

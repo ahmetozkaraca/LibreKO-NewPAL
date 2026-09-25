@@ -21,6 +21,7 @@ public interface ICombatNotificationService
 
 public class CombatNotificationService(SessionManager sessionManager,
     InterestPolicy interestPolicy,
+    ZoneNoticeLimiter zoneNotices,
     ILogger<CombatNotificationService> logger) : ICombatNotificationService
 {
     public async Task SendDeathNoticeAsync(UserSession killer, UserSession victim)
@@ -32,12 +33,20 @@ public class CombatNotificationService(SessionManager sessionManager,
             killer.CharacterId, killer.Name, victim.CharacterId, victim.Name,
             victim.GetPosX, victim.GetPosZ);
 
+        var zoneWide = zoneNotices.TryTake(victim.ZoneId);
         foreach (var player in sessionManager.GetAll())
         {
-            if (player.ZoneId == victim.ZoneId)
+            if (player.ZoneId == victim.ZoneId && (zoneWide || Witnesses(player, killer, victim)))
                 await player.Client.SendPacket(packet);
         }
     }
+
+    private static bool Witnesses(UserSession player, UserSession killer, UserSession victim) =>
+        player.CharacterId == killer.CharacterId
+        || player.CharacterId == victim.CharacterId
+        || PvpRules.SharesPartyWith(player, killer)
+        || PvpRules.SharesPartyWith(player, victim)
+        || player.Interest.Visible.Contains(victim.CharacterId);
 
     public async Task SendHpChangeAsync(UserSession session, int attackerId = -1)
     {

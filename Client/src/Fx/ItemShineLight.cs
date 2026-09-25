@@ -32,7 +32,7 @@ public partial class ItemShineLight : OmniLight3D
     public static void Refresh(Node3D body)
     {
         ItemShineLight? light = null;
-        foreach (var child in body.GetChildren())
+        foreach (var child in body.Kids())
             if (child is ItemShineLight existing) { light = existing; break; }
         var sources = new List<ItemShineDriver>();
         Collect(body, sources);
@@ -69,13 +69,13 @@ public partial class ItemShineLight : OmniLight3D
     {
         if (node is FxInstance or FxWeaponGlow) return;
         if (node is ItemShineDriver shine && shine.Level > 0) sources.Add(shine);
-        foreach (var child in node.GetChildren()) Collect(child, sources);
+        foreach (var child in node.Kids()) Collect(child, sources);
     }
 
     public static void MarkScenery(Node node)
     {
         if (node is VisualInstance3D visual) visual.Layers |= SceneryLayer;
-        foreach (var child in node.GetChildren()) MarkScenery(child);
+        foreach (var child in node.Kids()) MarkScenery(child);
     }
 
     public void SetDetail(bool near)

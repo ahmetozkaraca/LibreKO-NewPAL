@@ -59,7 +59,7 @@ public partial class World
 
         Vector3 pos;
         if (sourceId != _myId && _ents.TryGetValue(sourceId, out var e))
-            pos = e.Body.Position - new Vector3(0, e.Lift, 0);
+            pos = e.Pos - new Vector3(0, e.Lift, 0);
         else
             pos = _self.Position - new Vector3(0, _selfLift, 0);
 
@@ -235,7 +235,7 @@ public partial class World
 
     private void RefreshLootWindow()
     {
-        foreach (var c in _lootListBox.GetChildren()) c.QueueFree();
+        foreach (var c in _lootListBox.Kids()) c.QueueFree();
         for (int i = 0; i < _lootEntries.Count; i++)
             _lootListBox.AddChild(BuildLootRow(i, _lootEntries[i]));
     }

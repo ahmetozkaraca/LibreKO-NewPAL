@@ -9,8 +9,6 @@ public enum MoveClaim : byte
 
 public sealed class MoveFanoutState<TMove> where TMove : struct
 {
-    private const long DueSlackDivisor = 5;
-
     private readonly Lock _sync = new();
     private readonly Dictionary<int, Delivery> _deliveries = [];
     private long _version;
@@ -35,11 +33,11 @@ public sealed class MoveFanoutState<TMove> where TMove : struct
         if (delivery.Version == _version)
             return MoveClaim.Current;
 
-        if (interval > InterestPolicy.EveryUpdate && now < delivery.DueAt - interval / DueSlackDivisor)
+        var dueAt = delivery.DueAt;
+        if (!InterestPolicy.TryClaim(ref dueAt, interval, now))
             return MoveClaim.NotDue;
 
-        var nextDue = now - delivery.DueAt < interval ? delivery.DueAt + interval : now + interval;
-        _deliveries[viewerId] = new Delivery(_version, nextDue);
+        _deliveries[viewerId] = new Delivery(_version, dueAt);
         return MoveClaim.Due;
     }
 

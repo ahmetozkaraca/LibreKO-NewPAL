@@ -213,7 +213,7 @@ public partial class World
 
     private static void ClearChildren(Node parent)
     {
-        foreach (var c in parent.GetChildren())
+        foreach (var c in parent.Kids())
         {
             parent.RemoveChild(c);
             c.QueueFree();

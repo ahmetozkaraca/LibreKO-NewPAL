@@ -82,7 +82,7 @@ public partial class World
     private void OnDuelList(List<DuelEntry> list)
     {
         string myName = Net.I.LastEnter.Name;
-        foreach (var c in _duelList.GetChildren()) c.QueueFree();
+        foreach (var c in _duelList.Kids()) c.QueueFree();
         foreach (var d in list)
         {
             var row = new PanelContainer();

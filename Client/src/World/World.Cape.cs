@@ -307,7 +307,7 @@ public partial class World
 
     private void BuildCapeCatalogue()
     {
-        foreach (var c in _capePatternRow.GetChildren()) c.QueueFree();
+        foreach (var c in _capePatternRow.Kids()) c.QueueFree();
 
         var patterns = new SortedSet<int>();
         foreach (var (_, def) in Cape.Catalogue)
@@ -337,13 +337,13 @@ public partial class World
     {
         _capePattern = pattern;
         int index = 0;
-        foreach (var child in _capePatternRow.GetChildren())
+        foreach (var child in _capePatternRow.Kids())
         {
             if (child is Button b) b.ButtonPressed = index == pattern || (pattern < 0 && index == 0);
             index++;
         }
 
-        foreach (var c in _capeColourGrid.GetChildren()) c.QueueFree();
+        foreach (var c in _capeColourGrid.Kids()) c.QueueFree();
         int myRank = CapeRankOf(_capeMyClan);
 
         var ids = new List<int>();
@@ -404,7 +404,7 @@ public partial class World
         foreach (var (id, d) in Cape.Catalogue)
             if (d.M == def.M && (d.Price > 0 || d.Points > 0)) ids.Add(id);
         ids.Sort();
-        foreach (var child in _capeColourGrid.GetChildren())
+        foreach (var child in _capeColourGrid.Kids())
         {
             if (child is Button b && index < ids.Count) b.ButtonPressed = ids[index] == capeId;
             index++;

@@ -29,7 +29,7 @@ public partial class World
     {
         var skel = FindFirst<Skeleton3D>(body);
         if (skel == null) return;
-        foreach (var old in skel.GetChildren())
+        foreach (var old in skel.Kids())
             if (old is BoneAttachment3D ba
                 && ba.Name.ToString().StartsWith(HandFxNodePrefix, System.StringComparison.Ordinal))
             {
@@ -60,9 +60,7 @@ public partial class World
                 var attach = new BoneAttachment3D { Name = $"{HandFxNodePrefix}{hand}_{part.Fx}" };
                 skel.AddChild(attach);
                 attach.BoneIdx = part.Bone;
-                var spawned = Fx.Spawn(part.Fx, attach, part.Pos, oneShot: false,
-                                       sizeScale: part.Scale);
-                if (spawned != null) CullAttachedFx(spawned);
+                Fx.Spawn(part.Fx, attach, part.Pos, oneShot: false, sizeScale: part.Scale);
             }
         }
     }

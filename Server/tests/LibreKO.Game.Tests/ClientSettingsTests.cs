@@ -2,11 +2,14 @@
 using LibreKO.Common.Domain.Entities;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
+using LibreKO.Common.Gameplay;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.World;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 
 namespace LibreKO.Game.Tests;
@@ -15,6 +18,54 @@ public class ClientSettingsTests : GameTestBase
 {
     private const byte SubGetLanguage = 1;
     private const byte SubSetLanguage = 2;
+
+    [Fact]
+    public async Task AdvertisingEffectBatchesTurnsThemOnWithoutAReply()
+    {
+        var (coordinator, session, client, sent) = CreateHarness();
+
+        await coordinator.HandleAsync(client, Request(ClientSettingsPacketCoordinator.SubCapabilities,
+            p => p.WriteUInt((uint)(ClientCapabilities.MoveBatch | ClientCapabilities.EffectBatch))));
+
+        session.Interest.AcceptsMoveBatch.Should().BeTrue();
+        session.Interest.AcceptsEffectBatch.Should().BeTrue();
+        sent.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(500, 500)]
+    [InlineData(0, 1)]
+    [InlineData(60000, InterestSettings.MaxVisiblePlayerCap)]
+    public async Task AnAnnouncedVisibleCapIsKeptWithinTheSupportedRange(int requested, int kept)
+    {
+        var (coordinator, session, client, sent) = CreateHarness();
+
+        await coordinator.HandleAsync(client, Request(ClientSettingsPacketCoordinator.SubVisibleCap,
+            p => p.WriteUShort((ushort)requested)));
+
+        session.Interest.AnnouncedCap.Should().Be(kept);
+        sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ANewCapBringsTheNextVisibleRefreshForward()
+    {
+        var (coordinator, session, client, _) = CreateHarness();
+        session.Interest.Visible.Reconcile(_ => [], refreshAt: long.MaxValue - 1, _ => { });
+
+        await coordinator.HandleAsync(client, Request(ClientSettingsPacketCoordinator.SubVisibleCap, p => p.WriteUShort(300)));
+
+        session.Interest.Visible.RefreshDue(new ManualClock().GetTimestamp()).Should().BeTrue();
+    }
+
+    private static Packet Request(byte sub, Action<Packet> body)
+    {
+        var packet = new Packet(GameOpcodes.GS_CLIENT_SETTINGS);
+        packet.WriteByte(sub);
+        body(packet);
+        packet.ResetOffset();
+        return packet;
+    }
 
     [Fact]
     public async Task SetLanguage_StoresItOnTheSessionAndEchoesAcceptance()
@@ -118,6 +169,7 @@ public class ClientSettingsTests : GameTestBase
 
         var coordinator = new ClientSettingsPacketCoordinator(
             sessionManager,
+            new InterestPolicy(Options.Create(new GameServerSettings()), new ManualClock()),
             Substitute.For<ILogger<ClientSettingsPacketCoordinator>>());
 
         return (coordinator, session, client, sent);

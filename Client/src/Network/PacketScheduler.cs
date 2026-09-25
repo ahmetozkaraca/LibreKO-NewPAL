@@ -31,7 +31,7 @@ public sealed class PacketScheduler<T>
         _world.Enqueue(entry);
     }
 
-    public void Drain(Action<T> handle, FrameBudget budget)
+    public void Drain(Action<T> handle, FrameBudget budget, Func<T, FrameBudget, bool>? ready = null)
     {
         while (_barriers.TryPeek(out long barrier))
         {
@@ -45,6 +45,7 @@ public sealed class PacketScheduler<T>
         int handled = 0;
         while (_world.TryPeek(out var head) && budget.Allows(handled, head.ArrivedAt))
         {
+            if (ready != null && !ready(head.Item, budget)) return;
             handle(_world.Dequeue().Item);
             handled++;
         }

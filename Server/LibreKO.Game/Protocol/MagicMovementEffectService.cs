@@ -18,6 +18,7 @@ public class MagicMovementEffectService(
     IGameDataService gameDataService,
     IWorldMovementService worldMovementService,
     IStealthService stealthService,
+    WorldEventFanout worldEvents,
     ILogger<MagicMovementEffectService> logger) : IMagicMovementEffectService
 {
     private const short NoClan = 0;
@@ -46,15 +47,7 @@ public class MagicMovementEffectService(
             return;
         }
 
-        await sessionManager.Regions.SendToRegion(
-            caster,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                targetId,
-                data),
-            excludeSender: false);
+        worldEvents.Magic(caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, targetId, data);
     }
 
     private async Task<bool> UnhandledAsync(MagicWarpType warpType, int skillId, UserSession caster, MagicCharge charge)

@@ -27,6 +27,19 @@ public partial class MiniMap : Control
     public static float PanelHeight => Collapsed ? HeaderSize : TotalHeight;
     private const float MapInset = 0f;
     private const float Diameter = SquareSize - MapInset * 2f;
+    private const float ArrowTip = 9f;
+    private const float ArrowWing = 6f;
+    private const float ArrowNotch = 2.5f;
+    private const float ArrowOutline = 1.4f;
+    private const float ArrowOutlineAlpha = 0.75f;
+    private const float BlipOutline = 1.2f;
+    private const int NoMapFontSize = 13;
+    private static readonly Vector2 NoMapOffset = new(-44f, 4f);
+    private const float RingGap = 1.5f;
+    private const float RingWidth = 2f;
+    private const float EdgeBlipScale = 0.8f;
+    private const float EdgeBlipAlpha = 0.65f;
+    private const float EdgeInset = 7f;
     private static readonly float[] ZoomRadii = { 64f, 100f, 150f, 220f, 320f, 460f };
     private int _zoomIndex = 2;
 
@@ -51,8 +64,9 @@ public partial class MiniMap : Control
 
     private float _koX, _koZ, _headingDeg;
     private readonly List<Blip> _blips = new();
-    private readonly List<(Vector2 At, Blip Blip)> _rings = new();
-    private readonly DiscBatch _discs = new();
+    private readonly BlipPacker _packer = new();
+    private BlipLayer _blipLayer = null!;
+    private HeadingArrow _arrow = null!;
     private Vector2? _center;
     private string _shownCoords = "";
 
@@ -87,6 +101,10 @@ public partial class MiniMap : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         AddChild(_overlay);
+        _blipLayer = new BlipLayer();
+        _overlay.AddChild(_blipLayer);
+        _arrow = new HeadingArrow(ArrowTip, ArrowWing, ArrowNotch, ArrowOutline, ArrowOutlineAlpha);
+        _overlay.AddChild(_arrow);
 
         _zoneLabel = UiTheme.Heading(Platform.TouchUi ? 16 : 13, "—");
         _zoneLabel.Position = Platform.TouchUi
@@ -220,6 +238,8 @@ public partial class MiniMap : Control
             _mapTex = null;
             MapSource = "none";
             _discMat.SetShaderParameter("map_tex", new Variant());
+            _overlay.QueueRedraw();
+            RefreshOverlay();
             return;
         }
         _worldExtent = hm.WorldExtent;
@@ -230,6 +250,8 @@ public partial class MiniMap : Control
         _discMat.SetShaderParameter("map_tex", _mapTex);
         _hasMap = true;
         ApplyZoom();
+        _overlay.QueueRedraw();
+        RefreshOverlay();
     }
 
     private static string BakedMapPath(string stem) =>
@@ -266,14 +288,14 @@ public partial class MiniMap : Control
             _shownCoords = coords;
             _coordLabel.Text = coords;
         }
-        _overlay.QueueRedraw();
+        RefreshOverlay();
     }
 
     private void Zoom(int dir)
     {
         _zoomIndex = Mathf.Clamp(_zoomIndex + dir, 0, ZoomRadii.Length - 1);
         ApplyZoom();
-        _overlay.QueueRedraw();
+        RefreshOverlay();
     }
 
     private float ViewRadiusWorld => ZoomRadii[_zoomIndex];
@@ -414,73 +436,50 @@ public partial class MiniMap : Control
         return false;
     }
 
-    private void DrawOverlay(Control c)
+    private void RefreshOverlay()
     {
-        var size = c.Size;
-        var ctr = size * 0.5f;
-        float radius = Diameter * 0.5f;
-
-        if (!_hasMap)
-        {
-            var noMap = "No map data";
-            var font = c.GetThemeDefaultFont();
-            c.DrawString(font, ctr + new Vector2(-44, 4), noMap, HorizontalAlignment.Left, -1, 13,
-                UiTheme.TextLo);
-        }
-        else
-        {
-            DrawBlips(c, ctr, radius);
-            DrawPlayer(c, ctr);
-        }
+        _blipLayer.Visible = _hasMap;
+        _arrow.Visible = _hasMap;
+        if (!_hasMap) return;
+        var ctr = _overlay.Size * 0.5f;
+        PackBlips(ctr);
+        _blipLayer.Show(_packer);
+        _arrow.Point(ctr, _headingDeg);
     }
 
-    private void DrawBlips(Control c, Vector2 ctr, float radius)
+    private void PackBlips(Vector2 ctr)
     {
         float pxw = PxPerWorld;
-        float min = 7f, maxX = c.Size.X - 7f, maxY = c.Size.Y - 7f;
-        _discs.Clear();
-        _rings.Clear();
+        var size = _overlay.Size;
+        float min = EdgeInset, maxX = size.X - EdgeInset, maxY = size.Y - EdgeInset;
+        _packer.Clear();
         foreach (var b in _blips)
         {
-            float dx = (b.X - _koX) * pxw;
-            float dy = -(b.Z - _koZ) * pxw;
-            var p = ctr + new Vector2(dx, dy);
+            var p = ctr + new Vector2((b.X - _koX) * pxw, -(b.Z - _koZ) * pxw);
             bool clamped = p.X < min || p.X > maxX || p.Y < min || p.Y > maxY;
             if (clamped)
             {
                 if (!b.Edge) continue;
                 p = new Vector2(Mathf.Clamp(p.X, min, maxX), Mathf.Clamp(p.Y, min, maxY));
-                _discs.Add(p, b.Radius * 0.8f, new Color(b.Color, 0.65f));
-                continue;
+                _packer.AddDisc(p, b.Radius * EdgeBlipScale, new Color(b.Color, EdgeBlipAlpha), 0f);
             }
-            if (b.Hollow)
-            {
-                _rings.Add((p, b));
-            }
-            else
-            {
-                _discs.Add(p, b.Radius + 1.2f, new Color(0, 0, 0, 0.7f));
-                _discs.Add(p, b.Radius, b.Color);
-            }
+            else if (!b.Hollow)
+                _packer.AddDisc(p, b.Radius, b.Color, BlipOutline);
         }
-        if (_discs.Discs > 0)
-            RenderingServer.CanvasItemAddTriangleArray(c.GetCanvasItem(), _discs.Indices, _discs.Points, _discs.Colors);
-        foreach (var (p, b) in _rings)
-            c.DrawArc(p, b.Radius + 1.5f, 0, Mathf.Tau, 20, b.Color, 2f, true);
+        foreach (var b in _blips)
+        {
+            if (!b.Hollow) continue;
+            var p = ctr + new Vector2((b.X - _koX) * pxw, -(b.Z - _koZ) * pxw);
+            if (p.X < min || p.X > maxX || p.Y < min || p.Y > maxY) continue;
+            _packer.AddRing(p, b.Radius + RingGap, b.Color, RingWidth);
+        }
     }
 
-    private void DrawPlayer(Control c, Vector2 ctr)
+    private void DrawOverlay(Control c)
     {
-        float a = Mathf.DegToRad(_headingDeg);
-        Vector2 Rot(Vector2 v) => new(v.X * Mathf.Cos(a) - v.Y * Mathf.Sin(a),
-                                      v.X * Mathf.Sin(a) + v.Y * Mathf.Cos(a));
-        var tip = ctr + Rot(new Vector2(0, -9f));
-        var bl = ctr + Rot(new Vector2(-6f, 6f));
-        var br = ctr + Rot(new Vector2(6f, 6f));
-        var notch = ctr + Rot(new Vector2(0, 2.5f));
-        c.DrawColoredPolygon(new[] { tip, bl, notch }, UiTheme.Self);
-        c.DrawColoredPolygon(new[] { tip, notch, br }, UiTheme.Self.Darkened(0.18f));
-        c.DrawPolyline(new[] { tip, bl, notch, br, tip }, new Color(0, 0, 0, 0.75f), 1.4f, true);
+        if (_hasMap) return;
+        c.DrawString(c.GetThemeDefaultFont(), c.Size * 0.5f + NoMapOffset, "No map data",
+            HorizontalAlignment.Left, -1, NoMapFontSize, UiTheme.TextLo);
     }
 
     private sealed partial class Overlay : Control

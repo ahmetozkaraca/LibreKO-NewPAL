@@ -268,7 +268,7 @@ public partial class FormScaler : Node
     private Vector2 ContentSize()
     {
         var max = Vector2.Zero;
-        foreach (var child in Target.GetChildren())
+        foreach (var child in Target.Kids())
             if (child is Control c && c.Visible)
                 max = new Vector2(Mathf.Max(max.X, c.Size.X), Mathf.Max(max.Y, c.Size.Y));
         return max;
@@ -277,20 +277,12 @@ public partial class FormScaler : Node
 
 public partial class SettingsPanel : CanvasLayer
 {
-    private static readonly Vector2I[] Resolutions =
-    {
-        new(1280, 720), new(1366, 768), new(1600, 900), new(1920, 1080), new(2560, 1440),
-    };
-
-    private const int TabWidth = 560;
+    private const int TabWidth = 760;
     private const int TabHeight = 660;
     private const int TouchScreenMargin = 10;
+    private const int RowLabelWidth = 160;
 
-    private OptionButton _mode = null!;
     private OptionButton _language = null!;
-    private OptionButton _res = null!;
-    private CheckButton _vsync = null!;
-    private OptionButton _fps = null!;
     private HSlider _uiScale = null!;
     private HSlider _nameScale = null!;
     private HSlider _camTurnSpeed = null!, _camEdgeSpeed = null!;
@@ -340,6 +332,9 @@ public partial class SettingsPanel : CanvasLayer
         title.AddThemeFontSizeOverride("font_size", 22);
         outer.AddChild(title);
 
+        _draft = Config.Graphics;
+        outer.AddChild(BuildPresetRow());
+
         var tabs = new TabContainer
         {
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
@@ -350,42 +345,56 @@ public partial class SettingsPanel : CanvasLayer
             var room = GetViewport().GetVisibleRect().Size;
             tabs.CustomMinimumSize = new Vector2(
                 Mathf.Min(TabWidth + 40, room.X - 80),
-                Mathf.Min(TabHeight + 60, room.Y - 170));
+                Mathf.Min(TabHeight + 60, room.Y - 210));
         }
         outer.AddChild(tabs);
 
         BuildDisplayTab(Tab(tabs, "Display"));
         BuildGraphicsTab(Tab(tabs, "Graphics"));
+        BuildCharactersTab(Tab(tabs, "Characters"));
         BuildEffectsTab(Tab(tabs, "Effects"));
+        BuildInterfaceTab(Tab(tabs, "Interface"));
         BuildControlsTab(Tab(tabs, "Controls"));
         BuildKeysTab(Tab(tabs, "Keys"));
         BuildPadTab(Tab(tabs, "Joypad"));
         BuildSoundTab(Tab(tabs, "Sound"));
+        Refresh();
 
         var btns = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         btns.AddThemeConstantOverride("separation", 12);
         outer.AddChild(btns);
         var apply = new Button { Text = "Apply", CustomMinimumSize = ActionButtonSize };
-        apply.Pressed += () =>
-        {
-            Config.SetVideo((Config.VideoMode)_mode.Selected, Resolutions[_res.Selected].X,
-                            Resolutions[_res.Selected].Y, _vsync.ButtonPressed);
-            Config.SetGraphics(CollectGraphics(), (Config.FpsCap)_fps.Selected);
-            Config.SetEffects(_fxAmbient.ButtonPressed, _fxNumbers.ButtonPressed, _fxCombatLog.ButtonPressed);
-            Config.SetControls((float)_camTurnSpeed.Value, _camEdgePan.ButtonPressed, (float)_camEdgeSpeed.Value);
-            if (_moveStick != null && _lookStick != null)
-                Config.SetStickSensitivity((float)_moveStick.Value, (float)_lookStick.Value);
-            Config.SetUiScale((float)_uiScale.Value);
-            Config.SetNamePlateScale((float)_nameScale.Value);
-            ApplyLanguage();
-            Config.SetAudio(_sndOn.ButtonPressed, Config.AudioMuted, (float)_volMaster.Value,
-                            (float)_volMusic.Value, (float)_volSfx.Value,
-                            (float)_volUi.Value, (float)_volVoice.Value);
-        };
+        apply.Pressed += ApplyAll;
         btns.AddChild(apply);
         var close = new Button { Text = "Close", CustomMinimumSize = ActionButtonSize };
-        close.Pressed += QueueFree;
+        close.Pressed += Close;
         btns.AddChild(close);
+    }
+
+    private void ApplyAll()
+    {
+        ApplyVideo();
+        Config.SetGraphics(_draft, Selected<Config.FpsCap>(_fps), Selected<Config.FpsCap>(_backgroundFps));
+        _draft = Config.Graphics;
+        Refresh();
+        Config.SetTone((float)_brightness.Value, (float)_contrast.Value);
+        Config.SetEffects(_fxAmbient.ButtonPressed, _fxNumbers.ButtonPressed, _fxCombatLog.ButtonPressed);
+        Config.SetControls((float)_camTurnSpeed.Value, _camEdgePan.ButtonPressed, (float)_camEdgeSpeed.Value);
+        if (_moveStick != null && _lookStick != null)
+            Config.SetStickSensitivity((float)_moveStick.Value, (float)_lookStick.Value);
+        Config.SetUiScale((float)_uiScale.Value);
+        Config.SetNamePlateScale((float)_nameScale.Value);
+        Config.SetPerfOverlay(Selected<PerfOverlayMode>(_overlay));
+        ApplyLanguage();
+        Config.SetAudio(_sndOn.ButtonPressed, Config.AudioMuted, (float)_volMaster.Value,
+                        (float)_volMusic.Value, (float)_volSfx.Value,
+                        (float)_volUi.Value, (float)_volVoice.Value);
+    }
+
+    private void Close()
+    {
+        if (_countdown.Active) RevertVideo();
+        QueueFree();
     }
 
     private static Vector2 ActionButtonSize =>
@@ -406,80 +415,6 @@ public partial class SettingsPanel : CanvasLayer
 
         Config.SetLanguage(chosen);
         Net.I?.SendLanguage(chosen);
-    }
-
-    private void BuildDisplayTab(VBoxContainer vb)
-    {
-        vb.AddChild(Row("Language", _language = new OptionButton()));
-        foreach (var (language, label) in LanguageChoices)
-            _language.AddItem(label, (int)language);
-        _language.Selected = Array.FindIndex(LanguageChoices, c => c.Language == Config.Language);
-        if (_language.Selected < 0)
-            _language.Selected = 0;
-
-        var windowRow = Row("Window", _mode = new OptionButton());
-        windowRow.Visible = Platform.PointerUi;
-        vb.AddChild(windowRow);
-        _mode.AddItem("Windowed", 0);
-        _mode.AddItem("Borderless Fullscreen", 1);
-        _mode.AddItem("Fullscreen", 2);
-        _mode.Selected = (int)Config.WindowMode;
-        _mode.ItemSelected += _ => _res.Disabled = _mode.Selected != 0;
-
-        var resRow = Row("Resolution", _res = new OptionButton());
-        resRow.Visible = Platform.PointerUi;
-        vb.AddChild(resRow);
-        int sel = 0;
-        for (int i = 0; i < Resolutions.Length; i++)
-        {
-            _res.AddItem($"{Resolutions[i].X} x {Resolutions[i].Y}", i);
-            if (Resolutions[i].X == Config.WinWidth && Resolutions[i].Y == Config.WinHeight) sel = i;
-        }
-        _res.Selected = sel;
-        _res.Disabled = Config.WindowMode != Config.VideoMode.Windowed;
-
-        _uiScale = new HSlider
-        {
-            MinValue = Config.UiScaleMin, MaxValue = Config.UiScaleMax, Step = Config.UiScaleStep,
-            Value = Config.UiScale, CustomMinimumSize = new Vector2(0, 18),
-        };
-        var scaleValue = new Label
-        {
-            Text = UiScaleText(Config.UiScale),
-            CustomMinimumSize = new Vector2(52, 0),
-        };
-        _uiScale.ValueChanged += v => scaleValue.Text = UiScaleText((float)v);
-        var scaleRow = Row("UI Size", _uiScale);
-        scaleRow.AddChild(scaleValue);
-        scaleRow.TooltipText = "Scales every menu, window and HUD element. Larger values suit small or touch screens.";
-        vb.AddChild(scaleRow);
-
-        _nameScale = new HSlider
-        {
-            MinValue = Config.NamePlateScaleMin, MaxValue = Config.NamePlateScaleMax, Step = Config.NamePlateScaleStep,
-            Value = Config.NamePlateScale, CustomMinimumSize = new Vector2(0, 18),
-        };
-        var nameScaleValue = new Label
-        {
-            Text = UiScaleText(Config.NamePlateScale),
-            CustomMinimumSize = new Vector2(52, 0),
-        };
-        _nameScale.ValueChanged += v => nameScaleValue.Text = UiScaleText((float)v);
-        var nameScaleRow = Row("Name Size", _nameScale);
-        nameScaleRow.AddChild(nameScaleValue);
-        nameScaleRow.TooltipText = "Size of the names over characters, monsters and NPCs.";
-        vb.AddChild(nameScaleRow);
-
-        var vsyncRow = Row("V-Sync", _vsync = new CheckButton { ButtonPressed = Config.VSync });
-        vsyncRow.Visible = Platform.PointerUi;
-        vsyncRow.TooltipText = "Caps the frame rate to your monitor's refresh rate. Turn it off to see "
-                               + "what the other graphics settings are actually doing.";
-        vb.AddChild(vsyncRow);
-
-        vb.AddChild(Row("FPS Limit", _fps = new OptionButton()));
-        foreach (var (label, id) in new[] { ("Unlimited", 0), ("30", 1), ("60", 2), ("120", 3), ("144", 4), ("240", 5) })
-            _fps.AddItem(label, id);
-        _fps.Selected = (int)Config.FpsLimit;
     }
 
     private void BuildControlsTab(VBoxContainer vb)
@@ -564,7 +499,7 @@ public partial class SettingsPanel : CanvasLayer
         if (CaptureBindKey(key)) { GetViewport().SetInputAsHandled(); return; }
         if (key.Keycode != Key.Escape) return;
         GetViewport().SetInputAsHandled();
-        QueueFree();
+        Close();
     }
 
     private static VBoxContainer Tab(TabContainer tabs, string name)
@@ -595,13 +530,11 @@ public partial class SettingsPanel : CanvasLayer
         return row;
     }
 
-    private static string UiScaleText(float scale) => $"{scale * 100f:F0}%";
-
     private static HBoxContainer Row(string label, Control control)
     {
         var hb = new HBoxContainer();
         hb.AddThemeConstantOverride("separation", 10);
-        hb.AddChild(new Label { Text = label, CustomMinimumSize = new Vector2(110, 0) });
+        hb.AddChild(new Label { Text = label, CustomMinimumSize = new Vector2(RowLabelWidth, 0) });
         control.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         hb.AddChild(control);
         return hb;

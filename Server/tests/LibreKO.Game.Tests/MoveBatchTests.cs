@@ -58,7 +58,7 @@ public class MoveBatchTests
         var world = BatchingWorld();
         var viewer = world.Join(1, X, Z);
         var coordinator = new ClientSettingsPacketCoordinator(
-            world.Sessions, Substitute.For<ILogger<ClientSettingsPacketCoordinator>>());
+            world.Sessions, world.Policy, Substitute.For<ILogger<ClientSettingsPacketCoordinator>>());
         var packet = new Packet(GameOpcodes.GS_CLIENT_SETTINGS);
         packet.WriteByte(ClientSettingsPacketCoordinator.SubCapabilities);
         packet.WriteUInt((uint)capabilities);

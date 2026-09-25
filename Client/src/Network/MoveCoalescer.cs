@@ -13,6 +13,8 @@ public sealed class MoveCoalescer<TMove>
     private readonly List<Slot> _slots = new();
     private int _head;
 
+    public bool IsEmpty => _slotOf.Count == 0;
+
     public void Add(int id, TMove move, long now)
     {
         if (_slotOf.TryGetValue(id, out int index))

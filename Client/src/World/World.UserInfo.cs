@@ -59,7 +59,7 @@ public partial class World
 
     private void ClearUserInfoRows()
     {
-        foreach (var c in _userInfoRows.GetChildren()) c.QueueFree();
+        foreach (var c in _userInfoRows.Kids()) c.QueueFree();
     }
 
     private void OnUserInformation(bool accepted, Net.UserInformation info)

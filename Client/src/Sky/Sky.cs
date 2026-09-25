@@ -20,6 +20,7 @@ public partial class Sky : Node3D
     private Weather _lastWeather = Weather.Sunny;
     private float _flash;
     private float _nextBolt = 5f;
+    private bool _precipAllowed = true;
     public float Wetness { get; private set; }
     public float SunShine { get; private set; }
 
@@ -64,6 +65,10 @@ public partial class Sky : Node3D
     private const float MoonOvercastHaze = 0.6f;
 
     private const double MsPerSecond = 1000.0;
+    private const int RainAmount = 2200;
+    private const int SnowAmount = 700;
+    private const float BaseContrast = 1.12f;
+    private const float BaseBrightness = 1.0f;
     private const string MoonTexPath = "res://assets/sky/moon.png";
     private const float FogFullDensity = 1f;
     private const double UniformInterval = 0.25;
@@ -130,8 +135,8 @@ public partial class Sky : Node3D
             FogAerialPerspective = 0.18f,
             FogSkyAffect = 0.1f,
             AdjustmentEnabled = true,
-            AdjustmentBrightness = 1.0f,
-            AdjustmentContrast = 1.12f,
+            AdjustmentBrightness = BaseBrightness,
+            AdjustmentContrast = BaseContrast,
             AdjustmentSaturation = 1.18f,
         };
         _we = new WorldEnvironment { Environment = _env };
@@ -162,6 +167,7 @@ public partial class Sky : Node3D
         AddChild(_snow);
 
         ApplyGraphics();
+        Config.ToneChanged += ApplyTone;
     }
 
     public override void _Process(double delta)
@@ -199,10 +205,32 @@ public partial class Sky : Node3D
             _ => DirectionalLight3D.ShadowMode.Parallel4Splits,
         };
         _sun.DirectionalShadowBlendSplits = tier.Splits > 1;
-        _sun.DirectionalShadowMaxDistance = tier.MaxDistance;
+        _sun.DirectionalShadowMaxDistance = Config.ShadowDistance;
         _sun.ShadowBlur = tier.Blur;
         _pcss = tier.Pcss;
         _moon.ShadowEnabled = false;
+        var radiance = GraphicsRules.Radiance(Config.Graphics.Textures);
+        if (_env.Sky.RadianceSize != radiance) _env.Sky.RadianceSize = radiance;
+        ApplyTone();
+        ApplyWeatherDensity();
+    }
+
+    public override void _ExitTree() => Config.ToneChanged -= ApplyTone;
+
+    private void ApplyTone()
+    {
+        _env.AdjustmentBrightness = BaseBrightness * Config.Brightness;
+        _env.AdjustmentContrast = BaseContrast * Config.Contrast;
+    }
+
+    private void ApplyWeatherDensity()
+    {
+        float density = Config.WeatherDensity;
+        _precipAllowed = density > 0f;
+        int rain = GraphicsRules.PrecipAmount(RainAmount, density);
+        int snow = GraphicsRules.PrecipAmount(SnowAmount, density);
+        if (_rain.Amount != rain) _rain.Amount = rain;
+        if (_snow.Amount != snow) _snow.Amount = snow;
     }
 
     private void Push(Slot slot, string name, Vector4 packed, Variant value, float epsilon)
@@ -324,8 +352,8 @@ public partial class Sky : Node3D
         _env.VolumetricFogAlbedo = new Color(0.16f, 0.18f, 0.24f).Lerp(new Color(0.92f, 0.90f, 0.86f), amb);
 
         bool rain = weather == Weather.Rainy, snow = weather == Weather.Snow;
-        _rain.Emitting = rain;
-        _snow.Emitting = snow;
+        _rain.Emitting = rain && _precipAllowed;
+        _snow.Emitting = snow && _precipAllowed;
         _wetTarget = rain ? 1f : 0f;
         _env.SsrEnabled = false;
         if (rain || snow)
@@ -385,7 +413,7 @@ public partial class Sky : Node3D
 
         return new GpuParticles3D
         {
-            Amount = rain ? 2200 : 700,
+            Amount = rain ? RainAmount : SnowAmount,
             Lifetime = rain ? 1.1 : 6.0,
             Emitting = false,
             ProcessMaterial = pm,

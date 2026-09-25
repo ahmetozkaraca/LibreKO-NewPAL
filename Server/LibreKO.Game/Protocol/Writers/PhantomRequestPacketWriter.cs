@@ -18,15 +18,20 @@ public static class PhantomRequestPacketWriter
         return packet;
     }
 
-    public static Packet Magic(MagicProcessOpcode opcode, int skillId, int casterId, int targetId)
+    public static Packet Magic(MagicProcessOpcode opcode, int skillId, int casterId, int targetId, int centreX = 0, int centreZ = 0)
     {
         var packet = new Packet(GameOpcodes.GS_MAGIC_PROCESS);
         packet.WriteByte((byte)opcode);
         packet.WriteInt(skillId);
         packet.WriteInt(casterId);
         packet.WriteInt(targetId);
-        for (var slot = 0; slot < MagicProcessPacketWriter.PayloadSlotCount; slot++)
+        packet.WriteInt(centreX);
+        packet.WriteInt(0);
+        packet.WriteInt(centreZ);
+        for (var slot = CentreSlots; slot < MagicProcessPacketWriter.PayloadSlotCount; slot++)
             packet.WriteInt(0);
         return packet;
     }
+
+    private const int CentreSlots = 3;
 }

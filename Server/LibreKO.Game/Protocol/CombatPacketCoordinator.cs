@@ -22,6 +22,7 @@ public class CombatPacketCoordinator(
     ICombatLifecycleService combatLifecycleService,
     IStealthService stealthService,
     InterestPolicy interestPolicy,
+    WorldEventFanout worldEvents,
     TimeProvider timeProvider,
     ILogger<CombatPacketCoordinator> logger) : ICombatPacketCoordinator
 {
@@ -73,8 +74,7 @@ public class CombatPacketCoordinator(
         if (attackResult != AttackResult.Failed && isBowAttack)
             _ = await magicItemUsageService.TryConsumeArrowAsync(session);
 
-        var result = AttackPacketWriter.Create(attackResult, session.CharacterId, targetId);
-        await sessionManager.Regions.SendToRegion(session, result, excludeSender: false);
+        worldEvents.Attack(session, attackResult, targetId);
     }
 
     private async Task<AttackResult> StrikePlayerAsync(UserSession session, UserSession target, float reach)

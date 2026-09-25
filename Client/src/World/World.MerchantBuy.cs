@@ -224,7 +224,7 @@ public partial class World
         HideItemTooltip();
         long total = 0;
         int filled = 0;
-        foreach (Node child in _wishSummary.GetChildren()) child.QueueFree();
+        foreach (Node child in _wishSummary.Kids()) child.QueueFree();
 
         for (int i = 0; i < _wishCells.Length; i++)
         {

@@ -326,7 +326,7 @@ public partial class World
 
     private void RefreshWarpList()
     {
-        foreach (var c in _warpList.GetChildren()) c.QueueFree();
+        foreach (var c in _warpList.Kids()) c.QueueFree();
         _warpRows.Clear();
         for (int i = 0; i < _warpEntries.Count; i++)
         {

@@ -43,4 +43,5 @@ public enum ClientCapabilities : uint
 {
     None = 0,
     MoveBatch = 1,
+    EffectBatch = 2,
 }

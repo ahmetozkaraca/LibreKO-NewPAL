@@ -284,7 +284,7 @@ public partial class CharSelect : Node3D
     private void BuildRaceButtons(int nation)
     {
         _createNation = nation;
-        foreach (Node c in _raceBox.GetChildren()) c.QueueFree();
+        foreach (Node c in _raceBox.Kids()) c.QueueFree();
         int[] races = StarterStats.RacesFor(nation);
         foreach (int r in races)
         {
@@ -300,11 +300,11 @@ public partial class CharSelect : Node3D
     private void PickRace(int race)
     {
         _createRace = race;
-        foreach (Node c in _raceBox.GetChildren())
+        foreach (Node c in _raceBox.Kids())
             if (c is Button b && b.HasMeta("race"))
                 Ui.MarkSelected(b, b.GetMeta("race").AsInt32() == race);
 
-        foreach (Node c in _jobBox.GetChildren()) c.QueueFree();
+        foreach (Node c in _jobBox.Kids()) c.QueueFree();
         int[] classes = StarterStats.ClassesFor(race);
         foreach (int cls in classes)
         {
@@ -324,7 +324,7 @@ public partial class CharSelect : Node3D
     private void PickClass(int cls)
     {
         _createClass = cls;
-        foreach (Node c in _jobBox.GetChildren())
+        foreach (Node c in _jobBox.Kids())
             if (c is Button b && b.HasMeta("job"))
                 Ui.MarkSelected(b, b.GetMeta("job").AsInt32() == cls);
 

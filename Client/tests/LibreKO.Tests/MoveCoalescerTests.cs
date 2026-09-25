@@ -96,16 +96,24 @@ public class MoveCoalescerTests
     }
 
     [Fact]
-    public void AReplacedMoveKeepsItsAgeSoItCannotStarve()
+    public void AReplacedMoveKeepsItsAgeSoItIsCaughtUpFaster()
     {
+        var fresh = new MoveCoalescer<int>();
+        var freshClock = new Clock();
+        for (int id = 1; id <= 50; id++) fresh.Add(id, 0, freshClock.Now);
+
         var clock = new Clock();
         var moves = new MoveCoalescer<int>();
         for (int id = 1; id <= 50; id++) moves.Add(id, 0, clock.Now);
-
         clock.Now += MaxDeferral;
         for (int id = 1; id <= 50; id++) moves.Add(id, 1, clock.Now);
 
-        Assert.Equal(50, Drain(moves, clock).Count);
+        long frameStart = clock.Now;
+        int caughtUp = Drain(moves, clock).Count;
+
+        Assert.True(caughtUp > Drain(fresh, freshClock).Count);
+        Assert.True(caughtUp < 50, "an old backlog is spread over frames, not run in one");
+        Assert.True(clock.Now - frameStart <= FrameBudget.MaxCatchUp * Budget + ApplyCost);
     }
 
     [Fact]

@@ -48,7 +48,7 @@ public class DespawnGraceTests
         grace.Park(2, "late", 3.0);
         var expired = new List<string>();
 
-        grace.TakeExpired(DespawnGrace<string>.Seconds, expired);
+        grace.TakeExpired(DespawnGrace<string>.Seconds, expired, int.MaxValue);
 
         Assert.Equal(new[] { "early" }, expired);
         Assert.False(grace.TryReclaim(1, out _));
@@ -62,9 +62,25 @@ public class DespawnGraceTests
         grace.Park(1, "body", 0.0);
         var expired = new List<string>();
 
-        grace.TakeExpired(DespawnGrace<string>.Seconds * 0.5, expired);
+        grace.TakeExpired(DespawnGrace<string>.Seconds * 0.5, expired, int.MaxValue);
 
         Assert.Empty(expired);
         Assert.Equal(1, grace.Count);
+    }
+
+    [Fact]
+    public void ExpiryIsBudgetedAndTheRestWaitsForTheNextFrame()
+    {
+        var grace = new DespawnGrace<string>();
+        for (int i = 0; i < 5; i++) grace.Park(i, $"body{i}", 0.0);
+        var expired = new List<string>();
+
+        grace.TakeExpired(DespawnGrace<string>.Seconds, expired, 2);
+
+        Assert.Equal(2, expired.Count);
+        Assert.Equal(3, grace.Count);
+        grace.TakeExpired(DespawnGrace<string>.Seconds, expired, 10);
+        Assert.Equal(5, expired.Count);
+        Assert.Equal(0, grace.Count);
     }
 }

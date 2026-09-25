@@ -242,7 +242,7 @@ public partial class World
 
     private void RebuildAchievementSummary()
     {
-        foreach (var child in _achSummaryPage.GetChildren())
+        foreach (var child in _achSummaryPage.Kids())
             child.QueueFree();
 
         var top = new HBoxContainer();
@@ -451,7 +451,7 @@ public partial class World
     private void RebuildAchievementList(bool keepScroll)
     {
         int scrollBack = keepScroll ? _achScroll.ScrollVertical : 0;
-        foreach (var child in _achList.GetChildren()) child.QueueFree();
+        foreach (var child in _achList.Kids()) child.QueueFree();
 
         _achVisible.Clear();
         foreach (var entry in _achEntries)

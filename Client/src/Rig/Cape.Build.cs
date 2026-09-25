@@ -348,7 +348,7 @@ public partial class Cape : MeshInstance3D
 
         void Walk(Node n)
         {
-            foreach (var c in n.GetChildren())
+            foreach (var c in n.Kids())
             {
                 if (c is Cape or BoneAttachment3D or FxInstance or FxWeaponGlow or ItemShineDriver) continue;
                 if (c is Node3D nd && nd.Name.ToString().StartsWith("Hair")) continue;

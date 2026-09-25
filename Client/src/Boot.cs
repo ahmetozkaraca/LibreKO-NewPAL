@@ -6,6 +6,7 @@ public partial class Boot : Control
 {
     public override void _Ready()
     {
+        System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
         var cli = OS.GetCmdlineUserArgs();
         if (cli.Length >= 2 && cli[0] == "terraincheck")
         {

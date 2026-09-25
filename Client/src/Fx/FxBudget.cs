@@ -4,22 +4,56 @@ namespace LibreKO;
 
 public enum FxRelation { Own, Ally, Other }
 
-public enum FxGrade { Skip, Lite, Full }
+public enum FxAudience { Self, Party, Ally, Enemy }
+
+public enum FxGrade { Skip, Core, Lite, Full }
+
+public static class FxGrades
+{
+    public const float LiteDensity = 0.4f;
+    public const float CoreDensity = 0.25f;
+
+    public static FxGrade Of(FxQuality quality) => quality switch
+    {
+        FxQuality.Full => FxGrade.Full,
+        FxQuality.Reduced => FxGrade.Lite,
+        FxQuality.Minimal => FxGrade.Core,
+        _ => FxGrade.Skip,
+    };
+
+    public static float Density(FxGrade grade) => grade switch
+    {
+        FxGrade.Full => 1f,
+        FxGrade.Lite => LiteDensity,
+        FxGrade.Core => CoreDensity,
+        _ => 0f,
+    };
+
+    public static FxQuality Setting(FxAudience audience) => audience switch
+    {
+        FxAudience.Self => CrowdSettings.SelfFx,
+        FxAudience.Party => CrowdSettings.PartyFx,
+        FxAudience.Ally => CrowdSettings.AllyFx,
+        _ => CrowdSettings.EnemyFx,
+    };
+
+    public static FxQuality Lower(FxQuality a, FxQuality b) => (FxQuality)Mathf.Max((int)a, (int)b);
+}
 
 public sealed class FxBudget
 {
-    public const int OthersPerFrame = 8;
-    public const int ReducedOthersPerFrame = 4;
-    public const int LivePartCap = 800;
-    public const int ReducedLivePartCap = 400;
+    public const int OthersPerFrame = 24;
+    public const int LivePartCap = 16000;
     public const float OthersShareOfCap = 0.75f;
-    public const float OthersRange = 60f;
+    public const float OthersRange = 80f;
 
     private readonly FxAutoDegrade _degrade = new();
     private int _othersThisFrame;
     private bool _sampling = true;
 
     public int LiveParts { get; private set; }
+
+    public int DegradeLevel => _degrade.Level;
 
     public void BeginFrame(float frameSeconds, float targetFrameSeconds)
     {
@@ -45,47 +79,63 @@ public sealed class FxBudget
 
     public void RemoveLive(int parts) => LiveParts = Mathf.Max(0, LiveParts - parts);
 
-    public Config.OthersFxLevel Effective(Config.OthersFxLevel setting) =>
-        (Config.OthersFxLevel)Mathf.Max((int)setting, (int)_degrade.Level);
+    public FxQuality Effective(FxAudience audience, FxQuality setting) =>
+        FxGrades.Lower(setting, _degrade.Floor(audience));
 
-    public FxGrade Decide(FxRelation relation, float distance, bool onScreen, Config.OthersFxLevel setting)
+    public float Density(FxAudience audience) => _degrade.Density(audience);
+
+    public int PerFrameCap => Mathf.Max(1, Mathf.RoundToInt(OthersPerFrame * _degrade.SpawnShare));
+
+    public FxGrade Decide(FxAudience audience, float distance, bool onScreen, FxQuality setting)
     {
-        if (relation == FxRelation.Own) return FxGrade.Full;
-        var level = Effective(setting);
-        if (level == Config.OthersFxLevel.Off) return FxGrade.Skip;
-        bool reduced = level == Config.OthersFxLevel.Reduced;
-        int cap = reduced ? ReducedLivePartCap : LivePartCap;
-        var granted = reduced ? FxGrade.Lite : FxGrade.Full;
-        if (relation == FxRelation.Ally) return LiveParts >= cap ? FxGrade.Skip : granted;
+        var grade = FxGrades.Of(Effective(audience, setting));
+        if (audience == FxAudience.Self || grade == FxGrade.Skip) return grade;
+        if (audience == FxAudience.Party) return LiveParts >= LivePartCap ? FxGrade.Skip : grade;
         if (!onScreen || distance > OthersRange) return FxGrade.Skip;
-        if (_othersThisFrame >= (reduced ? ReducedOthersPerFrame : OthersPerFrame)
-            || LiveParts >= cap * OthersShareOfCap)
-            return FxGrade.Skip;
+        if (_othersThisFrame >= PerFrameCap || LiveParts >= LivePartCap * OthersShareOfCap) return FxGrade.Skip;
         _othersThisFrame++;
-        return granted;
+        return grade;
     }
 }
 
 public sealed class FxAutoDegrade
 {
-    public const float FrameBudgetSeconds = 1f / 45f;
-    public const float RecoverFrameSeconds = 1f / 55f;
-    public const float TargetBudgetRatio = 1.3f;
-    public const float TargetRecoverRatio = 1.1f;
-    public const float StepDownSeconds = 1f;
-    public const float StepUpSeconds = 5f;
+    public const int MaxLevel = 5;
+    public const float TargetBudgetRatio = 1.2f;
+    public const float TargetRecoverRatio = 1.05f;
+    public const float StepDownSeconds = 0.75f;
+    public const float StepUpSeconds = 4f;
     public const float Smoothing = 0.1f;
     public const float MaxObservedFrame = 0.1f;
+
+    private static readonly float[] DensityByLevel = { 1f, 0.75f, 0.55f, 0.4f, 0.3f, 0.25f };
+    private static readonly float[] SpawnShareByLevel = { 1f, 0.75f, 0.5f, 0.5f, 0.35f, 0.25f };
+    private static readonly FxQuality[] AllyFloorByLevel =
+        { FxQuality.Full, FxQuality.Full, FxQuality.Full, FxQuality.Reduced, FxQuality.Reduced, FxQuality.Minimal };
+    private static readonly FxQuality[] EnemyFloorByLevel =
+        { FxQuality.Full, FxQuality.Full, FxQuality.Reduced, FxQuality.Reduced, FxQuality.Minimal, FxQuality.Minimal };
 
     private float _smoothed;
     private float _over;
     private float _under;
 
-    public Config.OthersFxLevel Level { get; private set; } = Config.OthersFxLevel.Full;
+    public int Level { get; private set; }
+
+    public float SpawnShare => SpawnShareByLevel[Level];
+
+    public FxQuality Floor(FxAudience audience) => audience switch
+    {
+        FxAudience.Ally => AllyFloorByLevel[Level],
+        FxAudience.Enemy => EnemyFloorByLevel[Level],
+        _ => FxQuality.Full,
+    };
+
+    public float Density(FxAudience audience) =>
+        audience is FxAudience.Self or FxAudience.Party ? 1f : DensityByLevel[Level];
 
     public void Reset()
     {
-        Level = Config.OthersFxLevel.Full;
+        Level = 0;
         _smoothed = 0f;
         _over = 0f;
         _under = 0f;
@@ -93,8 +143,8 @@ public sealed class FxAutoDegrade
 
     public void Observe(float frameSeconds, float targetFrameSeconds)
     {
-        float budget = Mathf.Max(FrameBudgetSeconds, targetFrameSeconds * TargetBudgetRatio);
-        float recover = Mathf.Max(RecoverFrameSeconds, targetFrameSeconds * TargetRecoverRatio);
+        float budget = targetFrameSeconds * TargetBudgetRatio;
+        float recover = targetFrameSeconds * TargetRecoverRatio;
         float dt = Mathf.Clamp(frameSeconds, 0f, MaxObservedFrame);
         _smoothed += (dt - _smoothed) * Smoothing;
         if (_smoothed > budget)
@@ -103,7 +153,7 @@ public sealed class FxAutoDegrade
             _over += dt;
             if (_over < StepDownSeconds) return;
             _over = 0f;
-            if (Level != Config.OthersFxLevel.Off) Level++;
+            if (Level < MaxLevel) Level++;
         }
         else if (_smoothed < recover)
         {
@@ -111,7 +161,7 @@ public sealed class FxAutoDegrade
             _under += dt;
             if (_under < StepUpSeconds) return;
             _under = 0f;
-            if (Level != Config.OthersFxLevel.Full) Level--;
+            if (Level > 0) Level--;
         }
         else
         {

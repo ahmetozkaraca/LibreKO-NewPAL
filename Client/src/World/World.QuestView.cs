@@ -76,7 +76,7 @@ public partial class World
         _npcBody.GetParent<Control>().Visible = false;
         _npcQuestScroll.Visible = true;
         _npcQuestScroll.ScrollVertical = 0;
-        foreach (var child in _npcQuestContent.GetChildren()) { _npcQuestContent.RemoveChild(child); child.QueueFree(); }
+        foreach (var child in _npcQuestContent.Kids()) { _npcQuestContent.RemoveChild(child); child.QueueFree(); }
         _npcQuestContent.AddChild(QuestParagraph(
             view.Dialogue.Length > 0 ? view.Dialogue : view.Journal, UiTheme.TextHi));
 

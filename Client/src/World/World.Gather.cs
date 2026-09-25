@@ -141,7 +141,7 @@ public partial class World
         var skel = FindFirst<Skeleton3D>(_self);
         if (skel == null) return null;
         string want = $"{WeaponNodePrefix}{gearSlot}";
-        foreach (var child in skel.GetChildren())
+        foreach (var child in skel.Kids())
             if (child is BoneAttachment3D ba && ba.Name.ToString() == want)
                 return ba;
         return null;

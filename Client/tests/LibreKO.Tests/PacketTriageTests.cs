@@ -54,6 +54,7 @@ public class PacketTriageTests
     [InlineData(GameOpcodes.GS_REGIONCHANGE)]
     [InlineData(GameOpcodes.GS_CHAT)]
     [InlineData(GameOpcodes.GS_MERCHANT_INOUT)]
+    [InlineData(GameOpcodes.GS_EFFECT_BATCH)]
     public void WorldTrafficKeepsItsOrder(GameOpcodes op) =>
         Assert.Equal(PacketLane.World, PacketTriage.Lane(new Packet(op), Self));
 
@@ -112,6 +113,7 @@ public class PacketTriageTests
     [Theory]
     [InlineData(GameOpcodes.GS_MOVE, true)]
     [InlineData(GameOpcodes.GS_ATTACK, true)]
+    [InlineData(GameOpcodes.GS_EFFECT_BATCH, true)]
     [InlineData(GameOpcodes.GS_HP_CHANGE, true)]
     [InlineData(GameOpcodes.GS_CORPSE, false)]
     [InlineData(GameOpcodes.GS_ZONE_CHANGE, false)]
