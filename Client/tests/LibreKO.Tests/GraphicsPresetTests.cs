@@ -204,10 +204,13 @@ public class GraphicsPresetTests
         Assert.Equal(Viewport.Scaling3DModeEnum.Fsr, GraphicsRules.ScalingMode(low, supported: true));
     }
 
-    [Fact]
-    public void UpscalingOffAlwaysDrawsAtFullResolution()
+    [Theory]
+    [MemberData(nameof(Presets))]
+    public void EveryPresetUsesItsShadowTiersDistance(GraphicsPreset preset)
     {
-        Assert.Equal(1f, Config.RenderScaleFor(Config.UpscaleMode.Off, Config.UpscaleLevel.Performance, supported: true));
+        var options = GraphicsPresets.For(preset);
+
+        Assert.Equal(GraphicsPresets.Shadows(options.Shadows).MaxDistance, options.ShadowDistance);
     }
 
     private const long Gigabyte = 1024L * 1024 * 1024;

@@ -13,24 +13,28 @@ public partial class PerfOverlay : CanvasLayer
     private const float PanelWidth = 260f;
     private const float GraphHeight = 64f;
     private const float MinGraphMs = 20f;
-    private const float FallbackBudgetMs = 1000f / 60f;
+    private const float SpikeFactor = 2f;
+    private const float BudgetLinePixels = 1.5f;
+    private const int OutlineSize = 4;
     private const int FontSize = 13;
     private const int BytesPerSample = sizeof(float);
 
     private const string GraphShader = """
         shader_type canvas_item;
         uniform sampler2D samples : filter_nearest;
-        uniform float scale_ms = 33.0;
-        uniform float budget_ms = 16.6;
+        uniform float scale_ms;
+        uniform float budget_ms;
+        uniform float spike_factor;
+        uniform float line_width;
         void fragment() {
             float ms = texture(samples, vec2(UV.x, 0.5)).r;
             float height = 1.0 - UV.y;
             float bar = step(height, ms / scale_ms);
             float over = step(budget_ms, ms);
-            float spike = step(budget_ms * 2.0, ms);
+            float spike = step(budget_ms * spike_factor, ms);
             vec3 tint = mix(vec3(0.36, 1.0, 0.36), vec3(1.0, 0.82, 0.29), over);
             tint = mix(tint, vec3(1.0, 0.33, 0.33), spike);
-            float line = 1.0 - step(1.5 / 64.0, abs(height - budget_ms / scale_ms));
+            float line = 1.0 - step(line_width, abs(height - budget_ms / scale_ms));
             vec3 back = vec3(0.02, 0.02, 0.03);
             COLOR = vec4(mix(mix(back, tint, bar), vec3(0.9), line * 0.6), mix(0.55, 0.9, max(bar, line)));
         }
@@ -53,6 +57,8 @@ public partial class PerfOverlay : CanvasLayer
         _texture = ImageTexture.CreateFromImage(_image);
         _graph = new ShaderMaterial { Shader = new Shader { Code = GraphShader } };
         _graph.SetShaderParameter("samples", _texture);
+        _graph.SetShaderParameter("spike_factor", SpikeFactor);
+        _graph.SetShaderParameter("line_width", BudgetLinePixels / GraphHeight);
 
         var box = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         HudAnchor.Pin(box, HudAnchor.Spot.TopRight,
@@ -68,7 +74,7 @@ public partial class PerfOverlay : CanvasLayer
         _text = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
         _text.AddThemeFontSizeOverride("font_size", FontSize);
         _text.AddThemeColorOverride("font_outline_color", Colors.Black);
-        _text.AddThemeConstantOverride("outline_size", 4);
+        _text.AddThemeConstantOverride("outline_size", OutlineSize);
         box.AddChild(_text);
         Sync();
     }
@@ -105,18 +111,13 @@ public partial class PerfOverlay : CanvasLayer
         _image.SetData(Samples, 1, false, Image.Format.Rf, _bytes);
         _texture.Update(_image);
         float budget = BudgetMs();
-        _graph.SetShaderParameter("scale_ms", Mathf.Max(Mathf.Max(MinGraphMs, budget * 2f), peak));
+        _graph.SetShaderParameter("scale_ms", Mathf.Max(Mathf.Max(MinGraphMs, budget * SpikeFactor), peak));
         _graph.SetShaderParameter("budget_ms", budget);
         _text.Text = Describe();
     }
 
-    private static float BudgetMs()
-    {
-        int cap = Engine.MaxFps;
-        float hz = DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen());
-        if (Config.VSync && hz > 0f) cap = cap > 0 ? Mathf.Min(cap, Mathf.RoundToInt(hz)) : Mathf.RoundToInt(hz);
-        return cap > 0 ? (float)(MsPerSecond / cap) : FallbackBudgetMs;
-    }
+    private static float BudgetMs() => (float)ResolutionGovernor.FrameMs(Engine.MaxFps,
+        DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()), Config.VSync);
 
     private string Describe()
     {

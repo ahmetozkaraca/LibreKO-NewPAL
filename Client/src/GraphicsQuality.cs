@@ -66,7 +66,7 @@ public static class GraphicsPresets
     {
         RenderScale = 0.77f, Upscale = Config.UpscaleMode.Fsr1, AntiAlias = Config.AaMode.Fxaa,
         DynamicResolution = true, ViewDistance = 0.5f, ObjectDetail = 0.6f, TerrainDetail = 0.6f,
-        Shadows = ShadowQuality.Low, ShadowDistance = 50f, Textures = TextureQuality.Medium,
+        Shadows = ShadowQuality.Low, ShadowDistance = Shadows(ShadowQuality.Low).MaxDistance, Textures = TextureQuality.Medium,
         Anisotropy = Viewport.AnisotropicFiltering.Anisotropy2X, AmbientOcclusion = AoQuality.Off,
         VolumetricFog = FogQuality.Off, Clouds = false, WaterRefraction = false, WeatherDensity = 0.4f,
         Bloom = false, FxDistance = 100,
@@ -79,7 +79,7 @@ public static class GraphicsPresets
     {
         RenderScale = 1f, Upscale = Config.UpscaleMode.Off, AntiAlias = Config.AaMode.Smaa,
         ViewDistance = 0.75f, ObjectDetail = 0.8f, TerrainDetail = 0.8f,
-        Shadows = ShadowQuality.Medium, ShadowDistance = 80f, Textures = TextureQuality.High,
+        Shadows = ShadowQuality.Medium, ShadowDistance = Shadows(ShadowQuality.Medium).MaxDistance, Textures = TextureQuality.High,
         Anisotropy = Viewport.AnisotropicFiltering.Anisotropy4X, Clouds = true, WaterRefraction = true,
         WeatherDensity = 0.7f, Bloom = true, FxDistance = 140,
         Crowd = LowOptions.Crowd with
@@ -93,7 +93,7 @@ public static class GraphicsPresets
     private static readonly GraphicsOptions HighOptions = MediumOptions with
     {
         AntiAlias = Config.AaMode.Msaa2X, DynamicResolution = false, ViewDistance = 1f, ObjectDetail = 1f,
-        TerrainDetail = 1f, Shadows = ShadowQuality.High, ShadowDistance = 100f,
+        TerrainDetail = 1f, Shadows = ShadowQuality.High, ShadowDistance = Shadows(ShadowQuality.High).MaxDistance,
         Anisotropy = Viewport.AnisotropicFiltering.Anisotropy8X, AmbientOcclusion = AoQuality.Medium,
         WeatherDensity = 1f, FxDistance = 180,
         Crowd = MediumOptions.Crowd with
@@ -107,7 +107,7 @@ public static class GraphicsPresets
     private static readonly GraphicsOptions UltraOptions = HighOptions with
     {
         AntiAlias = Config.AaMode.Msaa4X, ObjectDetail = 1.25f, TerrainDetail = 1.25f,
-        Shadows = ShadowQuality.Ultra, ShadowDistance = 150f,
+        Shadows = ShadowQuality.Ultra, ShadowDistance = Shadows(ShadowQuality.Ultra).MaxDistance,
         Anisotropy = Viewport.AnisotropicFiltering.Anisotropy16X, AmbientOcclusion = AoQuality.High,
         FxDistance = 250,
         Crowd = HighOptions.Crowd with
@@ -229,6 +229,8 @@ public static class GraphicsRules
     public static bool UpscaleAllowed(Config.UpscaleMode upscale, float renderScale) =>
         upscale == Config.UpscaleMode.Off || renderScale <= SupersampleThreshold;
 
+    public static bool AaAvailable(Config.AaMode aa, bool forwardPlus) => forwardPlus || aa != Config.AaMode.Taa;
+
     public static bool AaAllowed(Config.AaMode aa, Config.UpscaleMode upscale) =>
         upscale != Config.UpscaleMode.Fsr2 || aa == Config.AaMode.Off;
 
@@ -307,18 +309,20 @@ public static class SettingsMigration
     public static float ScaleFromUpscale(Config.UpscaleMode upscale, Config.UpscaleLevel level) =>
         upscale == Config.UpscaleMode.Off ? 1f : MathF.Round(Config.ScaleFor(level), 2);
 
-    public static Config.UpscaleLevel NearestLevel(float scale)
+    public static GraphicsOptions LegacyBase(ShadowQuality oldShadows, GraphicsOptions current)
     {
-        var best = Config.UpscaleLevel.Quality;
-        float bestGap = float.MaxValue;
-        foreach (var level in Enum.GetValues<Config.UpscaleLevel>())
+        var preset = oldShadows switch
         {
-            float gap = MathF.Abs(Config.ScaleFor(level) - scale);
-            if (gap >= bestGap) continue;
-            bestGap = gap;
-            best = level;
-        }
-        return best;
+            ShadowQuality.Off or ShadowQuality.Low => GraphicsPreset.Low,
+            ShadowQuality.Medium => GraphicsPreset.Medium,
+            ShadowQuality.Ultra => GraphicsPreset.Ultra,
+            _ => GraphicsPreset.High,
+        };
+        return GraphicsPresets.Apply(preset, current) with
+        {
+            Shadows = oldShadows,
+            ShadowDistance = GraphicsPresets.Shadows(oldShadows).MaxDistance,
+        };
     }
 }
 
@@ -372,8 +376,44 @@ public static class GraphicsAutoDetect
     }
 }
 
+public static class PerfOverlays
+{
+    public static PerfOverlayMode Next(PerfOverlayMode mode) => mode switch
+    {
+        PerfOverlayMode.Off => PerfOverlayMode.Fps,
+        PerfOverlayMode.Fps => PerfOverlayMode.Full,
+        _ => PerfOverlayMode.Off,
+    };
+}
+
+public sealed class OverrideSnapshot<T> where T : struct
+{
+    private T _saved;
+
+    public bool Active { get; private set; }
+
+    public void Begin(T current)
+    {
+        if (Active) return;
+        _saved = current;
+        Active = true;
+    }
+
+    public T Persisted(T live) => Active ? _saved : live;
+
+    public T End()
+    {
+        Active = false;
+        return _saved;
+    }
+
+    public void Release() => Active = false;
+}
+
 public static class DisplayModes
 {
+    public static int ChosenMonitor(int saved, int shown, int selected) => selected == shown ? saved : selected;
+
     private static readonly Vector2I[] Common =
     {
         new(3840, 2160), new(3440, 1440), new(2560, 1600), new(2560, 1440), new(2560, 1080), new(1920, 1200),

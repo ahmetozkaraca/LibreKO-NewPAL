@@ -69,7 +69,6 @@ public static class Config
     public const float RenderScaleStep = 0.05f;
     public const float DetailMin = 0.5f;
     public const float DetailMax = 1.5f;
-    public const float DetailStep = 0.05f;
     public const float ShadowDistanceMin = 30f;
     public const float ShadowDistanceMax = 300f;
     public const float ShadowDistanceStep = 10f;
@@ -95,7 +94,6 @@ public static class Config
 
     public const float ViewDistanceMin = 0.35f;
     public const float ViewDistanceMax = 1f;
-    public const float ViewDistanceMobileDefault = 0.4f;
     public const FpsCap FpsMobileDefault = FpsCap.Fps30;
 
     public static float ViewDistance => Graphics.ViewDistance;
@@ -105,16 +103,12 @@ public static class Config
     public static Platform.UiMode TouchUi { get; private set; } = Platform.UiMode.Auto;
     public static AaMode AntiAlias => Graphics.AntiAlias;
     public static UpscaleMode Upscale => Graphics.Upscale;
-    public static UpscaleLevel UpscaleQuality => SettingsMigration.NearestLevel(Graphics.RenderScale);
     public static FpsCap FpsLimit { get; private set; } = FpsCap.Fps120;
     public static FpsCap BackgroundFps { get; private set; } = FpsCap.Fps30;
     public static float Brightness { get; private set; } = 1f;
     public static float Contrast { get; private set; } = 1f;
 
     public static float RenderScale => GraphicsRules.EffectiveScale(Graphics, UpscaleSupported);
-
-    public static float RenderScaleFor(UpscaleMode upscale, UpscaleLevel quality, bool supported) =>
-        supported && upscale != UpscaleMode.Off ? ScaleFor(quality) : 1f;
 
     public static float ScaleFor(UpscaleLevel level) => level switch
     {
@@ -150,10 +144,8 @@ public static class Config
     public static bool CombatLog { get; private set; } = false;
 
     private static bool _userGraphics;
-    private static bool _benchOverride;
-    private static GraphicsOptions _savedGraphics;
-    private static FpsCap _savedFps;
-    private static SyncMode _savedSync;
+    private static readonly OverrideSnapshot<PersistedGraphics> BenchSnapshot = new();
+    private static int? _benchFps;
     private static bool _focusHooked;
     private static bool _focused = true;
 
@@ -233,6 +225,12 @@ public static class Config
 
     public static event System.Action? EffectsChanged;
 
+    public static event System.Action? ToneChanged;
+
+    public readonly record struct PersistedGraphics(GraphicsOptions Graphics, FpsCap Fps, SyncMode Sync);
+
+    public static int TargetFps => _benchFps ?? FpsValue(FpsLimit);
+
     public static void Load()
     {
         if (_loaded) return;
@@ -257,12 +255,12 @@ public static class Config
             GD.PushWarning($"[config] '{InstallDir()}' is not writable — preferences go to {SettingsSavePath}. " +
                            "Server settings still come from the install directory.");
 
-        bool autoPicked = !_userGraphics && !Platform.TouchUi && DisplayServer.GetName() != "headless";
+        bool autoPicked = !_userGraphics && DisplayServer.GetName() != "headless";
         if (autoPicked)
         {
-            var preset = DetectPreset();
+            var preset = Platform.TouchUi ? TouchPreset : DetectPreset();
             ApplyOptions(GraphicsPresets.Apply(preset, Graphics));
-            GpuProbe.Schedule(preset);
+            if (!Platform.TouchUi) GpuProbe.Schedule(preset);
             GD.Print($"[config] first run: graphics preset {preset} for '{RenderingServer.GetVideoAdapterName()}'");
         }
 
@@ -346,11 +344,15 @@ public static class Config
         return true;
     }
 
+    private const GraphicsPreset TouchPreset = GraphicsPreset.Low;
+
     private static GraphicsOptions ReadGraphics(ConfigFile cfg, GraphicsOptions g)
     {
         const string s = GraphicsSection;
         if (cfg.HasSectionKey(s, "shadows"))
             g = g with { Shadows = ReadBool(cfg, s, "shadows", true) ? ShadowQuality.High : ShadowQuality.Off };
+        if (cfg.HasSection(s) && !cfg.HasSectionKey(s, "object_detail") && !cfg.HasSection(CrowdSection))
+            g = SettingsMigration.LegacyBase(ReadEnum(cfg, s, "shadow_quality", g.Shadows), g);
         if (cfg.HasSectionKey(s, "ssao"))
             g = g with { AmbientOcclusion = SettingsMigration.AoFromToggle(ReadBool(cfg, s, "ssao", false)) };
         if (cfg.HasSectionKey(s, "volumetric_fog"))
@@ -383,7 +385,7 @@ public static class Config
             AntiAlias = ReadEnum(cfg, s, "aa", g.AntiAlias),
             Upscale = ReadEnum(cfg, s, "upscale", g.Upscale),
             RenderScale = ReadFloat(cfg, s, "render_scale", g.RenderScale),
-            ViewDistance = ReadFloat(cfg, s, "view_distance", Platform.TouchUi ? ViewDistanceMobileDefault : g.ViewDistance),
+            ViewDistance = ReadFloat(cfg, s, "view_distance", g.ViewDistance),
             ObjectDetail = ReadFloat(cfg, s, "object_detail", g.ObjectDetail),
             TerrainDetail = ReadFloat(cfg, s, "terrain_detail", g.TerrainDetail),
             Textures = ReadEnum(cfg, s, "texture_quality", g.Textures),
@@ -431,7 +433,8 @@ public static class Config
         foreach (var (section, key) in LegacyKeys)
             if (cfg.HasSectionKey(section, key)) cfg.EraseSectionKey(section, key);
 
-        var g = _benchOverride ? _savedGraphics : Graphics;
+        var persisted = BenchSnapshot.Persisted(new PersistedGraphics(Graphics, FpsLimit, VSyncMode));
+        var g = persisted.Graphics;
         cfg.SetValue("server", "host", ServerHost);
         cfg.SetValue("server", "login_port", ServerPort);
         cfg.SetValue("server", "game_port", GamePort);
@@ -447,7 +450,7 @@ public static class Config
         cfg.SetValue(VideoSection, "name_plate_scale", NamePlateScale);
         cfg.SetValue("game", "language", (int)Language);
         cfg.SetValue(VideoSection, "touch_ui", (int)TouchUi);
-        cfg.SetValue(VideoSection, "vsync_mode", (int)(_benchOverride ? _savedSync : VSyncMode));
+        cfg.SetValue(VideoSection, "vsync_mode", (int)persisted.Sync);
         cfg.SetValue(GraphicsSection, "shadow_quality", (int)g.Shadows);
         cfg.SetValue(GraphicsSection, "shadow_distance", g.ShadowDistance);
         cfg.SetValue(GraphicsSection, "water_refraction", g.WaterRefraction);
@@ -465,7 +468,7 @@ public static class Config
         cfg.SetValue(GraphicsSection, "texture_quality", (int)g.Textures);
         cfg.SetValue(GraphicsSection, "anisotropy", (int)g.Anisotropy);
         cfg.SetValue(GraphicsSection, "weather_density", g.WeatherDensity);
-        cfg.SetValue(GraphicsSection, "fps_limit", (int)(_benchOverride ? _savedFps : FpsLimit));
+        cfg.SetValue(GraphicsSection, "fps_limit", (int)persisted.Fps);
         cfg.SetValue(GraphicsSection, "background_fps", (int)BackgroundFps);
         cfg.SetValue(GraphicsSection, "brightness", Brightness);
         cfg.SetValue(GraphicsSection, "contrast", Contrast);
@@ -530,21 +533,28 @@ public static class Config
     public static void SetGraphics(GraphicsOptions options, FpsCap fps, FpsCap background)
     {
         var before = Graphics;
+        bool capsChanged = fps != FpsLimit || background != BackgroundFps || _benchFps != null;
+        BenchSnapshot.Release();
+        _benchFps = null;
         ApplyOptions(options);
         FpsLimit = fps;
         BackgroundFps = background;
-        ApplyGraphicsToViewport();
         Save();
+        if (before == Graphics && !capsChanged) return;
+        ApplyGraphicsToViewport();
         GraphicsChanged?.Invoke();
         if (EffectsDiffer(before, Graphics)) EffectsChanged?.Invoke();
     }
 
     public static void SetTone(float brightness, float contrast)
     {
-        Brightness = Mathf.Clamp(brightness, ToneMin, ToneMax);
-        Contrast = Mathf.Clamp(contrast, ToneMin, ToneMax);
+        float b = Mathf.Clamp(brightness, ToneMin, ToneMax);
+        float c = Mathf.Clamp(contrast, ToneMin, ToneMax);
+        if (Mathf.IsEqualApprox(b, Brightness) && Mathf.IsEqualApprox(c, Contrast)) return;
+        Brightness = b;
+        Contrast = c;
         Save();
-        GraphicsChanged?.Invoke();
+        ToneChanged?.Invoke();
     }
 
     public static void SetPerfOverlay(PerfOverlayMode mode)
@@ -569,13 +579,7 @@ public static class Config
     public static void ApplyBenchOverrides(GraphicsPreset? preset, float? renderScale, int? fps)
     {
         if (preset == null && renderScale == null && fps == null) return;
-        if (!_benchOverride)
-        {
-            _savedGraphics = Graphics;
-            _savedFps = FpsLimit;
-            _savedSync = VSyncMode;
-            _benchOverride = true;
-        }
+        BenchSnapshot.Begin(new PersistedGraphics(Graphics, FpsLimit, VSyncMode));
         var options = preset is { } p ? GraphicsPresets.Apply(p, Graphics) : Graphics;
         if (renderScale is { } scale)
             options = options with
@@ -589,7 +593,7 @@ public static class Config
         ApplyOptions(options);
         if (fps is { } cap)
         {
-            FpsLimit = CapFor(cap);
+            _benchFps = cap;
             VSyncMode = SyncMode.Off;
             ApplyVideo();
         }
@@ -597,14 +601,28 @@ public static class Config
         GraphicsChanged?.Invoke();
         EffectsChanged?.Invoke();
         GD.Print($"[config] bench overrides: preset={preset?.ToString() ?? "saved"} scale={RenderScale:0.00} "
-                 + $"fps={FpsValue(FpsLimit)} vsync={VSyncMode}");
+                 + $"fps={TargetFps} vsync={VSyncMode}");
+    }
+
+    public static void EndBenchOverrides()
+    {
+        if (!BenchSnapshot.Active) return;
+        var saved = BenchSnapshot.End();
+        _benchFps = null;
+        ApplyOptions(saved.Graphics);
+        FpsLimit = saved.Fps;
+        VSyncMode = saved.Sync;
+        ApplyVideo();
+        ApplyGraphicsToViewport();
+        GraphicsChanged?.Invoke();
+        EffectsChanged?.Invoke();
     }
 
     public static void RefineDetectedPreset(GraphicsPreset adapterPick, double probeGpuMs)
     {
         var refined = GraphicsAutoDetect.Refine(adapterPick, probeGpuMs);
         GD.Print($"[config] gpu probe {probeGpuMs:0.00} ms: preset {adapterPick} -> {refined}");
-        if (refined == adapterPick || _benchOverride) return;
+        if (refined == adapterPick || BenchSnapshot.Active) return;
         SetGraphics(GraphicsPresets.Apply(refined, Graphics), FpsLimit, BackgroundFps);
     }
 
@@ -641,6 +659,7 @@ public static class Config
 
     public static void SetEffects(bool ambient, bool damageNumbers, bool combatLog)
     {
+        if (ambient == FxAmbient && damageNumbers == DamageNumbers && combatLog == CombatLog) return;
         FxAmbient = ambient;
         DamageNumbers = damageNumbers;
         CombatLog = combatLog;
@@ -648,11 +667,7 @@ public static class Config
         EffectsChanged?.Invoke();
     }
 
-    public static void SetShowStats(bool show)
-    {
-        if (ShowStats == show) return;
-        SetPerfOverlay(show ? PerfOverlayMode.Fps : PerfOverlayMode.Off);
-    }
+    public static void CyclePerfOverlay() => SetPerfOverlay(PerfOverlays.Next(PerfOverlay));
 
     public static void SetControls(float camTurnSpeed, bool camEdgePan, float camEdgePanSpeed)
     {
@@ -712,7 +727,7 @@ public static class Config
     }
 
     private static void ApplyFrameCap() =>
-        Engine.MaxFps = FrameCapFor(FpsValue(FpsLimit), FpsValue(BackgroundFps), _focused || BenchRunner.Active != null);
+        Engine.MaxFps = _benchFps ?? FrameCapFor(FpsValue(FpsLimit), FpsValue(BackgroundFps), _focused || BenchRunner.Active != null);
 
     public static bool UpscaleSupported =>
         RenderingServer.GetCurrentRenderingMethod() == "forward_plus";

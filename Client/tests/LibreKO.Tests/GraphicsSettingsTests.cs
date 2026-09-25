@@ -36,8 +36,6 @@ public class GraphicsSettingsTests
         Assert.Equal(1f, SettingsMigration.ScaleFromUpscale(Config.UpscaleMode.Off, Config.UpscaleLevel.Performance));
         Assert.Equal(0.77f, SettingsMigration.ScaleFromUpscale(Config.UpscaleMode.Fsr1, Config.UpscaleLevel.UltraQuality));
         Assert.Equal(0.5f, SettingsMigration.ScaleFromUpscale(Config.UpscaleMode.Fsr2, Config.UpscaleLevel.Performance));
-        Assert.Equal(Config.UpscaleLevel.Performance, SettingsMigration.NearestLevel(0.5f));
-        Assert.Equal(Config.UpscaleLevel.UltraQuality, SettingsMigration.NearestLevel(1f));
     }
 
     [Theory]
@@ -298,6 +296,129 @@ public class GraphicsSettingsTests
         Assert.Equal(125f, near.End);
         Assert.Equal(375f, mid.Begin);
         Assert.Equal(750f, mid.End);
+    }
+
+    [Theory]
+    [InlineData(ShadowQuality.Low, GraphicsPreset.Low)]
+    [InlineData(ShadowQuality.Off, GraphicsPreset.Low)]
+    [InlineData(ShadowQuality.Medium, GraphicsPreset.Medium)]
+    [InlineData(ShadowQuality.High, GraphicsPreset.High)]
+    [InlineData(ShadowQuality.Ultra, GraphicsPreset.Ultra)]
+    public void AnOldSettingsFileTakesItsNewValuesFromTheClosestPreset(ShadowQuality old, GraphicsPreset closest)
+    {
+        var current = High with { Crowd = High.Crowd with { NameplateDistance = 70f } };
+
+        var migrated = SettingsMigration.LegacyBase(old, current);
+        var preset = GraphicsPresets.For(closest);
+
+        Assert.Equal(old, migrated.Shadows);
+        Assert.Equal(GraphicsPresets.Shadows(old).MaxDistance, migrated.ShadowDistance);
+        Assert.Equal(preset.ObjectDetail, migrated.ObjectDetail);
+        Assert.Equal(preset.Textures, migrated.Textures);
+        Assert.Equal(preset.Anisotropy, migrated.Anisotropy);
+        Assert.Equal(preset.WeatherDensity, migrated.WeatherDensity);
+        Assert.Equal(preset.Crowd.MaxVisiblePlayers, migrated.Crowd.MaxVisiblePlayers);
+        Assert.Equal(70f, migrated.Crowd.NameplateDistance);
+    }
+
+    [Fact]
+    public void ABenchSnapshotKeepsTheSavedValuesUntilItEnds()
+    {
+        var snapshot = new OverrideSnapshot<int>();
+
+        Assert.Equal(5, snapshot.Persisted(5));
+        snapshot.Begin(1);
+        snapshot.Begin(2);
+        Assert.True(snapshot.Active);
+        Assert.Equal(1, snapshot.Persisted(9));
+        Assert.Equal(1, snapshot.End());
+        Assert.False(snapshot.Active);
+        Assert.Equal(9, snapshot.Persisted(9));
+    }
+
+    [Fact]
+    public void ReleasingABenchSnapshotSavesTheLiveValuesAgain()
+    {
+        var snapshot = new OverrideSnapshot<int>();
+        snapshot.Begin(1);
+
+        snapshot.Release();
+
+        Assert.False(snapshot.Active);
+        Assert.Equal(7, snapshot.Persisted(7));
+    }
+
+    [Fact]
+    public void TheOverlayHotkeyCyclesThroughEveryMode()
+    {
+        Assert.Equal(PerfOverlayMode.Fps, PerfOverlays.Next(PerfOverlayMode.Off));
+        Assert.Equal(PerfOverlayMode.Full, PerfOverlays.Next(PerfOverlayMode.Fps));
+        Assert.Equal(PerfOverlayMode.Off, PerfOverlays.Next(PerfOverlayMode.Full));
+    }
+
+    [Theory]
+    [InlineData(-1, 0, 0, -1)]
+    [InlineData(-1, 0, 1, 1)]
+    [InlineData(1, 1, 1, 1)]
+    [InlineData(1, 1, 0, 0)]
+    public void AnUntouchedMonitorChoiceKeepsTheSavedValue(int saved, int shown, int selected, int expected)
+    {
+        Assert.Equal(expected, DisplayModes.ChosenMonitor(saved, shown, selected));
+    }
+
+    [Fact]
+    public void AnUntouchedDisplayTabNeedsNoConfirmation()
+    {
+        var saved = new Config.VideoState(Config.VideoMode.BorderlessFullscreen, Config.CurrentMonitor, 1600, 900, Config.SyncMode.On);
+        var collected = saved with { Monitor = DisplayModes.ChosenMonitor(saved.Monitor, 0, 0) };
+
+        Assert.Equal(saved, collected);
+        Assert.False(RevertCountdown.NeedsConfirmation(saved, collected));
+    }
+
+    [Fact]
+    public void ReapplyingTheSameCrowdSettingsDoesNotNotifyListeners()
+    {
+        int notified = 0;
+        void Count() => notified++;
+        CrowdSettings.Changed += Count;
+        try
+        {
+            CrowdSettings.Apply(CrowdSettings.Current);
+        }
+        finally
+        {
+            CrowdSettings.Changed -= Count;
+        }
+
+        Assert.Equal(0, notified);
+    }
+
+    [Fact]
+    public void TaaNeedsForwardPlus()
+    {
+        Assert.False(GraphicsRules.AaAvailable(Config.AaMode.Taa, forwardPlus: false));
+        Assert.True(GraphicsRules.AaAvailable(Config.AaMode.Taa, forwardPlus: true));
+        Assert.True(GraphicsRules.AaAvailable(Config.AaMode.Fxaa, forwardPlus: false));
+    }
+
+    [Theory]
+    [InlineData(144, 60.0, true, 1000.0 / 60.0)]
+    [InlineData(200, 0.0, false, 1000.0 / 200.0)]
+    [InlineData(0, 0.0, false, 1000.0 / ResolutionGovernor.FallbackTargetFps)]
+    public void TheOverlayBudgetIsTheTargetFrameTime(int cap, double refresh, bool vsync, double frameMs)
+    {
+        Assert.Equal(frameMs, ResolutionGovernor.FrameMs(cap, refresh, vsync), 6);
+    }
+
+    [Fact]
+    public void BenchFrameCapsOutsideTheMenuChoicesAreKept()
+    {
+        var plan = BenchPlan.FromArgs(new[] { "--bench-fps=200", "--bench-crowd=1500" })!;
+
+        Assert.Equal(200, plan.FpsCap);
+        Assert.Equal(1500, plan.Crowd);
+        Assert.Equal(2000, BenchPlan.MaxCrowd);
     }
 
     [Fact]

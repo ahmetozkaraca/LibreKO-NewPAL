@@ -167,6 +167,7 @@ public partial class Sky : Node3D
         AddChild(_snow);
 
         ApplyGraphics();
+        Config.ToneChanged += ApplyTone;
     }
 
     public override void _Process(double delta)
@@ -210,9 +211,16 @@ public partial class Sky : Node3D
         _moon.ShadowEnabled = false;
         var radiance = GraphicsRules.Radiance(Config.Graphics.Textures);
         if (_env.Sky.RadianceSize != radiance) _env.Sky.RadianceSize = radiance;
+        ApplyTone();
+        ApplyWeatherDensity();
+    }
+
+    public override void _ExitTree() => Config.ToneChanged -= ApplyTone;
+
+    private void ApplyTone()
+    {
         _env.AdjustmentBrightness = BaseBrightness * Config.Brightness;
         _env.AdjustmentContrast = BaseContrast * Config.Contrast;
-        ApplyWeatherDensity();
     }
 
     private void ApplyWeatherDensity()

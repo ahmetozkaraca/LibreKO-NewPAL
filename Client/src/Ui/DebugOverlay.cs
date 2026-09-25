@@ -6,7 +6,6 @@ public partial class DebugOverlay : CanvasLayer
 {
     private RichTextLabel _label = null!;
     private double _accum;
-    private bool _detail;
     private const float CompactWidth = 320f;
     private const float DetailWidth = 560f;
 
@@ -41,6 +40,9 @@ public partial class DebugOverlay : CanvasLayer
         bool show = InWorld && Config.ShowStats;
         if (Visible != show) Visible = show;
         if (!show) return;
+        bool detail = Config.PerfOverlay == PerfOverlayMode.Full;
+        float width = detail ? DetailWidth : CompactWidth;
+        if (_label.CustomMinimumSize.X != width) _label.CustomMinimumSize = new Vector2(width, 0f);
 
         _accum += delta;
         if (_accum < 0.25)
@@ -52,7 +54,7 @@ public partial class DebugOverlay : CanvasLayer
 
         string c = FpsColor(fps);
         string text = $"[color={c}]FPS {fps:0}[/color]   [color={c}]{avgMs:0} ms[/color]{Ping()}";
-        if (_detail)
+        if (detail)
             text += "\n" + Breakdown();
         _label.Text = $"[right]{text}[/right]";
     }
@@ -117,11 +119,7 @@ public partial class DebugOverlay : CanvasLayer
         var bind = KeyBinds.Get(KeyAction.PerformanceOverlay);
         if (!bind.Assigned || KeyChord.From(key) != bind) return;
 
-        if (!Visible) { Visible = true; _detail = false; }
-        else if (!_detail) _detail = true;
-        else { Visible = false; _detail = false; }
-        _label.CustomMinimumSize = new Vector2(_detail ? DetailWidth : CompactWidth, 0f);
         _accum = 1.0;
-        Config.SetShowStats(Visible);
+        Config.CyclePerfOverlay();
     }
 }

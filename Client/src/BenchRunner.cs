@@ -159,6 +159,7 @@ public partial class BenchRunner : Node
         string path = WriteReport(_frames.Summarize());
         Log($"report written to {path}");
         Active = null;
+        Config.EndBenchOverrides();
         if (_plan.QuitWhenDone) GetTree().Quit();
         else QueueFree();
     }

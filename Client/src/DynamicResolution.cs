@@ -40,7 +40,7 @@ public partial class DynamicResolution : Node
         Measure(Config.DynamicResolution);
         _governor.Reset(Config.RenderScale, Now);
         _budgetMs = ResolutionGovernor.BudgetMs(
-            Config.FpsValue(Config.FpsLimit),
+            Config.TargetFps,
             DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()),
             Config.VSync);
     }

@@ -8,6 +8,7 @@ public partial class SettingsPanel
     private const int CountdownFontSize = 18;
     private const int CountdownSeparation = 14;
     private const int CountdownMargin = 24;
+    private const float ConfirmDimAlpha = 0.55f;
 
     private static readonly (Config.SyncMode Value, string Label)[] SyncChoices =
     {
@@ -29,6 +30,7 @@ public partial class SettingsPanel
 
     private OptionButton _mode = null!;
     private OptionButton _monitor = null!;
+    private int _shownMonitor;
     private OptionButton _res = null!;
     private OptionButton _vsync = null!;
     private OptionButton _fps = null!;
@@ -69,6 +71,7 @@ public partial class SettingsPanel
         }
         int monitor = Config.Monitor >= 0 && Config.Monitor < screens ? Config.Monitor : DisplayServer.WindowGetCurrentScreen();
         _monitor.Selected = _monitor.GetItemIndex(monitor);
+        _shownMonitor = monitor;
         _monitor.ItemSelected += _ => FillResolutions(Config.WinWidth, Config.WinHeight);
 
         var resRow = Row("Resolution", _res = new OptionButton());
@@ -174,9 +177,13 @@ public partial class SettingsPanel
 
     private Config.VideoState CollectVideo()
     {
-        var size = _resolutions.Length > 0 ? _resolutions[Mathf.Max(0, _res.Selected)] : new Vector2I(Config.WinWidth, Config.WinHeight);
-        return new Config.VideoState(Selected<Config.VideoMode>(_mode), SelectedMonitor, size.X, size.Y,
-            Selected<Config.SyncMode>(_vsync));
+        if (!Platform.PointerUi) return Config.Video;
+        var mode = Selected<Config.VideoMode>(_mode);
+        var size = mode == Config.VideoMode.Windowed && _resolutions.Length > 0
+            ? _resolutions[Mathf.Max(0, _res.Selected)]
+            : new Vector2I(Config.WinWidth, Config.WinHeight);
+        int monitor = DisplayModes.ChosenMonitor(Config.Monitor, _shownMonitor, SelectedMonitor);
+        return new Config.VideoState(mode, monitor, size.X, size.Y, Selected<Config.SyncMode>(_vsync));
     }
 
     private void ApplyVideo()
@@ -195,7 +202,7 @@ public partial class SettingsPanel
     {
         if (_confirm == null)
         {
-            var dim = new ColorRect { Color = new Color(0, 0, 0, 0.55f) };
+            var dim = new ColorRect { Color = new Color(0, 0, 0, ConfirmDimAlpha) };
             dim.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             var center = new CenterContainer();
             center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -246,7 +253,8 @@ public partial class SettingsPanel
         if (_confirm != null) _confirm.Visible = false;
         Config.SetVideo(_revertTo);
         _mode.Selected = _mode.GetItemIndex((int)_revertTo.Mode);
-        if (_revertTo.Monitor >= 0) _monitor.Selected = _monitor.GetItemIndex(_revertTo.Monitor);
+        _shownMonitor = _revertTo.Monitor >= 0 ? _revertTo.Monitor : DisplayServer.WindowGetCurrentScreen();
+        _monitor.Selected = _monitor.GetItemIndex(_shownMonitor);
         _vsync.Selected = _vsync.GetItemIndex((int)_revertTo.Sync);
         FillResolutions(_revertTo.Width, _revertTo.Height);
         SyncResolutionEnabled();

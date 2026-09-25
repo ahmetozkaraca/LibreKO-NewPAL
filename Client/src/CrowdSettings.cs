@@ -59,6 +59,7 @@ public static class CrowdSettings
     public static void Apply(CrowdOptions o)
     {
         var c = Clamp(o);
+        if (c == Current) return;
         MaxVisiblePlayers = c.MaxVisiblePlayers;
         DetailedCharacters = c.DetailedCharacters;
         CharacterDistance = c.CharacterDistance;

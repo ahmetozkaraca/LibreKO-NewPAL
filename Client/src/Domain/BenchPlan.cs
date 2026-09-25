@@ -19,7 +19,7 @@ public sealed record BenchPlan(
     public const int DefaultCrowd = 300;
     public const double DefaultWarmupSeconds = 20;
     public const double DefaultRecordSeconds = 60;
-    public const int MaxCrowd = 1000;
+    public const int MaxCrowd = 2000;
     public const double MaxSeconds = 600;
 
     private const string Prefix = "--bench-";

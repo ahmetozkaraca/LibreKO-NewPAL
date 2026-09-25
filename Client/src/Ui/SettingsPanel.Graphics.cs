@@ -12,6 +12,7 @@ public partial class SettingsPanel
     private const double DistanceStep = 10;
     private const double CapesStep = 1;
     private const int ValueLabelWidth = 64;
+    private const int ResolutionLabelWidth = 128;
     private const float SliderHeight = 18f;
     private const float HintAlpha = 0.85f;
     private const int HintFontSize = 12;
@@ -187,7 +188,7 @@ public partial class SettingsPanel
             o => o.RenderScale, (o, v) => o with { RenderScale = v }, Percent,
             "Resolution of the 3D world relative to the window. Below 100% runs faster, "
             + "above 100% supersamples for a sharper image. The interface always stays sharp.");
-        _internalRes = new Label { CustomMinimumSize = new Vector2(ValueLabelWidth * 2, 0) };
+        _internalRes = new Label { CustomMinimumSize = new Vector2(ResolutionLabelWidth, 0) };
         row.AddChild(_internalRes);
         row.Visible = Config.UpscaleSupported;
         return row;
@@ -313,7 +314,8 @@ public partial class SettingsPanel
     {
         _preset.Selected = _preset.GetItemIndex((int)GraphicsPresets.Match(_draft));
         foreach (var (aa, _) in AaChoices)
-            _aa.SetItemDisabled(_aa.GetItemIndex((int)aa), !GraphicsRules.AaAllowed(aa, _draft.Upscale));
+            _aa.SetItemDisabled(_aa.GetItemIndex((int)aa),
+                !GraphicsRules.AaAllowed(aa, _draft.Upscale) || !GraphicsRules.AaAvailable(aa, Config.UpscaleSupported));
         foreach (var (upscale, _) in UpscaleChoices)
             _upscale.SetItemDisabled(_upscale.GetItemIndex((int)upscale),
                 !GraphicsRules.UpscaleAllowed(upscale, _draft.RenderScale));
