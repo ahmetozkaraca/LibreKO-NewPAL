@@ -83,7 +83,8 @@ public sealed record CatalogSkill(
     CatalogSide Side = CatalogSide.Any,
     string? CooldownGroup = null,
     short? Dash = null,
-    bool Cleanse = false)
+    bool Cleanse = false,
+    string? Name = null)
 {
     public bool IsOpenTo(short classId) => Class switch
     {

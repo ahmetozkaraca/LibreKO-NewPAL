@@ -293,6 +293,13 @@ public class MagicPacketCoordinator(
         if ((session.Hp <= 0 && !IsSelfRevival(magic)) || !session.CanUseSkills)
             return false;
 
+        return (PhantomCrowd.IsPhantom(session) || MayOwn(session, magic))
+            && MagicWeaponRequirement.IsMet(magic, session, gameDataService)
+            && (magic.UseItem == 0 || magic.ItemGroup != MagicWeaponRequirement.PotionItemGroup || session.CanUsePotions);
+    }
+
+    private bool MayOwn(UserSession session, MagicData magic)
+    {
         var styled = playStyles.Enabled;
         switch (styled ? playStyles.Access(session, magic) : MagicSkillRequirement.AccessFor(magic, session.Class))
         {
@@ -319,8 +326,7 @@ public class MagicPacketCoordinator(
             return false;
         }
 
-        return MagicWeaponRequirement.IsMet(magic, session, gameDataService)
-            && (magic.UseItem == 0 || magic.ItemGroup != MagicWeaponRequirement.PotionItemGroup || session.CanUsePotions);
+        return true;
     }
 
     private bool IsSelfRevival(MagicData magic) =>

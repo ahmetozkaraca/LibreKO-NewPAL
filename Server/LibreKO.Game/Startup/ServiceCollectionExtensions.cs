@@ -260,6 +260,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<EventSchedulerService>();
         services.AddSingleton<PhantomCrowd>();
+        services.AddSingleton<PhantomCrowdCommands>();
         services.AddFeatureGatedEventServices();
         services.AddSingleton<IScriptEffectApplier, ScriptEffectApplier>();
         services.AddSingleton<LibreKO.Quests.Localization.IQuestTranslations>(provider =>
