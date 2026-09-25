@@ -71,7 +71,7 @@ public class FxInstancingTests
     }
 
     [Fact]
-    public void PackingWritesTheInstanceLayoutForShownSlotsOnly()
+    public void WritingPacksTheInstanceLayoutAndHidesUnshownSlots()
     {
         var slots = new FxSlots();
         int shown = slots.Allocate();
@@ -87,42 +87,93 @@ public class FxInstancingTests
         var records = new FxBucketRecords();
         records.Add(hidden, 1f, 0f, 1f);
         records.Add(shown, 1.5f, 77f, 0.4f);
-        var buffer = new float[records.Count * FxBucketRecords.Stride];
 
-        int count = records.Pack(slots, buffer, Vector3.Zero, backToFront: false, out var bounds);
+        int written = records.Write(slots);
 
-        Assert.Equal(1, count);
+        Assert.Equal(2, written);
+        var data = records.Data;
+        int at = FxBucketRecords.Stride;
         var t = slots.World[shown];
-        Assert.Equal(new[] { t.Basis.Column0.X, t.Basis.Column1.X, t.Basis.Column2.X, 1f }, buffer[0..4]);
-        Assert.Equal(new[] { t.Basis.Column0.Y, t.Basis.Column1.Y, t.Basis.Column2.Y, 2f }, buffer[4..8]);
-        Assert.Equal(new[] { t.Basis.Column0.Z, t.Basis.Column1.Z, t.Basis.Column2.Z, 3f }, buffer[8..12]);
+        Assert.Equal(new[] { t.Basis.Column0.X, t.Basis.Column1.X, t.Basis.Column2.X, 1f }, data[at..(at + 4)]);
+        Assert.Equal(new[] { t.Basis.Column0.Y, t.Basis.Column1.Y, t.Basis.Column2.Y, 2f }, data[(at + 4)..(at + 8)]);
+        Assert.Equal(new[] { t.Basis.Column0.Z, t.Basis.Column1.Z, t.Basis.Column2.Z, 3f }, data[(at + 8)..(at + 12)]);
         Assert.Equal(new[] { 0.5f, 0f, -0.5f, 0.5f * 0.4f },
-            buffer[FxBucketRecords.ColorOffset..(FxBucketRecords.ColorOffset + 4)]);
+            data[(at + FxBucketRecords.ColorOffset)..(at + FxBucketRecords.ColorOffset + 4)]);
         Assert.Equal(new[] { 42f, 1.5f, 0.75f, 77f },
-            buffer[FxBucketRecords.CustomOffset..(FxBucketRecords.CustomOffset + 4)]);
-        Assert.Equal(new Aabb(new Vector3(0f, 1f, 2f), new Vector3(2f, 2f, 2f)), bounds);
+            data[(at + FxBucketRecords.CustomOffset)..(at + FxBucketRecords.CustomOffset + 4)]);
+        Assert.Equal(0f, data[FxBucketRecords.CustomOffset + 2]);
+        Assert.Equal(new Aabb(new Vector3(0f, 1f, 2f), new Vector3(2f, 2f, 2f)), records.Bounds);
     }
 
     [Fact]
-    public void BlendedBucketsPackFarthestFirst()
+    public void OnlyTouchedRecordsAreRewrittenAndUploaded()
     {
         var slots = new FxSlots();
         var records = new FxBucketRecords();
-        float[] distances = { 5f, 20f, 1f };
-        foreach (float d in distances)
+        var ids = new int[5];
+        for (int i = 0; i < ids.Length; i++)
         {
             int slot = slots.Allocate();
-            slots.World[slot] = new Transform3D(Basis.Identity, new Vector3(d, 0f, 0f));
             slots.Shown[slot] = true;
-            records.Add(slot, 1f, d, 1f);
+            ids[i] = records.Add(slot, 1f, i, 1f);
         }
-        var buffer = new float[records.Count * FxBucketRecords.Stride];
+        records.Write(slots);
+        records.Uploaded();
+        Assert.False(records.HasChanges);
 
-        records.Pack(slots, buffer, Vector3.Zero, backToFront: true, out _);
+        slots.Spawn[records.SlotOf(ids[1])] = 9f;
+        slots.Spawn[records.SlotOf(ids[3])] = 9f;
+        slots.Spawn[records.SlotOf(ids[4])] = 9f;
+        records.Touch(ids[1]);
+        records.Touch(ids[3]);
+        records.Touch(ids[3]);
 
-        var seeds = new List<float>();
-        for (int i = 0; i < distances.Length; i++) seeds.Add(buffer[i * FxBucketRecords.Stride + FxBucketRecords.CustomOffset + 3]);
-        Assert.Equal(new[] { 20f, 5f, 1f }, seeds);
+        Assert.Equal(2, records.Write(slots));
+        Assert.Equal(1, records.DirtyFrom);
+        Assert.Equal(4, records.DirtyTo);
+        Assert.Equal(9f, records.Data[3 * FxBucketRecords.Stride + FxBucketRecords.CustomOffset]);
+        Assert.Equal(0f, records.Data[4 * FxBucketRecords.Stride + FxBucketRecords.CustomOffset]);
+    }
+
+    [Fact]
+    public void RemovingARecordRewritesOnlyTheHoleAndShrinksTheDrawnRange()
+    {
+        var slots = new FxSlots();
+        var records = new FxBucketRecords();
+        int a = records.Add(slots.Allocate(), 1f, 1f, 1f);
+        records.Add(slots.Allocate(), 1f, 2f, 1f);
+        records.Add(slots.Allocate(), 1f, 3f, 1f);
+        records.Write(slots);
+        records.Uploaded();
+
+        records.Remove(a);
+
+        Assert.Equal(1, records.Write(slots));
+        Assert.Equal(2, records.Count);
+        Assert.Equal((0, 1), (records.DirtyFrom, records.DirtyTo));
+        Assert.Equal(3f, records.Data[FxBucketRecords.CustomOffset + 3]);
+    }
+
+    [Fact]
+    public void GrowingAndShrinkingReallocateTheBuffer()
+    {
+        var slots = new FxSlots();
+        var records = new FxBucketRecords();
+        var ids = new List<int>();
+        for (int i = 0; i <= FxBucketRecords.InitialCapacity; i++) ids.Add(records.Add(slots.Allocate(), 1f, i, 1f));
+        records.Write(slots);
+        records.Uploaded();
+
+        Assert.Equal(FxBucketRecords.InitialCapacity * 2, records.Capacity);
+        Assert.Equal(records.Capacity * FxBucketRecords.Stride, records.Data.Length);
+
+        for (int i = 0; i < ids.Count - 1; i++) records.Remove(ids[i]);
+
+        Assert.True(records.Reallocated);
+        Assert.Equal(FxBucketRecords.InitialCapacity, records.Capacity);
+        Assert.Equal(1, records.Count);
+        records.Write(slots);
+        Assert.Equal((float)FxBucketRecords.InitialCapacity, records.Data[FxBucketRecords.CustomOffset + 3]);
     }
 
     [Fact]

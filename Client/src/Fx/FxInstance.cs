@@ -16,6 +16,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
     private const float DirectionEpsilon = 1e-8f;
     private const float AxisSnap = 1e-4f;
     private const float AxisEpsilon = 1e-12f;
+    private const int SettleFrames = 2;
 
     public float BundleLife;
     public float AuthoredVelocity;
@@ -67,6 +68,11 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
     private Transform3D _flight = Transform3D.Identity;
     private float _flightAge;
     private Aabb? _scatter;
+    private int _moving;
+    private bool _sourced;
+    private bool _pinTracked;
+    private Basis _facingRel = Basis.Identity;
+    private bool _facingRelKnown;
     private int _tickSlot = -1;
     private int _capSlot = -1;
 
@@ -94,6 +100,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
     public FxInstance()
     {
         SetNotifyLocalTransform(true);
+        SetNotifyTransform(true);
     }
 
     internal void Launch(FxDefinition def, Vector3 position, float life, bool poolable, bool budgeted, FxGrade grade,
@@ -134,7 +141,11 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
         _near = true;
         _nextDetail = 0;
         _capAllowed = true;
+        _capForced = false;
         _markedPersistent = false;
+        _pinTracked = false;
+        _facingRelKnown = false;
+        _moving = SettleFrames;
         _localDirty = true;
         _spawnAt = FxClock.Now;
         _lastTick = _spawnAt;
@@ -143,7 +154,9 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
     internal void MarkPersistent()
     {
         _markedPersistent = true;
-        if (_slot >= 0 && !_budgeted && !Owned) FxSystem.Capped.Add(this);
+        if (_slot < 0 || _budgeted || Owned) return;
+        if (!CharacterAttached()) _capForced = IsUnderLocalBody(this);
+        FxSystem.Capped.Add(this);
     }
 
     internal void Scatter(Aabb box) => _scatter = box;
@@ -155,6 +168,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
         FollowOffset = offset;
         FollowDirection = direction;
         InheritFollowScale = inheritScale;
+        TrackPin(anchor, facing);
         Refresh();
     }
 
@@ -167,7 +181,17 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
         FollowOffset = offset;
         FollowDirection = direction;
         InheritFollowScale = true;
+        TrackPin(skeleton, facing);
+        _facingRelKnown = false;
         Refresh();
+    }
+
+    private void TrackPin(Node3D anchor, Node3D facing)
+    {
+        bool anchorAbove = anchor == GetParent() || anchor.IsAncestorOf(this);
+        _pinTracked = anchorAbove && !FxFollow.Covers(anchor);
+        _facingRelKnown = facing == anchor || anchor.IsAncestorOf(facing);
+        if (_facingRelKnown) _facingRel = anchor.GlobalBasis.Inverse() * facing.GlobalBasis;
     }
 
     public void AimAlong(Vector3 direction)
@@ -199,6 +223,9 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
     {
         if (_def == null || Parked) return;
         _anchor = GetParentOrNull<Node3D>();
+        _sourced = _anchor != null && FxFollow.Covers(_anchor);
+        SetNotifyTransform(!_sourced);
+        _moving = SettleFrames;
         _visibleInTree = IsVisibleInTree();
         _slot = FxRenderer.Slots.Allocate();
         var slots = FxRenderer.Slots;
@@ -213,7 +240,9 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
         _flight = world;
         BuildRecords();
         FxSystem.Roots.Add(this);
-        if (!_budgeted && !Owned && (_markedPersistent || (BundleLife <= FxPartDef.Epsilon && CharacterAttached())))
+        bool attached = CharacterAttached();
+        if (!attached && _markedPersistent) _capForced = IsUnderLocalBody(this);
+        if (!_budgeted && !Owned && (_markedPersistent || (BundleLife <= FxPartDef.Epsilon && attached)))
             FxSystem.Capped.Add(this);
         if (!CanProcess()) Hold();
         RefreshShown();
@@ -239,6 +268,9 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
         {
             case (int)NotificationLocalTransformChanged:
                 _localDirty = true;
+                break;
+            case (int)NotificationTransformChanged:
+                _moving = SettleFrames;
                 break;
             case (int)NotificationVisibilityChanged:
                 _visibleInTree = IsVisibleInTree();
@@ -293,6 +325,12 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
         float delta = (float)(now - _lastTick);
         if (!_near && delta < FxSystem.FarTickStep) return;
         _lastTick = now;
+        if (!NeedsUpdate())
+        {
+            Settle();
+            return;
+        }
+        if (_moving > 0) _moving--;
         Transform3D world;
         if (FlightSpeed > 0f)
         {
@@ -300,6 +338,19 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
         }
         else world = FollowNode != null ? Follow() : Anchored();
         Store(world, delta);
+    }
+
+    private bool NeedsUpdate()
+    {
+        if (FlightSpeed > 0f || _followSkeleton != null || _scatter != null || _localDirty || _moving > 0) return true;
+        return FollowNode != null ? !_pinTracked : _sourced;
+    }
+
+    private void Settle()
+    {
+        if (FxRenderer.Slots.Drift[_slot] == Vector3.Zero) return;
+        FxRenderer.Slots.Drift[_slot] = Vector3.Zero;
+        Touch();
     }
 
     private void BuildRecords()
@@ -324,14 +375,13 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
                         FxPartKind.Ground => FxMeshes.Fan(part.MirroredQuarterUv),
                         _ => FxMeshes.Quad,
                     };
-                    AddRecord(scenario, mat, mesh, part, !additive && !part.SrcColorOverInv, seed, density);
+                    AddRecord(scenario, mat, mesh, part, seed, density);
                     break;
                 case FxPartKind.Mesh:
                     if (part.MeshRef == null || Fx.Shape(part.MeshRef) is not { } shape) break;
                     for (int i = 0; i < shape.Surfaces.Length; i++)
                         if (FxMaterials.Surface(part, shape, i, additive) is { } surfaceMat)
-                            AddRecord(scenario, surfaceMat, FxMeshes.Surface(shape, i), part, !additive && !part.SrcColorOverInv,
-                                seed, density);
+                            AddRecord(scenario, surfaceMat, FxMeshes.Surface(shape, i), part, seed, density);
                     break;
             }
         }
@@ -342,10 +392,9 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
         }
     }
 
-    private void AddRecord(Rid scenario, ShaderMaterial material, Mesh mesh, FxPartDef part, bool backToFront,
-        float seed, float density)
+    private void AddRecord(Rid scenario, ShaderMaterial material, Mesh mesh, FxPartDef part, float seed, float density)
     {
-        var bucket = FxRenderer.Bucket(scenario, material, mesh, backToFront);
+        var bucket = FxRenderer.Bucket(scenario, material, mesh);
         int id = FxRenderer.Add(bucket, _slot, _sizeScale, seed, density);
         float end = part.VisibleEnd;
         _records.Add(new FxPartRecord(bucket, id, end));
@@ -374,6 +423,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
 
     private bool CharacterAttached()
     {
+        _capForced = false;
         Node? node = GetParent();
         for (int depth = 0; node != null && depth < OwnerSearchDepth; depth++, node = node.GetParent())
         {
@@ -434,7 +484,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
 
     private void Touch()
     {
-        foreach (var record in _records) FxRenderer.Touch(record.Bucket);
+        foreach (var record in _records) FxRenderer.Touch(record.Bucket, record.Id);
     }
 
     private Transform3D Anchored()
@@ -462,8 +512,8 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
             _followSkeleton = null;
             return Anchored();
         }
-        var facing = FacingNode != null && IsInstanceValid(FacingNode)
-            ? FxFollow.Global(FacingNode).Basis * FollowDirection
+        var facing = _facingRelKnown ? anchor.Basis * _facingRel * FollowDirection
+            : FacingNode != null && IsInstanceValid(FacingNode) ? FxFollow.Global(FacingNode).Basis * FollowDirection
             : FxRenderer.Slots.World[_slot].Basis.Z;
         float scale = InheritFollowScale ? anchor.Basis.Scale.Y : 1f;
         if (scale <= FxPartDef.Epsilon) scale = 1f;

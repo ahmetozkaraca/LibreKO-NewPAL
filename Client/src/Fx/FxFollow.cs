@@ -3,10 +3,17 @@ using Godot;
 
 namespace LibreKO;
 
+public interface IFxAnchorSource
+{
+    bool TryAnchor(Node3D node, out Transform3D world);
+}
+
 internal static class FxFollow
 {
     private static readonly Dictionary<Node3D, Transform3D> Nodes = new(ReferenceEqualityComparer.Instance);
     private static readonly Dictionary<(Skeleton3D Skeleton, int Bone), Transform3D> Bones = new(BoneKeyComparer.Instance);
+
+    public static IFxAnchorSource? Source { get; set; }
 
     public static void BeginFrame()
     {
@@ -14,10 +21,12 @@ internal static class FxFollow
         Bones.Clear();
     }
 
+    public static bool Covers(Node3D node) => Source != null && Source.TryAnchor(node, out _);
+
     public static Transform3D Global(Node3D node)
     {
         if (Nodes.TryGetValue(node, out var cached)) return cached;
-        var global = node.GlobalTransform;
+        if (Source == null || !Source.TryAnchor(node, out var global)) global = node.GlobalTransform;
         Nodes[node] = global;
         return global;
     }

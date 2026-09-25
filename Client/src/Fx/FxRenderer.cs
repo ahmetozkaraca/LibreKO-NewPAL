@@ -5,50 +5,53 @@ namespace LibreKO;
 
 internal sealed class FxBucket
 {
-    private const int InitialCapacity = 64;
-    private const int ShrinkRatio = 4;
-    private const int Headroom = 2;
-
     public readonly FxBucketRecords Records = new();
     public readonly ShaderMaterial Material;
     public readonly Rid Scenario;
-    public readonly bool BackToFront;
     public bool Dirty;
     private readonly Rid _multimesh;
     private readonly Rid _instance;
-    private float[] _buffer = System.Array.Empty<float>();
+    private Rid _buffer;
+    private int _allocated;
+    private int _visible = -1;
     private bool _shown;
 
-    public FxBucket(Rid scenario, ShaderMaterial material, Mesh mesh, bool backToFront)
+    public FxBucket(Rid scenario, ShaderMaterial material, Mesh mesh)
     {
         Scenario = scenario;
         Material = material;
-        BackToFront = backToFront;
         _multimesh = RenderingServer.MultimeshCreate();
         RenderingServer.MultimeshSetMesh(_multimesh, mesh.GetRid());
         _instance = RenderingServer.InstanceCreate2(_multimesh, scenario);
         RenderingServer.InstanceGeometrySetMaterialOverride(_instance, material.GetRid());
         RenderingServer.InstanceGeometrySetCastShadowsSetting(_instance, RenderingServer.ShadowCastingSetting.Off);
         RenderingServer.InstanceSetVisible(_instance, false);
-        Allocate(InitialCapacity);
     }
 
-    public void Flush(FxSlots slots, Vector3 eye)
+    public void Flush(FxSlots slots, RenderingDevice? device)
     {
         Dirty = false;
-        int capacity = _buffer.Length / FxBucketRecords.Stride;
-        if (Records.Count > capacity || (capacity > InitialCapacity && Records.Count * ShrinkRatio < capacity))
-            Allocate(Mathf.Max(InitialCapacity, Mathf.NearestPo2(Records.Count * Headroom)));
-        int count = Records.Pack(slots, _buffer, eye, BackToFront, out var bounds);
-        if (count == 0)
+        if (_allocated != Records.Capacity)
         {
-            Show(false);
-            return;
+            _allocated = Records.Capacity;
+            RenderingServer.MultimeshAllocateData(_multimesh, _allocated, RenderingServer.MultimeshTransformFormat.Transform3D,
+                colorFormat: true, customDataFormat: true);
+            _buffer = RenderingServer.MultimeshGetBufferRdRid(_multimesh);
+            _visible = -1;
         }
-        RenderingServer.MultimeshSetBuffer(_multimesh, _buffer);
-        RenderingServer.MultimeshSetVisibleInstances(_multimesh, count);
-        RenderingServer.MultimeshSetCustomAabb(_multimesh, bounds);
-        Show(true);
+        bool full = Records.Reallocated;
+        Records.Write(slots);
+        if (device == null || !_buffer.IsValid) RenderingServer.MultimeshSetBuffer(_multimesh, Records.Data);
+        else if (full) FxUpload.Range(device, _buffer, Records.Data, 0, Records.Count);
+        else FxUpload.Range(device, _buffer, Records.Data, Records.DirtyFrom, Records.DirtyTo);
+        Records.Uploaded();
+        if (_visible != Records.Count)
+        {
+            _visible = Records.Count;
+            RenderingServer.MultimeshSetVisibleInstances(_multimesh, _visible);
+        }
+        if (Records.BoundsChanged) RenderingServer.MultimeshSetCustomAabb(_multimesh, Records.Bounds);
+        Show(Records.Count > 0);
     }
 
     public void Free()
@@ -63,12 +66,22 @@ internal sealed class FxBucket
         _shown = shown;
         RenderingServer.InstanceSetVisible(_instance, shown);
     }
+}
 
-    private void Allocate(int capacity)
+internal static class FxUpload
+{
+    private const int FloatBytes = sizeof(float);
+    private static readonly Dictionary<int, byte[]> Scratch = new();
+
+    public static void Range(RenderingDevice device, Rid buffer, float[] data, int from, int to)
     {
-        _buffer = new float[capacity * FxBucketRecords.Stride];
-        RenderingServer.MultimeshAllocateData(_multimesh, capacity, RenderingServer.MultimeshTransformFormat.Transform3D,
-            colorFormat: true, customDataFormat: true);
+        if (to <= from) return;
+        int offset = from * FxBucketRecords.Stride * FloatBytes;
+        int size = (to - from) * FxBucketRecords.Stride * FloatBytes;
+        int pooled = Mathf.NearestPo2(size);
+        if (!Scratch.TryGetValue(pooled, out var bytes)) Scratch[pooled] = bytes = new byte[pooled];
+        System.Buffer.BlockCopy(data, offset, bytes, 0, size);
+        device.BufferUpdate(buffer, (uint)offset, (uint)size, bytes);
     }
 }
 
@@ -80,10 +93,10 @@ internal static class FxRenderer
     private static readonly List<FxBucket> All = new();
     private static readonly List<FxBucket> Dirty = new();
 
-    public static FxBucket Bucket(Rid scenario, ShaderMaterial material, Mesh mesh, bool backToFront)
+    public static FxBucket Bucket(Rid scenario, ShaderMaterial material, Mesh mesh)
     {
         if (Buckets.TryGetValue((scenario, material), out var bucket)) return bucket;
-        bucket = new FxBucket(scenario, material, mesh, backToFront);
+        bucket = new FxBucket(scenario, material, mesh);
         Buckets[(scenario, material)] = bucket;
         All.Add(bucket);
         return bucket;
@@ -91,29 +104,34 @@ internal static class FxRenderer
 
     public static int Add(FxBucket bucket, int slot, float scale, float seed, float density)
     {
-        Touch(bucket);
+        Queue(bucket);
         return bucket.Records.Add(slot, scale, seed, density);
     }
 
     public static void Remove(FxBucket bucket, int id)
     {
         bucket.Records.Remove(id);
-        Touch(bucket);
+        Queue(bucket);
     }
 
-    public static void Touch(FxBucket bucket)
+    public static void Touch(FxBucket bucket, int id)
     {
-        if (bucket.Dirty) return;
-        bucket.Dirty = true;
-        Dirty.Add(bucket);
+        bucket.Records.Touch(id);
+        Queue(bucket);
     }
 
-    public static void Flush(Vector3 eye, Rid keepScenario)
+    public static void Flush(Rid keepScenario)
     {
+        if (Dirty.Count == 0) return;
+        var device = RenderingServer.GetRenderingDevice();
         foreach (var bucket in Dirty)
         {
-            bucket.Flush(Slots, eye);
-            if (bucket.Records.Count == 0 && bucket.Scenario != keepScenario) Drop(bucket);
+            if (bucket.Records.Count == 0 && bucket.Scenario != keepScenario)
+            {
+                Drop(bucket);
+                continue;
+            }
+            bucket.Flush(Slots, device);
         }
         Dirty.Clear();
     }
@@ -124,6 +142,13 @@ internal static class FxRenderer
         All.Clear();
         Buckets.Clear();
         Dirty.Clear();
+    }
+
+    private static void Queue(FxBucket bucket)
+    {
+        if (bucket.Dirty) return;
+        bucket.Dirty = true;
+        Dirty.Add(bucket);
     }
 
     private static void Drop(FxBucket bucket)

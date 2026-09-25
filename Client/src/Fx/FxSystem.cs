@@ -108,10 +108,8 @@ public partial class FxSystem : Node
     }
 
     private static void Retarget() =>
-        _targetFrameSeconds = (float)(ResolutionGovernor.BudgetMs(
-            Config.FpsValue(Config.FpsLimit),
-            DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()),
-            Config.VSync) / ResolutionGovernor.GpuShareOfFrame / MsPerSecond);
+        _targetFrameSeconds = (float)(ResolutionGovernor.FrameMs(Config.TargetFps,
+            DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()), vsync: true) / MsPerSecond);
 
     private static void RefreshDensities()
     {
@@ -151,7 +149,7 @@ public partial class FxSystem : Node
             Capped.Select(CameraPosition, CrowdSettings.DetailedCharacters * PersistentPerCharacter, PersistentRange);
         }
         CrowdStats.LiveEffects = CountShown();
-        FxRenderer.Flush(CameraPosition, GetViewport().World3D?.Scenario ?? default);
+        FxRenderer.Flush(GetViewport().World3D?.Scenario ?? default);
 
         WeaponTrail.TickAll(now);
         ItemShineDriver.TickAll(now);
