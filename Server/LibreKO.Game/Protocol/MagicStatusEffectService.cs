@@ -132,18 +132,22 @@ public class MagicStatusEffectService(
             return;
         }
 
+        if (targetId == MagicTargetingService.AreaTargetId && !CentresOnCaster(magic))
+        {
+            await ExecuteAreaBuffAsync(caster, magic, skillId, type4Data, data, charge);
+            return;
+        }
+
         var target = ResolveBuffTarget(caster, magic, targetId);
         if (target == null && await crowdControl.TryCurseNpcAsync(caster, skillId, targetId, type4Data, data, charge))
             return;
 
-        var buffType = (BuffType)type4Data.BuffType;
         var isDebuff = !MagicBuffClassifier.IsBuff(type4Data);
         var cursesAnother = isDebuff && target != null && target.CharacterId != caster.CharacterId;
 
         if (target == null
-            || (cursesAnother && (!PvpRules.CanAttackPlayer(caster, target) || !stealthService.CanTarget(caster, target)))
+            || (cursesAnother && !CanCurse(caster, target, type4Data))
             || (!isDebuff && buffRules.Blocks(target, skillId, type4Data))
-            || (cursesAnother && crowdControl.IsImmune(caster, target, type4Data))
             || (cursesAnother && !crowdControl.CanDash(caster, skillId, target.X, target.Z))
             || !await charge.TryPayAsync())
         {
@@ -161,47 +165,109 @@ public class MagicStatusEffectService(
 
             await crowdControl.DashAsync(caster, skillId, target.X, target.Z);
 
-            if (target.ReflectCurses && Random.Shared.Next(PercentRoll) < CurseReflectChance)
-                target = caster;
-
-            if (magic.SuccessRate > 0 && magic.SuccessRate < PercentRoll && Random.Shared.Next(PercentRoll) >= magic.SuccessRate)
+            if (Afflicted(caster, target, magic) is not { } afflicted)
             {
                 await SendMagicFailAsync(caster, skillId);
                 return;
             }
+
+            target = afflicted;
         }
 
         var landed = false;
         foreach (var recipient in buffRules.Recipients(caster, target, magic, type4Data))
-        {
-            var duration = cursesAnother ? crowdControl.DurationAgainst(skillId, type4Data.Duration, recipient) : type4Data.Duration;
-            if (ApplyBuff(caster, recipient, skillId, type4Data, isDebuff, duration) is not { } replaced)
-                continue;
-
-            if (replaced)
-                await recipient.Client.SendPacket(MagicProcessPacketWriter.CreateDurationExpired((byte)buffType));
-
-            landed = true;
-            logger.LogDebug("Buff {SkillId} applied to {Name} type={BuffType} duration={Duration}s",
-                skillId, recipient.Name, buffType, duration);
-
-            await userNotificationService.SendStatUpdateAsync(recipient);
-
-            var statusType = GetPartyStatusCode(buffType);
-            if (statusType > 0 && isDebuff)
-                await combatNotificationService.SendPartyStatusUpdateAsync(recipient, statusType, applied: true);
-
-            worldEvents.Magic(
-                caster,
-                MagicProcessOpcode.Effecting,
-                skillId,
-                caster.CharacterId,
-                recipient.CharacterId,
-                [data[0], SkillSucceeded, data[2], duration, data[4], type4Data.Speed, data[6]]);
-        }
+            landed |= await LandBuffAsync(caster, recipient, skillId, type4Data, isDebuff, cursesAnother, data);
 
         if (!landed)
             await SendMagicFailAsync(caster, skillId);
+    }
+
+    private async Task ExecuteAreaBuffAsync(
+        UserSession caster, MagicData magic, int skillId, MagicType4Data type4Data, int[] data, MagicCharge charge)
+    {
+        if (!await charge.TryPayAsync())
+        {
+            await SendMagicFailAsync(caster, skillId);
+            return;
+        }
+
+        var isDebuff = !MagicBuffClassifier.IsBuff(type4Data);
+        var players = new List<UserSession>();
+        var npcs = new List<NpcInstance>();
+        MagicAreaTargets.Collect(sessionManager, caster, magic.Moral, type4Data.Radius, data, players, npcs);
+
+        var affected = new HashSet<int>();
+        foreach (var player in players)
+        {
+            var recipient = player;
+            if (isDebuff)
+            {
+                if (player.CharacterId == caster.CharacterId || !CanCurse(caster, player, type4Data) || player.BlockCurses
+                    || Afflicted(caster, player, magic) is not { } afflicted)
+                    continue;
+
+                recipient = afflicted;
+            }
+
+            if (await LandBuffAsync(caster, recipient, skillId, type4Data, isDebuff, isDebuff, data))
+                affected.Add(recipient.CharacterId);
+        }
+
+        if (isDebuff)
+        {
+            foreach (var npc in npcs)
+            {
+                if (await crowdControl.CurseNpcAsync(caster, skillId, npc, type4Data, data))
+                    affected.Add(npc.UniqueId);
+            }
+        }
+
+        if (affected.Count == 0 && magic.PrimaryType == MagicSkillType.Buff)
+            worldEvents.AreaMagic(caster, skillId, affected, data);
+    }
+
+    private bool CanCurse(UserSession caster, UserSession target, MagicType4Data type4Data) =>
+        PvpRules.CanAttackPlayer(caster, target)
+        && stealthService.CanTarget(caster, target)
+        && !crowdControl.IsImmune(caster, target, type4Data);
+
+    private static UserSession? Afflicted(UserSession caster, UserSession target, MagicData magic)
+    {
+        if (magic.SuccessRate > 0 && magic.SuccessRate < PercentRoll && Random.Shared.Next(PercentRoll) >= magic.SuccessRate)
+            return null;
+
+        return target.ReflectCurses && Random.Shared.Next(PercentRoll) < CurseReflectChance ? caster : target;
+    }
+
+    private async Task<bool> LandBuffAsync(
+        UserSession caster, UserSession recipient, int skillId, MagicType4Data type4Data, bool isDebuff, bool resisted,
+        int[] data)
+    {
+        var buffType = (BuffType)type4Data.BuffType;
+        var duration = resisted ? crowdControl.DurationAgainst(skillId, type4Data.Duration, recipient) : type4Data.Duration;
+        if (ApplyBuff(caster, recipient, skillId, type4Data, isDebuff, duration) is not { } replaced)
+            return false;
+
+        if (replaced)
+            await recipient.Client.SendPacket(MagicProcessPacketWriter.CreateDurationExpired((byte)buffType));
+
+        logger.LogDebug("Buff {SkillId} applied to {Name} type={BuffType} duration={Duration}s",
+            skillId, recipient.Name, buffType, duration);
+
+        await userNotificationService.SendStatUpdateAsync(recipient);
+
+        var statusType = GetPartyStatusCode(buffType);
+        if (statusType > 0 && isDebuff)
+            await combatNotificationService.SendPartyStatusUpdateAsync(recipient, statusType, applied: true);
+
+        worldEvents.Magic(
+            caster,
+            MagicProcessOpcode.Effecting,
+            skillId,
+            caster.CharacterId,
+            recipient.CharacterId,
+            [data[0], SkillSucceeded, data[2], duration, data[4], type4Data.Speed, data[6]]);
+        return true;
     }
 
     private bool? ApplyBuff(
@@ -265,6 +331,9 @@ public class MagicStatusEffectService(
             return replaced;
         });
     }
+
+    private static bool CentresOnCaster(MagicData magic) =>
+        (SkillMoral)magic.Moral is SkillMoral.Self or SkillMoral.PartyAll;
 
     private UserSession? ResolveBuffTarget(UserSession caster, MagicData magic, int targetId)
     {
