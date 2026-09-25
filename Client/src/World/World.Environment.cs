@@ -41,7 +41,7 @@ public partial class World
         public Quaternion KoRot;
         public float Scale;
         public Vector3 Origin;
-        public GeometryInstance3D[]? SunShafts;
+        public bool SunShafts;
         public float ShaftFade = -1f;
     }
     private readonly List<FxInfo> _mapFx = new();
@@ -58,6 +58,8 @@ public partial class World
     private const double FxCullInterval = 0.2;
     private const int MapFxWakeBudget = 3;
     private readonly List<(float D2, int Index)> _fxWakeQueue = new();
+    private readonly Plane[] _frustum = new Plane[FrustumPlanes];
+    private const int FrustumPlanes = 6;
     private const string SunShaftFxMarker = "sunshain";
     private const float SunShaftMinShine = 0.02f;
     private Sky _sky = null!;
@@ -110,6 +112,7 @@ public partial class World
     {
         _sky = new Sky { Name = "Sky" };
         AddChild(_sky);
+        AddChild(new PerfOverlay { Name = nameof(PerfOverlay) });
         Net.I.WarpEvent += OnWarp;
         Net.I.TimeEvent += OnServerTime;
         Net.I.WeatherEvent += OnServerWeather;
@@ -154,7 +157,7 @@ public partial class World
     private void ApplyViewDistance()
     {
         _terrain?.ApplyViewDistance();
-        _scenery?.ApplyViewDistance(Config.ViewDistance);
+        _scenery?.ApplyViewDistance(Config.ViewDistance, Config.ObjectDetail);
         if (_terrain != null) _water?.ApplyRange(_terrain.RenderDistance);
         ApplyCameraRange();
         ReapplyEntityRanges();
@@ -434,9 +437,7 @@ public partial class World
             {
                 Node = node, Fx = pl.Fx, KoPos = pl.KoPos, KoRot = pl.Rot,
                 Scale = pl.Scale > 0f ? pl.Scale : 1f, Origin = origin,
-                SunShafts = pl.Fx.Contains(SunShaftFxMarker, StringComparison.OrdinalIgnoreCase)
-                    ? FindAll<GeometryInstance3D>(node).ToArray()
-                    : null,
+                SunShafts = pl.Fx.Contains(SunShaftFxMarker, StringComparison.OrdinalIgnoreCase),
             });
             placed++;
         }
@@ -454,7 +455,7 @@ public partial class World
         float far2 = MapFxCullDist * MapFxCullDist;
         float near2 = MapFxAlwaysRadius * MapFxAlwaysRadius;
         float sleepFar2 = MapFxSleepDist * MapFxSleepDist;
-        var planes = _camera.GetFrustum();
+        int planeCount = CopyFrustum();
         float shine = _sky?.SunShine ?? 1f;
         _fxWakeQueue.Clear();
         for (int i = 0; i < _mapFx.Count; i++)
@@ -467,19 +468,18 @@ public partial class World
             bool awake = node.Visible;
             float margin = awake ? MapFxFrustumSleepMargin : MapFxFrustumMargin;
             bool inFrustum = true;
-            for (int j = 0; j < planes.Count; j++)
-                if (planes[j].DistanceTo(pos) > margin) { inFrustum = false; break; }
+            for (int j = 0; j < planeCount; j++)
+                if (_frustum[j].DistanceTo(pos) > margin) { inFrustum = false; break; }
             float far = awake ? sleepFar2 : far2;
             bool show = Config.FxAmbient
                 && ((d2 <= far && (d2 <= near2 || inFrustum)) || node == _pickedFx?.Node);
-            if (info.SunShafts != null)
+            if (info.SunShafts)
             {
                 show &= shine > SunShaftMinShine;
                 if (show && !Mathf.IsEqualApprox(shine, info.ShaftFade))
                 {
                     info.ShaftFade = shine;
-                    foreach (var gi in info.SunShafts)
-                        if (GodotObject.IsInstanceValid(gi)) gi.Transparency = 1f - shine;
+                    if (info.Node is FxInstance shaft) shaft.Fade = shine;
                 }
             }
             if (show == awake) continue;
@@ -504,6 +504,14 @@ public partial class World
         }
         if (Diag.SlowLog) GD.Print($"[slow] mapfx woke {wake} of {_fxWakeQueue.Count}");
         _fxWakeQueue.Clear();
+    }
+
+    private int CopyFrustum()
+    {
+        var planes = _camera.GetFrustum();
+        int count = Mathf.Min(planes.Count, FrustumPlanes);
+        for (int i = 0; i < count; i++) _frustum[i] = planes[i];
+        return count;
     }
 
     private const float ObjectCullFade = RenderRange.Hysteresis;

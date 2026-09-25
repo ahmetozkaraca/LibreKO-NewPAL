@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Godot;
 using LibreKO.Domain;
 using LibreKO.Network;
@@ -24,6 +25,9 @@ public partial class BenchRunner : Node
     private const int FpsDigits = 1;
     private const string StampFormat = "s";
     private const string FileStampFormat = "yyyyMMdd-HHmmss";
+    private const string CustomPrefix = "custom/";
+    private const string ThreadModelSetting = "rendering/driver/threads/thread_model";
+    private const string PhysicsEngineSetting = "physics/3d/physics_engine";
 
     private enum Stage { WaitingWorld, Warmup, Recording, Done }
 
@@ -35,6 +39,8 @@ public partial class BenchRunner : Node
     private double _sampleTime;
     private bool _summoned;
     private DateTime _started;
+    private StringName[] _customMonitors = Array.Empty<StringName>();
+    private bool _timing;
 
     public static void Log(string message)
     {
@@ -46,6 +52,7 @@ public partial class BenchRunner : Node
         if (Active != null) return;
         Active = plan;
         Log($"armed: crowd {plan.Crowd}, warm-up {plan.WarmupSeconds} s, record {plan.RecordSeconds} s");
+        Config.ApplyBenchOverrides(plan.Preset, plan.RenderScale, plan.FpsCap);
         anchor.GetTree().Root.CallDeferred(Node.MethodName.AddChild, new BenchRunner { _plan = plan, Name = nameof(BenchRunner) });
     }
 
@@ -89,7 +96,9 @@ public partial class BenchRunner : Node
 
     private void BeginRecording()
     {
-        RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
+        if (!_timing) RenderTiming.Acquire(GetViewport().GetViewportRid());
+        _timing = true;
+        _customMonitors = [.. Performance.GetCustomMonitorNames()];
         _frames.Clear();
         _series.Clear();
         _started = DateTime.Now;
@@ -112,6 +121,12 @@ public partial class BenchRunner : Node
         Add("process_ms", Performance.GetMonitor(Performance.Monitor.TimeProcess) * MsPerSecond);
         Add("physics_ms", Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * MsPerSecond);
         Add("fx_live_parts", FxSystem.Budget.LiveParts);
+        Add("crowd_nearby_players", CrowdStats.NearbyPlayers);
+        Add("crowd_detailed_characters", CrowdStats.DetailedCharacters);
+        Add("crowd_gpu_characters", CrowdStats.CrowdCharacters);
+        Add("crowd_live_effects", CrowdStats.LiveEffects);
+        foreach (var monitor in _customMonitors)
+            Add(CustomPrefix + monitor, Performance.GetCustomMonitor(monitor).AsDouble());
 
         _sampleTime += delta;
         if (_sampleTime < SampleInterval) return;
@@ -139,8 +154,8 @@ public partial class BenchRunner : Node
     {
         Advance(Stage.Done);
         if (_summoned) Net.I.SendChat($"{CrowdCommand} {CrowdOff}", GeneralChat);
-        if (!Config.DynamicResolution)
-            RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), false);
+        if (_timing) RenderTiming.Release(GetViewport().GetViewportRid());
+        _timing = false;
         string path = WriteReport(_frames.Summarize());
         Log($"report written to {path}");
         Active = null;
@@ -162,19 +177,23 @@ public partial class BenchRunner : Node
             renderer = RenderingServer.GetCurrentRenderingMethod(),
             window = $"{window.X}x{window.Y}",
             render_scale = vp.Scaling3DScale,
-            settings = new
+            scaling_mode = vp.Scaling3DMode.ToString(),
+            preset = GraphicsPresets.Match(Config.Graphics).ToString(),
+            overrides = new { preset = _plan.Preset?.ToString(), scale = _plan.RenderScale, fps = _plan.FpsCap },
+            settings = Config.Graphics,
+            crowd_applied = CrowdSettings.Current,
+            display = new
             {
-                shadows = Config.ShadowLevel.ToString(),
-                ssao = Config.Ssao,
-                bloom = Config.Bloom,
-                clouds = Config.Clouds,
-                anti_alias = Config.AntiAlias.ToString(),
-                upscale = Config.Upscale.ToString(),
-                view_distance = Config.ViewDistance,
-                fx_distance = Config.FxDistance,
-                others_fx = Config.OthersFx.ToString(),
-                dynamic_resolution = Config.DynamicResolution,
                 fps_limit = Engine.MaxFps,
+                vsync = Config.VSyncMode.ToString(),
+                window_mode = Config.WindowMode.ToString(),
+                world_effects = Config.FxAmbient,
+                damage_numbers = Config.DamageNumbers,
+            },
+            engine = new
+            {
+                thread_model = ProjectSettings.GetSetting(ThreadModelSetting).AsInt32(),
+                physics_engine = ProjectSettings.GetSetting(PhysicsEngineSetting).AsString(),
             },
             crowd_requested = _plan.Crowd,
             warmup_seconds = _plan.WarmupSeconds,
@@ -194,7 +213,8 @@ public partial class BenchRunner : Node
         };
         DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(ReportDir));
         string file = Path.Combine(ProjectSettings.GlobalizePath(ReportDir), $"bench-{_started.ToString(FileStampFormat)}.json");
-        File.WriteAllText(file, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        var json = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
+        File.WriteAllText(file, JsonSerializer.Serialize(report, json));
         return file;
     }
 }

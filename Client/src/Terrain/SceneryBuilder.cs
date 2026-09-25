@@ -71,6 +71,9 @@ public partial class SceneryBuilder : Node3D
 
     public bool DistanceCulling = true;
     public float ViewDistance = Config.ViewDistance;
+    public float Detail = Config.ObjectDetail;
+
+    private float Reach => ViewDistance * Detail;
 
     public static Transform3D PlacementTransform(Terrain terrain, Vector3 koPos, Quaternion koRot, Vector3 scale)
     {
@@ -323,17 +326,18 @@ public partial class SceneryBuilder : Node3D
     private void Cull(GeometryInstance3D node, float baseDistance, float pad)
     {
         if (!DistanceCulling) return;
-        node.VisibilityRangeEnd = baseDistance * ViewDistance + pad;
+        node.VisibilityRangeEnd = baseDistance * Reach + pad;
         node.VisibilityRangeEndMargin = RenderRange.Hysteresis;
         node.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
         _culled.Add(new Culled(node, baseDistance, pad));
     }
 
-    public void ApplyViewDistance(float viewDistance)
+    public void ApplyViewDistance(float viewDistance, float detail)
     {
         ViewDistance = viewDistance;
+        Detail = detail;
         foreach (var c in _culled)
-            if (IsInstanceValid(c.Node)) c.Node.VisibilityRangeEnd = c.BaseDistance * viewDistance + c.Pad;
+            if (IsInstanceValid(c.Node)) c.Node.VisibilityRangeEnd = c.BaseDistance * Reach + c.Pad;
         ApplyDither();
     }
 
@@ -342,7 +346,7 @@ public partial class SceneryBuilder : Node3D
         foreach (var a in _animated)
         {
             if (!IsInstanceValid(a.Player)) continue;
-            float range = a.BaseDistance * ViewDistance + a.Pad + RenderRange.Hysteresis;
+            float range = a.BaseDistance * Reach + a.Pad + RenderRange.Hysteresis;
             bool near = a.Origin.DistanceSquaredTo(camera) <= range * range;
             if (a.Player.Active != near) a.Player.Active = near;
         }
@@ -413,7 +417,7 @@ public partial class SceneryBuilder : Node3D
 
     private void SetDither(BaseMaterial3D material)
     {
-        float start = SmallCullDist * ViewDistance;
+        float start = SmallCullDist * Reach;
         material.DistanceFadeMaxDistance = start;
         material.DistanceFadeMinDistance = start + DitherBand;
     }

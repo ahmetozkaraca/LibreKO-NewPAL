@@ -31,7 +31,8 @@ public partial class DynamicResolution : Node
     {
         if (_measuring == on) return;
         _measuring = on;
-        RenderingServer.ViewportSetMeasureRenderTime(_viewport, on);
+        if (on) RenderTiming.Acquire(_viewport);
+        else RenderTiming.Release(_viewport);
     }
 
     private void Rebase()
@@ -50,5 +51,21 @@ public partial class DynamicResolution : Node
         double gpuMs = RenderingServer.ViewportGetMeasuredRenderTimeGpu(_viewport);
         if (_governor.Sample(gpuMs, _budgetMs, Now))
             GetViewport().Scaling3DScale = _governor.Scale;
+    }
+}
+
+public static class RenderTiming
+{
+    private static int _users;
+
+    public static void Acquire(Rid viewport)
+    {
+        if (_users++ == 0) RenderingServer.ViewportSetMeasureRenderTime(viewport, true);
+    }
+
+    public static void Release(Rid viewport)
+    {
+        if (_users == 0) return;
+        if (--_users == 0) RenderingServer.ViewportSetMeasureRenderTime(viewport, false);
     }
 }

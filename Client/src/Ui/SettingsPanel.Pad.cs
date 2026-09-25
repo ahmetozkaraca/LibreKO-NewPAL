@@ -140,7 +140,7 @@ public partial class SettingsPanel : CanvasLayer
     private PadMod _triggerDown = PadMod.None;
     private bool _triggerUsedInChord;
 
-    public override void _Process(double delta)
+    private void ProcessPadCapture()
     {
         if (_capturingPad is not { } action)
         {

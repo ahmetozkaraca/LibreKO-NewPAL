@@ -34,7 +34,7 @@ public sealed class ResolutionGovernor
 
     public void Reset(float maxScale, double now)
     {
-        _max = Math.Clamp(maxScale, MinScale, 1f);
+        _max = Math.Clamp(maxScale, MinScale, Config.RenderScaleMax);
         Scale = _max;
         _sum = 0;
         _count = 0;
