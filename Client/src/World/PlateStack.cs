@@ -31,13 +31,8 @@ public sealed class PlateStack
         if (_plate != null) PlateBatch.SyncName(_plate);
     }
 
-    public void SetHp(float fraction)
+    public void Drive(Vector3 origin, float alpha)
     {
-        if (_plate != null) _plate.Hp = Mathf.Clamp(fraction, 0f, 1f);
-    }
-
-    public void Drive(Vector3 origin, float alpha, bool showName, bool showHp)
-    {
-        if (_plate != null) PlateBatch.Drive(_plate, origin, alpha, showName, showHp);
+        if (_plate != null) PlateBatch.Drive(_plate, origin, alpha);
     }
 }

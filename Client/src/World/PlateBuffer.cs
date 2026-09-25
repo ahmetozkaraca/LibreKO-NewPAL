@@ -24,9 +24,6 @@ public sealed class PlateBuffer
     public void AddText(Vector3 anchor, Vector2 sizePx, Vector2 offsetPx, Rect2 uv, Color tint) =>
         Add(anchor, sizePx, offsetPx, uv.Position, tint, new Color(uv.Size.X, uv.Size.Y, 0f, 0f));
 
-    public void AddBar(Vector3 anchor, Vector2 size, float fill, float alpha) =>
-        Add(anchor, size, Vector2.Zero, Vector2.Zero, new Color(1f, 1f, 1f, alpha), new Color(fill, 0f, 0f, 0f));
-
     private void Add(Vector3 origin, Vector2 column0, Vector2 column1, Vector2 column2, Color color, Color custom)
     {
         if (Count == Capacity) Array.Resize(ref _data, _data.Length * 2);

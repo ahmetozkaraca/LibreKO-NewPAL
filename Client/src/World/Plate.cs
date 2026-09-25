@@ -16,13 +16,10 @@ internal sealed class Plate
     public PlateAtlas.Entry? Title;
     public PlateAtlas.Entry? Clan;
     public Color Tint = Colors.White;
-    public float Hp = PlateRules.NoHp;
     public bool Registered;
     public bool Driven;
     public int ListIndex = -1;
     public int QueuedSerial = -1;
     public Vector3 Anchor;
     public float Alpha = 1f;
-    public bool ShowName;
-    public bool ShowHp;
 }
