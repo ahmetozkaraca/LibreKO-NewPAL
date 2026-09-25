@@ -53,9 +53,7 @@ public partial class World
     }
 
     private static CrowdDeck? CrowdDeckOf(Ent e, double now) =>
-        e.CrowdModel is { Ready: true } model && e.Rig == null && e.Anim == null
-            ? new CrowdDeck(e.Motion, model, now)
-            : null;
+        EntityVisualRules.BakedAnimation(e.Facts) ? new CrowdDeck(e.Motion, e.CrowdModel!, now) : null;
 
     private static void SyncRigFromMotion(AnimationPlayer anim, Ent e, double now)
     {

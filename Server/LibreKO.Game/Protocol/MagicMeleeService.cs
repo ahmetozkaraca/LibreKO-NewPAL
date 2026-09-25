@@ -97,13 +97,20 @@ public class MagicMeleeService(
             total += await StrikeNpcAsync(caster, type1Data, npc);
         }
 
-        foreach (var player in sessionManager.Regions.GetNearbyUsers(caster).ToList())
+        var struck = new HashSet<int>();
+        var victims = new List<UserSession>();
+        foreach (var player in sessionManager.Regions.GetNearbyUsers(caster))
         {
             if (player.CharacterId == caster.CharacterId || player.Hp <= 0 || !PvpRules.CanAttackPlayer(caster, player))
                 continue;
-            if (!WithinReach(player.X, player.Z, centreX, centreZ, reachSq))
-                continue;
-            total += await StrikePlayerAsync(caster, type1Data, player);
+            if (WithinReach(player.X, player.Z, centreX, centreZ, reachSq) && struck.Add(player.CharacterId))
+                victims.Add(player);
+        }
+
+        foreach (var victim in victims)
+        {
+            if (PvpRules.CanAttackPlayer(caster, victim))
+                total += await StrikePlayerAsync(caster, type1Data, victim);
         }
 
         return total;
@@ -168,7 +175,7 @@ public class MagicMeleeService(
     }
 
     private const int WarZoneBonusDivisor = 2;
-    private const int PeaceZoneBonusDivisor = 3;
+    internal const int PeaceZoneBonusDivisor = 3;
 
     private static int PlayerBonusDamage(short addDamage, byte zoneId) =>
         addDamage / (BattleZoneManager.IsBattleZone(zoneId) || BattleZoneManager.IsPvpZone(zoneId)

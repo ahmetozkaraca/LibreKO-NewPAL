@@ -638,7 +638,7 @@ public partial class World : Node3D
             trash.Position.Y - size.Y - 10f);
         p.X = Mathf.Clamp(p.X, 8f, Mathf.Max(8f, viewport.X - size.X - 8f));
         p.Y = Mathf.Clamp(p.Y, 8f, Mathf.Max(8f, viewport.Y - size.Y - 8f));
-        _invDelPanel.Position = p;
+        if (_invDelPanel.Position != p) _invDelPanel.Position = p;
     }
 
     private void ConfirmDeleteItem()

@@ -29,6 +29,8 @@ public partial class World
     private const string ItemBoxScenePath = "res://assets/objects/itembox_jo_a1.glb";
     private const float ItemBoxScale = 1.0f;
     private const float LootClickPickRadius = 56f;
+    private const float LootPromptBottom = 132f;
+    private const float LootBoxPickHeight = 0.4f;
     private PackedScene? _itemBoxScene;
     private bool _itemBoxLoaded;
 
@@ -119,7 +121,7 @@ public partial class World
             if (showPrompt)
             {
                 var vp = GetViewport().GetVisibleRect().Size;
-                _lootPrompt.Position = new Vector2((vp.X - _lootPrompt.Size.X) * 0.5f, vp.Y - 132f);
+                _lootPrompt.Position = new Vector2((vp.X - _lootPrompt.Size.X) * 0.5f, vp.Y - LootPromptBottom);
             }
         }
     }
@@ -143,7 +145,7 @@ public partial class World
         int best = -1; float bestD = LootClickPickRadius;
         foreach (var (id, box) in _boxes)
         {
-            var world = box.BasePos + Vector3.Up * 0.4f;
+            var world = box.BasePos + Vector3.Up * LootBoxPickHeight;
             if (_camera.IsPositionBehind(world)) continue;
             float px = _camera.UnprojectPosition(world).DistanceTo(mouse);
             if (px >= bestD) continue;

@@ -17,10 +17,12 @@ public class MovementBroadcastService(
     IOptions<GameServerSettings> settings,
     ILogger<MovementBroadcastService> logger) : BackgroundService
 {
+    private const int FallbackHz = 10;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var hz = settings.Value.Global.MovementBroadcastHz;
-        if (hz <= 0) hz = 10;
+        if (hz <= 0) hz = FallbackHz;
         var interval = TimeSpan.FromMilliseconds(1000.0 / hz);
 
         logger.LogInformation("Movement broadcast service started ({Hz} Hz)", hz);
@@ -49,14 +51,14 @@ public class MovementBroadcastService(
 
     public void RefreshVisiblePlayers()
     {
-        if (!interestPolicy.CapsPlayers)
+        if (!interestPolicy.TracksVisibility)
             return;
 
         var now = interestPolicy.Now;
         Parallel.ForEach(sessionManager.Snapshot(), viewer =>
         {
             if (RegionManager.IsInWorld(viewer) && !viewer.IsWarping && viewer.Interest.Visible.RefreshDue(now))
-                worldVisibilityService.RefreshVisiblePlayers(viewer);
+                worldVisibilityService.RefreshVisiblePlayers(viewer, now);
         });
     }
 

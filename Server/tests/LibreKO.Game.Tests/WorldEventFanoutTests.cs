@@ -70,8 +70,10 @@ public class WorldEventFanoutTests
         var world = CappedWorld();
         var caster = world.Join(1, CasterX, Z);
         var member = world.Join(2, FarX, Z);
-        caster.PartyIndex = 4;
-        member.PartyIndex = 4;
+        var party = world.Sessions.Parties.CreateParty((short)caster.CharacterId);
+        party.TryAddMember((short)member.CharacterId);
+        caster.PartyIndex = party.Index;
+        member.PartyIndex = party.Index;
 
         world.Events.Magic(caster, MagicProcessOpcode.Casting, Skill, caster.CharacterId, caster.CharacterId);
 
@@ -331,9 +333,9 @@ public class WorldEventFanoutTests
     [Fact]
     public void APlayerOnlyCountsAsShownOnceItsAppearanceIsQueued()
     {
-        var visible = new VisiblePlayers(_ => { });
         var world = new InterestWorld();
         var user = world.Join(1, CasterX, Z);
+        var visible = new VisiblePlayers(world.Join(2, CasterX, Z), _ => { });
         var shownDuringShow = true;
 
         visible.Admit(user, always: true, Cap, () => shownDuringShow = visible.Contains(user.CharacterId));

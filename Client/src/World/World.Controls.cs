@@ -8,27 +8,18 @@ public partial class World
     private bool _hasMoveTarget;
     private bool _terrainMoveHeld;
     private bool _autoMoveForward;
-    private Vector2 _terrainMovePointer;
     private double _terrainMoveRetargetAccum;
     private bool _turning;
     private Node3D? _moveIndicator;
     private Vector2 _rightPressPos;
     private bool _rightClickPending;
     private const float RightClickSlop = 5f;
-    private const float TurnSpeed = 2.2f;
-    private const float PadTurnSpeed = 7.0f;
     private const double TerrainMoveRetargetInterval = 1.0 / 30.0;
     private const double MoveIndicatorLife = 2.0;
+    private const float MoveIndicatorLift = 0.04f;
     private const string MoveIndicatorFx = "target_pointer";
 
     private static bool Held(KeyAction action) => KeyBinds.Held(action);
-
-    private Vector3 CameraRelative(Vector2 stick)
-    {
-        var forward = new Vector3(-Mathf.Sin(_camYaw), 0f, -Mathf.Cos(_camYaw));
-        var right = forward.Cross(Vector3.Up);
-        return (forward * -stick.Y + right * stick.X).Normalized();
-    }
 
     private void NoteMoveKey(InputEventKey key)
     {
@@ -128,7 +119,6 @@ public partial class World
                 && TrySetTerrainMoveTarget(mouseButton.Position))
             {
                 _terrainMoveHeld = true;
-                _terrainMovePointer = mouseButton.Position;
                 _terrainMoveRetargetAccum = 0.0;
             }
             return true;
@@ -153,19 +143,9 @@ public partial class World
             if (_terrainMoveHeld)
             {
                 if (!Input.IsMouseButtonPressed(MouseButton.Left))
-                {
                     _terrainMoveHeld = false;
-                }
                 else
-                {
-                    if (!overUi)
-                    {
-                        _terrainMovePointer = motion.Position;
-                        TrySetTerrainMoveTarget(motion.Position);
-                        _terrainMoveRetargetAccum = 0.0;
-                    }
                     handled = true;
-                }
             }
 
             return handled;
@@ -199,18 +179,18 @@ public partial class World
             return;
         _terrainMoveRetargetAccum %= TerrainMoveRetargetInterval;
 
-        if (GetViewport().GuiGetHoveredControl() != null)
+        var viewport = GetViewport();
+        if (viewport.GuiGetHoveredControl() != null)
             return;
 
-        _terrainMovePointer = GetViewport().GetMousePosition();
-        TrySetTerrainMoveTarget(_terrainMovePointer);
+        TrySetTerrainMoveTarget(viewport.GetMousePosition());
     }
 
     private void OrbitCamera(Vector2 relative)
     {
         _halfTurnActive = false;
         _camYaw -= relative.X * OrbitSens;
-        _camPitch = Mathf.Clamp(_camPitch + relative.Y * OrbitSens, MinPitch, MaxPitch);
+        _camPitch = Mathf.Clamp(_camPitch + relative.Y * OrbitSens, CameraBoom.MinPitch, CameraBoom.MaxPitch);
     }
 
     private Vector3 ProfileMoveWish(double delta, bool keyboardBlocked)
@@ -234,11 +214,8 @@ public partial class World
             _walkKeyHeld = false;
             _moveInputHeld = true;
             if (_movePressedEdge && RangedAutoAttack()) StopAutoAttack();
-            var wish = CameraRelative(stick);
-            float toTurn = _faceDir.SignedAngleTo(wish, Vector3.Up);
-            float limit = PadTurnSpeed * (float)delta;
-            _faceDir = _faceDir.Rotated(Vector3.Up, Mathf.Clamp(toTurn, -limit, limit)).Normalized();
-            _turning = !Mathf.IsZeroApprox(toTurn);
+            var wish = MotorRules.CameraRelative(_camYaw, stick);
+            _faceDir = MotorRules.SteerToward(_faceDir, wish, MotorRules.PadTurnSpeed * (float)delta, out _turning);
             return _faceDir;
         }
 
@@ -248,12 +225,9 @@ public partial class World
         bool turnRight = !keyboardBlocked && Held(KeyAction.TurnRight);
         bool keyboardControl = moveForward || moveBackward || turnLeft || turnRight;
 
-        var moveMask = (moveForward ? MoveKeys.Forward : MoveKeys.None)
-                       | (moveBackward ? MoveKeys.Backward : MoveKeys.None)
-                       | (turnLeft ? MoveKeys.TurnLeft : MoveKeys.None)
-                       | (turnRight ? MoveKeys.TurnRight : MoveKeys.None);
-        _movePressedEdge = (moveMask & ~_movePrevMask) != MoveKeys.None;
-        _walkKeyHeld = (moveMask & MoveKeys.Walk) != MoveKeys.None;
+        var moveMask = MotorRules.Mask(moveForward, moveBackward, turnLeft, turnRight);
+        _movePressedEdge = MotorRules.PressedEdge(moveMask, _movePrevMask);
+        _walkKeyHeld = MotorRules.WalkHeld(moveMask);
         _moveInputHeld = keyboardControl;
         _movePrevMask = moveMask;
         if (keyboardControl)
@@ -264,10 +238,10 @@ public partial class World
             if (_movePressedEdge && RangedAutoAttack()) StopAutoAttack();
         }
 
-        float turn = (turnLeft ? 1f : 0f) - (turnRight ? 1f : 0f);
+        float turn = MotorRules.KeyTurn(turnLeft, turnRight);
         if (!Mathf.IsZeroApprox(turn))
         {
-            _faceDir = _faceDir.Rotated(Vector3.Up, turn * TurnSpeed * (float)delta).Normalized();
+            _faceDir = _faceDir.Rotated(Vector3.Up, turn * MotorRules.TurnSpeed * (float)delta).Normalized();
             _turning = true;
         }
 
@@ -290,12 +264,12 @@ public partial class World
             return Vector3.Zero;
 
         Vector3 toward = _moveTarget - _self.Position;
-        toward.Y = 0;
-        if (toward.LengthSquared() <= 0.12f * 0.12f)
+        if (MotorRules.Arrived(toward))
         {
             _hasMoveTarget = false;
             return Vector3.Zero;
         }
+        toward.Y = 0;
         _faceDir = toward.Normalized();
         return _faceDir;
     }
@@ -344,53 +318,13 @@ public partial class World
 
         Vector3 from = _camera.ProjectRayOrigin(screenPosition);
         Vector3 direction = _camera.ProjectRayNormal(screenPosition).Normalized();
-
-        if (_terrain == null)
-        {
-            float groundY = _self.Position.Y;
-            if (Mathf.Abs(direction.Y) < 0.0001f)
-                return false;
-            float distance = (groundY - from.Y) / direction.Y;
-            if (distance <= 0)
-                return false;
-            world = from + direction * distance;
-            return true;
-        }
-
-        const float maxRayDistance = 1200f;
-        const float rayStep = 4f;
-        float previousDistance = 0f;
-        float previousHeightDelta = HeightAboveTerrain(from);
-        for (float distance = rayStep; distance <= maxRayDistance; distance += rayStep)
-        {
-            Vector3 point = from + direction * distance;
-            float heightDelta = HeightAboveTerrain(point);
-            if (!float.IsFinite(heightDelta))
-                continue;
-            if (heightDelta <= 0f && previousHeightDelta > 0f)
-            {
-                float low = previousDistance;
-                float high = distance;
-                for (int i = 0; i < 12; i++)
-                {
-                    float middle = (low + high) * 0.5f;
-                    if (HeightAboveTerrain(from + direction * middle) > 0f)
-                        low = middle;
-                    else
-                        high = middle;
-                }
-
-                Vector3 hit = from + direction * high;
-                var (koX, koZ) = WorldToKo(hit);
-                world = GroundPos(koX, koZ, hit.Y, lift);
-                return true;
-            }
-
-            previousDistance = distance;
-            previousHeightDelta = heightDelta;
-        }
-
-        return false;
+        if (_grid == null)
+            return TerrainPick.OnFlatGround(from, direction, _self.Position.Y, out world);
+        if (!TerrainPick.March(_grid, from, direction, out var hit))
+            return false;
+        var (koX, koZ) = _grid.WorldToKo(hit);
+        world = GroundPos(koX, koZ, hit.Y, lift);
+        return true;
     }
 
     private void ShowMoveIndicator(Vector3 destination)
@@ -398,14 +332,14 @@ public partial class World
         if (_moveIndicator != null
             && GodotObject.IsInstanceValid(_moveIndicator))
         {
-            _moveIndicator.GlobalPosition = destination + Vector3.Up * 0.04f;
+            _moveIndicator.GlobalPosition = destination + Vector3.Up * MoveIndicatorLift;
             return;
         }
 
         var marker = Fx.Spawn(
             MoveIndicatorFx,
             this,
-            destination + Vector3.Up * 0.04f);
+            destination + Vector3.Up * MoveIndicatorLift);
         if (marker == null)
         {
             GD.PushWarning($"[controls] missing movement marker FX: {MoveIndicatorFx}");
@@ -434,15 +368,5 @@ public partial class World
             if (ReferenceEquals(_moveIndicator, marker))
                 _moveIndicator = null;
         };
-    }
-
-    private float HeightAboveTerrain(Vector3 worldPoint)
-    {
-        if (_terrain == null)
-            return float.NaN;
-        var (koX, koZ) = WorldToKo(worldPoint);
-        if (!_terrain.SampleHeight(koX, koZ, out float terrainY))
-            return float.NaN;
-        return worldPoint.Y - GroundPos(koX, koZ, terrainY, 0f).Y;
     }
 }

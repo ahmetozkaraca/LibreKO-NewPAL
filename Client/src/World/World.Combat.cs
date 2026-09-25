@@ -46,7 +46,7 @@ public partial class World
     private readonly List<PendingCast> _pendingCasts = new();
     private readonly Dictionary<(int Caster, int Skill, int Phase), List<FxInstance>> _skillFx = new();
 
-    private static double Now() => Time.GetTicksMsec() / 1000.0;
+    private static double Now() => FrameClock.Now;
 
     private void CombatInit()
     {
@@ -275,8 +275,6 @@ public partial class World
             FaceSelfToward(e.Pos);
         else if (_faceDir.LengthSquared() >= 0.01f)
             _self.RotationDegrees = new Vector3(0, 180f - Coord.KoHeading(-_faceDir.X, _faceDir.Z), 0);
-        _attackLungeDir = Vector3.Zero;
-        _attackLungeUntil = 0;
     }
 
     private void BasicAttack()
@@ -607,7 +605,6 @@ public partial class World
         _self.Position = pos;
         _lastFreePos = pos;
         _myKoX = koX; _myKoZ = koZ; _myKoY = koY;
-        _lastKoX = koX; _lastKoZ = koZ;
         _selfDead = false;
         _selfActionUntil = 0;
         EndCast(0);

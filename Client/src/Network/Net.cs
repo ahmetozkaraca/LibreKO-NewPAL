@@ -144,7 +144,7 @@ public partial class Net : Node
         _conn.Connect(host, port);
     }
 
-    public void Disconnect(bool expected = false)
+    public void Disconnect(bool expected = false, bool flush = false)
     {
         CancelReconnect();
         _expectedClose = expected;
@@ -154,7 +154,8 @@ public partial class Net : Node
             logout.WriteByte(0);
             _conn.Send(logout);
         }
-        _conn.Close();
+        if (flush) _conn.CloseAndFlush();
+        else _conn.Close();
         PingMs = -1;
         _pingOutstanding = false;
     }
@@ -173,10 +174,11 @@ public partial class Net : Node
 
     public override void _Notification(int what)
     {
-        if (what == NotificationWMCloseRequest || what == NotificationPredelete)
+        if (what == NotificationPredelete)
             Disconnect(expected: true);
         if (what == NotificationWMCloseRequest)
         {
+            Disconnect(expected: true, flush: true);
             try { LoginNet.I?.Disconnect(); } catch { }
             OS.Kill(OS.GetProcessId());
         }

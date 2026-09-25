@@ -17,8 +17,6 @@ public static class FxRegistry
     private static readonly List<Entry> _live = new();
     private static readonly Dictionary<Node3D, Entry> _byNode = new(ReferenceEqualityComparer.Instance);
 
-    public static int Count => _live.Count;
-
     public static T? Track<T>(T? node, string name, string kind, Aabb? localBounds = null) where T : Node3D
     {
         if (node == null) return null;

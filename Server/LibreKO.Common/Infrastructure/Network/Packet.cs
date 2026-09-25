@@ -1,177 +1,134 @@
-﻿using System.Buffers.Binary;
+﻿using System.Buffers;
+using System.Buffers.Binary;
 using System.Text;
 
 namespace LibreKO.Common.Infrastructure.Network;
 
-public class Packet(byte opcode)
+public class Packet
 {
     public static readonly byte[] Header = [0xAA, 0x55];
     public static readonly byte[] Tail = [0x55, 0xAA];
 
-    private readonly MemoryStream _stream = new();
-    private int _readOffset = 0;
+    private const int FirstGrowth = 64;
+    private const int CompressionThreshold = 500;
+    private const int CompressedHeaderSize = 2 * sizeof(int) + sizeof(uint);
+    private const int MaxPooledLength = ushort.MaxValue + 1;
+    private const int PooledPerSize = 4096;
+
+    private static readonly ArrayPool<byte> Pool = ArrayPool<byte>.Create(MaxPooledLength, PooledPerSize);
+
+    private readonly byte _opcode;
+    private byte[] _buffer;
+    private readonly int _start;
+    private int _length;
+    private int _readOffset;
     private byte[]? _frame;
+    private bool _rented;
+
+    public Packet(byte opcode) : this(opcode, capacity: 0) { }
+
+    public Packet(byte opcode, int capacity)
+    {
+        _opcode = opcode;
+        _buffer = capacity > 0 ? new byte[capacity] : [];
+    }
 
     public Packet(LoginOpcodes opcode) : this((byte)opcode) { }
     public Packet(GameOpcodes opcode) : this((byte)opcode) { }
+    public Packet(GameOpcodes opcode, int capacity) : this((byte)opcode, capacity) { }
 
-    // Read methods
-
-    private void EnsureReadable(int bytes)
+    private Packet(byte[] payload, int start, int length)
     {
-        if (_readOffset + bytes > _stream.Length)
-            throw new InvalidDataException($"Packet underflow: need {bytes} bytes at offset {_readOffset}, but only {_stream.Length - _readOffset} remain");
+        _opcode = payload[start];
+        _buffer = payload;
+        _start = start + 1;
+        _length = length - 1;
     }
 
-    public byte ReadByte()
+    public static Packet Rented(GameOpcodes opcode, int capacity) =>
+        new((byte)opcode) { _buffer = Pool.Rent(capacity), _rented = true };
+
+    public void Recycle()
     {
-        EnsureReadable(1);
-        var data = _stream.GetBuffer();
-        return data[_readOffset++];
+        if (!_rented)
+            return;
+
+        _rented = false;
+        var buffer = _buffer;
+        _buffer = [];
+        _length = 0;
+        _readOffset = 0;
+        Pool.Return(buffer);
     }
 
-    public short ReadShort()
+    public static Packet Over(byte[] payload, int start, int length)
     {
-        EnsureReadable(2);
-        var value = BitConverter.ToInt16(_stream.GetBuffer(), _readOffset);
-        _readOffset += 2;
-        return value;
+        if (length <= 0)
+            throw new InvalidDataException("Packet payload is empty.");
+
+        return new Packet(payload, start, length);
     }
 
-    public ushort ReadUShort()
+    private ReadOnlySpan<byte> Take(int bytes)
     {
-        EnsureReadable(2);
-        var value = BitConverter.ToUInt16(_stream.GetBuffer(), _readOffset);
-        _readOffset += 2;
-        return value;
+        if (_readOffset + bytes > _length)
+            throw new InvalidDataException($"Packet underflow: need {bytes} bytes at offset {_readOffset}, but only {_length - _readOffset} remain");
+
+        var span = _buffer.AsSpan(_start + _readOffset, bytes);
+        _readOffset += bytes;
+        return span;
     }
 
-    public int ReadInt()
-    {
-        EnsureReadable(4);
-        var value = BitConverter.ToInt32(_stream.GetBuffer(), _readOffset);
-        _readOffset += 4;
-        return value;
-    }
+    public byte ReadByte() => Take(sizeof(byte))[0];
 
-    public uint ReadUInt()
-    {
-        EnsureReadable(4);
-        var value = BitConverter.ToUInt32(_stream.GetBuffer(), _readOffset);
-        _readOffset += 4;
-        return value;
-    }
+    public short ReadShort() => BinaryPrimitives.ReadInt16LittleEndian(Take(sizeof(short)));
 
-    public long ReadLong()
-    {
-        EnsureReadable(8);
-        var value = BitConverter.ToInt64(_stream.GetBuffer(), _readOffset);
-        _readOffset += 8;
-        return value;
-    }
+    public ushort ReadUShort() => BinaryPrimitives.ReadUInt16LittleEndian(Take(sizeof(ushort)));
 
-    public ulong ReadULong()
-    {
-        EnsureReadable(8);
-        var value = BitConverter.ToUInt64(_stream.GetBuffer(), _readOffset);
-        _readOffset += 8;
-        return value;
-    }
+    public int ReadInt() => BinaryPrimitives.ReadInt32LittleEndian(Take(sizeof(int)));
 
-    public float ReadFloat()
-    {
-        EnsureReadable(4);
-        var value = BitConverter.ToSingle(_stream.GetBuffer(), _readOffset);
-        _readOffset += 4;
-        return value;
-    }
+    public uint ReadUInt() => BinaryPrimitives.ReadUInt32LittleEndian(Take(sizeof(uint)));
+
+    public long ReadLong() => BinaryPrimitives.ReadInt64LittleEndian(Take(sizeof(long)));
+
+    public ulong ReadULong() => BinaryPrimitives.ReadUInt64LittleEndian(Take(sizeof(ulong)));
+
+    public float ReadFloat() => BinaryPrimitives.ReadSingleLittleEndian(Take(sizeof(float)));
 
     public string ReadString()
     {
         var length = ReadShort();
         if (length < 0)
             throw new InvalidDataException($"Packet string has negative length: {length}");
-        EnsureReadable(length);
-        var str = Encoding.ASCII.GetString(_stream.GetBuffer(), _readOffset, length);
-        _readOffset += length;
-        return str;
+        return Encoding.ASCII.GetString(Take(length));
     }
 
-    public string ReadUtf8String()
-    {
-        var length = ReadUShort();
-        EnsureReadable(length);
-        var value = Encoding.UTF8.GetString(_stream.GetBuffer(), _readOffset, length);
-        _readOffset += length;
-        return value;
-    }
+    public string ReadUtf8String() => Encoding.UTF8.GetString(Take(ReadUShort()));
+
+    public string ReadSByteString() => Encoding.ASCII.GetString(Take(ReadByte()));
 
     public byte[] ReadBytes(int count)
     {
         if (count < 0)
             throw new ArgumentOutOfRangeException(nameof(count), "Count cannot be negative");
-        EnsureReadable(count);
-        var result = new byte[count];
-        Buffer.BlockCopy(_stream.GetBuffer(), _readOffset, result, 0, count);
-        _readOffset += count;
-        return result;
+        return Take(count).ToArray();
     }
 
-    // Write methods
+    public void WriteByte(byte value) => Reserve(sizeof(byte))[0] = value;
 
-    public void WriteByte(byte value)
-    {
-        Append([value]);
-    }
+    public void WriteShort(short value) => BinaryPrimitives.WriteInt16LittleEndian(Reserve(sizeof(short)), value);
 
-    public void WriteShort(short value)
-    {
-        Span<byte> buffer = stackalloc byte[sizeof(short)];
-        BinaryPrimitives.WriteInt16LittleEndian(buffer, value);
-        Append(buffer);
-    }
+    public void WriteUShort(ushort value) => BinaryPrimitives.WriteUInt16LittleEndian(Reserve(sizeof(ushort)), value);
 
-    public void WriteUShort(ushort value)
-    {
-        Span<byte> buffer = stackalloc byte[sizeof(ushort)];
-        BinaryPrimitives.WriteUInt16LittleEndian(buffer, value);
-        Append(buffer);
-    }
+    public void WriteInt(int value) => BinaryPrimitives.WriteInt32LittleEndian(Reserve(sizeof(int)), value);
 
-    public void WriteInt(int value)
-    {
-        Span<byte> buffer = stackalloc byte[sizeof(int)];
-        BinaryPrimitives.WriteInt32LittleEndian(buffer, value);
-        Append(buffer);
-    }
+    public void WriteUInt(uint value) => BinaryPrimitives.WriteUInt32LittleEndian(Reserve(sizeof(uint)), value);
 
-    public void WriteUInt(uint value)
-    {
-        Span<byte> buffer = stackalloc byte[sizeof(uint)];
-        BinaryPrimitives.WriteUInt32LittleEndian(buffer, value);
-        Append(buffer);
-    }
+    public void WriteLong(long value) => BinaryPrimitives.WriteInt64LittleEndian(Reserve(sizeof(long)), value);
 
-    public void WriteLong(long value)
-    {
-        Span<byte> buffer = stackalloc byte[sizeof(long)];
-        BinaryPrimitives.WriteInt64LittleEndian(buffer, value);
-        Append(buffer);
-    }
+    public void WriteULong(ulong value) => BinaryPrimitives.WriteUInt64LittleEndian(Reserve(sizeof(ulong)), value);
 
-    public void WriteULong(ulong value)
-    {
-        Span<byte> buffer = stackalloc byte[sizeof(ulong)];
-        BinaryPrimitives.WriteUInt64LittleEndian(buffer, value);
-        Append(buffer);
-    }
-
-    public void WriteFloat(float value)
-    {
-        Span<byte> buffer = stackalloc byte[sizeof(float)];
-        BinaryPrimitives.WriteSingleLittleEndian(buffer, value);
-        Append(buffer);
-    }
+    public void WriteFloat(float value) => BinaryPrimitives.WriteSingleLittleEndian(Reserve(sizeof(float)), value);
 
     public void WriteString(string value)
     {
@@ -179,7 +136,7 @@ public class Packet(byte opcode)
         if (bytes.Length > short.MaxValue)
             throw new ArgumentException($"String too long for WriteString: {bytes.Length} bytes (max {short.MaxValue})");
         WriteShort((short)bytes.Length);
-        Append(bytes);
+        WriteBytes(bytes);
     }
 
     public void WriteSByteString(string value)
@@ -188,16 +145,7 @@ public class Packet(byte opcode)
         if (bytes.Length > byte.MaxValue)
             throw new ArgumentException($"String too long for WriteSByteString: {bytes.Length} bytes (max {byte.MaxValue})");
         WriteByte((byte)bytes.Length);
-        Append(bytes);
-    }
-
-    public string ReadSByteString()
-    {
-        var length = ReadByte();
-        EnsureReadable(length);
-        var str = Encoding.ASCII.GetString(_stream.GetBuffer(), _readOffset, length);
-        _readOffset += length;
-        return str;
+        WriteBytes(bytes);
     }
 
     public void WriteUtf8String(string value)
@@ -207,55 +155,62 @@ public class Packet(byte opcode)
             throw new ArgumentException(
                 $"String too long for WriteUtf8String: {bytes.Length} bytes (max {ushort.MaxValue})");
         WriteUShort((ushort)bytes.Length);
-        Append(bytes);
+        WriteBytes(bytes);
     }
 
-    public void WriteBytes(byte[] data)
-    {
-        Append(data);
-    }
+    public void WriteBytes(ReadOnlySpan<byte> data) => data.CopyTo(Reserve(data.Length));
 
-    private void Append(ReadOnlySpan<byte> bytes)
+    private Span<byte> Reserve(int bytes)
     {
         _frame = null;
-        _stream.Write(bytes);
+        var end = _start + _length;
+        if (end + bytes > _buffer.Length)
+        {
+            var size = Math.Max(end + bytes, Math.Max(FirstGrowth, _buffer.Length * 2));
+            var grown = _rented ? Pool.Rent(size) : new byte[size];
+            _buffer.AsSpan(0, end).CopyTo(grown);
+            if (_rented)
+                Pool.Return(_buffer);
+            _buffer = grown;
+        }
+
+        _length += bytes;
+        return _buffer.AsSpan(end, bytes);
     }
 
-    // Shared by every recipient of this packet: never write into the returned frame.
     public byte[] GetFrame() => Volatile.Read(ref _frame) ?? CacheFrame();
 
     private byte[] CacheFrame()
     {
-        var frame = PacketProvider.Frame([opcode], _stream.GetBuffer().AsSpan(0, (int)_stream.Length));
+        var frame = PacketProvider.Frame([_opcode], Payload);
         return Interlocked.CompareExchange(ref _frame, frame, null) ?? frame;
     }
 
-    // Accessors
+    public ReadOnlySpan<byte> Payload => _buffer.AsSpan(_start, _length);
 
-    public byte[] GetData() => _stream.ToArray();
-    public byte GetOpcode() => opcode;
-    public int GetLength() => (int)_stream.Length;
+    public byte[] GetData() => Payload.ToArray();
+    public byte GetOpcode() => _opcode;
+    public int GetLength() => _length;
+
     public byte[] GetBytes()
     {
-        var result = new byte[1 + (int)_stream.Length];
+        var result = new byte[1 + _length];
         CopyBytesTo(result);
         return result;
     }
 
     public void CopyBytesTo(Span<byte> destination)
     {
-        var len = (int)_stream.Length;
-        destination[0] = opcode;
-        _stream.GetBuffer().AsSpan(0, len).CopyTo(destination[1..]);
+        destination[0] = _opcode;
+        Payload.CopyTo(destination[1..]);
     }
-    public void ResetOffset() => _readOffset = 0;
-    public int RemainingBytes => (int)_stream.Length - _readOffset;
 
-    private const int CompressionThreshold = 500;
+    public void ResetOffset() => _readOffset = 0;
+    public int RemainingBytes => _length - _readOffset;
 
     public Packet CompressIfNeeded()
     {
-        var raw = GetBytes(); // opcode + data
+        var raw = GetBytes();
         if (raw.Length < CompressionThreshold)
             return this;
 
@@ -265,15 +220,15 @@ public class Packet(byte opcode)
 
         int compressedLength = Lzf.Compress(raw, inLength, outBuffer, outBufferLength);
         if (compressedLength == 0 || compressedLength >= inLength)
-            return this; // Compression failed or didn't help
+            return this;
 
         uint crc = Crc32.Compute(raw);
 
-        var result = new Packet(GameOpcodes.GS_COMPRESS_PACKET);
+        var result = new Packet(GameOpcodes.GS_COMPRESS_PACKET, CompressedHeaderSize + compressedLength);
         result.WriteInt(compressedLength);
         result.WriteInt(inLength);
-        result.WriteUInt((uint)crc);
-        result.WriteBytes(outBuffer.AsSpan(0, compressedLength).ToArray());
+        result.WriteUInt(crc);
+        result.WriteBytes(outBuffer.AsSpan(0, compressedLength));
         return result;
     }
 }

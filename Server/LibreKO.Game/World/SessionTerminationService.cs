@@ -94,7 +94,7 @@ public class SessionTerminationService(
     // Runs before cleanup: while the session sits in its region, visibility paths re-hand it out.
     private async Task RemoveFromWorldAsync(UserSession session)
     {
-        session.MovePending = false;
+        session.Interest.SettleMove();
         sessionManager.Regions.RemoveFromRegion(session);
         instanceRooms.Leave(session);
 

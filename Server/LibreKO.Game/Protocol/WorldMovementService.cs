@@ -118,7 +118,7 @@ public class WorldMovementService(
 
         var step = new MoveStep(zoneId, newX, SettleHeight(zoneId, newX, newZ, willY / PositionScale), newZ,
             willX, willZ, speed, echo);
-        var move = session.WithLock(s => CommitMove(s, step));
+        var move = session.WithLock((service: this, step), static (s, state) => state.service.CommitMove(s, state.step));
         switch (move.Verdict)
         {
             case MoveVerdict.Ignore:
@@ -136,8 +136,6 @@ public class WorldMovementService(
                 session,
                 MovementPacketWriter.StateChange(
                     session.CharacterId, (byte)StateChangeType.Pose, (byte)UserPoseState.Standing));
-
-        session.MovePending = true;
 
         await zoneTransitionService.RefreshArenaAsync(session);
 
@@ -169,6 +167,10 @@ public class WorldMovementService(
         session.MoveOldWillX = step.WillX;
         session.MoveOldWillY = ToWire(step.Y);
         session.MoveOldWillZ = step.WillZ;
+        session.Interest.Publish(new PublishedMove(
+            new MoveBatchPacketWriter.PlayerMove(
+                session.CharacterId, step.WillX, step.WillZ, session.MoveOldWillY, step.Speed, step.Echo),
+            settled: false));
 
         return new MoveOutcome(MoveVerdict.Accept, step.X, step.Z, displaced, stoodUp);
     }

@@ -6,11 +6,10 @@ namespace LibreKO;
 
 public partial class World
 {
-    private const string FxPlugNodePrefix = "fxplug_";
+    private const string FxPlugRoot = "res://assets/npcs/";
+    private const string FxPlugExtension = ".fxplug.json";
 
-    private readonly record struct FxPlug(string Fx, int Bone, Vector3 Pos, float Scale, Vector3 Dir);
-
-    private static readonly Dictionary<string, FxPlug[]> FxPlugCache = new();
+    private static readonly Dictionary<string, FxPlugDef[]> FxPlugCache = new();
 
     internal static void AttachCharacterFxPlugs(Node3D body, string modelStem)
     {
@@ -18,87 +17,28 @@ public partial class World
         var plugs = FxPlugsOf(modelStem);
         if (plugs.Length == 0) return;
 
-        var skeleton = FindFirst<Skeleton3D>(body);
+        var skeleton = body.FindFirst<Skeleton3D>();
+        int bones = skeleton?.GetBoneCount() ?? 0;
         foreach (var plug in plugs)
         {
-            Node3D parent = body;
-            if (skeleton != null && plug.Bone >= 0 && plug.Bone < skeleton.GetBoneCount())
-            {
-                var attachment = new BoneAttachment3D
-                {
-                    Name = $"{FxPlugNodePrefix}{plug.Bone}_{plug.Fx}",
-                    BoneIdx = plug.Bone,
-                };
-                skeleton.AddChild(attachment);
-                parent = attachment;
-            }
-            var spawned = Fx.Spawn(plug.Fx, parent, plug.Pos, oneShot: false, sizeScale: plug.Scale);
-            if (spawned is FxInstance pinned)
-                pinned.Pin(parent, parent, plug.Pos, plug.Dir, inheritScale: false);
-            if (spawned != null) CullAttachedFx(spawned);
+            bool onBone = skeleton != null && plug.Bone >= 0 && plug.Bone < bones;
+            Node3D parent = onBone ? skeleton! : body;
+            if (Fx.Spawn(plug.Fx, parent, plug.Pos, oneShot: false, sizeScale: plug.Scale) is not FxInstance fx) continue;
+            fx.DetailOnly = onBone;
+            if (onBone) fx.PinBone(skeleton!, plug.Bone, null, plug.Pos, plug.Dir, inheritScale: false);
+            else fx.Pin(body, body, plug.Pos, plug.Dir, inheritScale: false);
         }
     }
 
-    private static FxPlug[] FxPlugsOf(string modelStem)
+    private static FxPlugDef[] FxPlugsOf(string modelStem)
     {
-        string path = $"res://assets/npcs/{modelStem}.fxplug.json";
-        if (FxPlugCache.TryGetValue(path, out var cached)) return cached;
-        var plugs = ReadFxPlugs(path);
-        FxPlugCache[path] = plugs;
+        if (FxPlugCache.TryGetValue(modelStem, out var cached)) return cached;
+        string path = FxPlugRoot + modelStem + FxPlugExtension;
+        using var file = Godot.FileAccess.FileExists(path) ? Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read) : null;
+        var plugs = file == null ? System.Array.Empty<FxPlugDef>() : FxDefinitionParser.ParsePlugs(file.GetAsText());
+        FxPlugCache[modelStem] = plugs;
         return plugs;
     }
-
-    private static FxPlug[] ReadFxPlugs(string path)
-    {
-        if (!Godot.FileAccess.FileExists(path)) return System.Array.Empty<FxPlug>();
-        using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
-        if (file == null) return System.Array.Empty<FxPlug>();
-        var parsed = Json.ParseString(file.GetAsText());
-        if (parsed.VariantType != Variant.Type.Dictionary) return System.Array.Empty<FxPlug>();
-        var root = parsed.AsGodotDictionary();
-        if (!root.TryGetValue("parts", out var pv) || pv.VariantType != Variant.Type.Array)
-            return System.Array.Empty<FxPlug>();
-
-        var plugs = new List<FxPlug>();
-        foreach (var value in pv.AsGodotArray())
-        {
-            if (value.VariantType != Variant.Type.Dictionary) continue;
-            var part = value.AsGodotDictionary();
-            string fx = part.TryGetValue("fx", out var fv) ? fv.AsString() : "";
-            int bone = part.TryGetValue("bone", out var bv) ? bv.AsInt32() : -1;
-            Vector3 pos = Vector3.Zero;
-            if (part.TryGetValue("p", out var pp) && pp.VariantType == Variant.Type.Array)
-            {
-                var a = pp.AsGodotArray();
-                if (a.Count >= 3)
-                    pos = new Vector3((float)a[0].AsDouble(), (float)a[1].AsDouble(), (float)a[2].AsDouble());
-            }
-            float scale = part.TryGetValue("scale", out var sv) ? (float)sv.AsDouble() : 1f;
-            if (!(scale > 0.0001f)) scale = 1f;
-            plugs.Add(new FxPlug(fx, bone, pos, scale, Fx.ReadVec3(part, "dir")));
-        }
-        return plugs.ToArray();
-    }
-
-    private static void CullSpawned(Node3D? fx)
-    {
-        if (fx != null) CullAttachedFx(fx);
-    }
-
-    private static void CullAttachedFx(Node node)
-    {
-        if (node is GeometryInstance3D gi)
-        {
-            gi.VisibilityRangeEnd = AttachedFxCullDist;
-            gi.VisibilityRangeEndMargin = ObjectCullFade;
-            gi.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
-            gi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-            gi.GIMode = GeometryInstance3D.GIModeEnum.Disabled;
-        }
-        foreach (var c in node.Kids()) CullAttachedFx(c);
-    }
-
-    private const float AttachedFxCullDist = 150f;
 
     private static float ModelTopY(Node node)
     {
@@ -241,7 +181,6 @@ public partial class World
         public Quaternion Quat = Quaternion.Identity;
         public Vector3 Scale = Vector3.One;
         public Vector3? FxPos;
-        public float FxRadius;
         public string FxGuide = "";
         public int TraceSteps;
         public uint TraceColor = 0xFFFFFFFF;
@@ -342,25 +281,7 @@ public partial class World
     private static readonly string[] JamadarIdleClips = { "breathe_jamadar", "breath_Kick0", "breath" };
     private static readonly string[] UnarmedIdleClips = { "breath_Kick0", "breath", "basic" };
 
-    private static void ForceDoubleSided(Node n)
-    {
-        if (n is MeshInstance3D mi && mi.Mesh != null)
-            for (int i = 0; i < mi.Mesh.GetSurfaceCount(); i++)
-                if (mi.Mesh.SurfaceGetMaterial(i) is BaseMaterial3D bm)
-                    bm.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-        foreach (var c in n.Kids()) ForceDoubleSided(c);
-    }
-
-    private static T? FindFirst<T>(Node n) where T : class
-    {
-        if (n is T t) return t;
-        foreach (var c in n.Kids())
-        {
-            var r = FindFirst<T>(c);
-            if (r != null) return r;
-        }
-        return null;
-    }
+    private static T? FindFirst<T>(Node n) where T : class => n.FindFirst<T>();
 
     internal static System.Collections.Generic.Dictionary<int, MeshInstance3D> BodyParts(Node body)
     {
@@ -390,13 +311,7 @@ public partial class World
         return null;
     }
 
-    private static System.Collections.Generic.List<T> FindAll<T>(Node n) where T : class
-    {
-        var list = new System.Collections.Generic.List<T>();
-        void Walk(Node x) { if (x is T t) list.Add(t); foreach (var c in x.Kids()) Walk(c); }
-        Walk(n);
-        return list;
-    }
+    private static List<T> FindAll<T>(Node n) where T : class => n.FindAll<T>();
 
     internal static string SafeModelName(string name)
     {
@@ -406,19 +321,22 @@ public partial class World
         return sb.ToString();
     }
 
+    private const float PlaceholderLabelHeight = 2.2f;
+    private static readonly Color HostileCapsule = new(0.8f, 0.3f, 0.25f);
+    private static readonly Color FriendlyCapsule = new(0.4f, 0.85f, 0.4f);
+    private static readonly Color KarusCapsule = new(0.85f, 0.4f, 0.4f);
+    private static readonly Color ElmoradCapsule = new(0.45f, 0.6f, 1f);
+
     private static Color ColorFor(EntitySnapshot info)
     {
-        if (info.IsNpc)
-            return info.Attackable ? new Color(0.8f, 0.3f, 0.25f)
-                                   : new Color(0.4f, 0.85f, 0.4f);
-        return info.Nation == Nations.Karus ? new Color(0.85f, 0.4f, 0.4f)
-                                            : new Color(0.45f, 0.6f, 1f);
+        if (info.IsNpc) return info.Attackable ? HostileCapsule : FriendlyCapsule;
+        return info.Nation == Nations.Karus ? KarusCapsule : ElmoradCapsule;
     }
 
     private static Node3D MakeMapObjectEntity(string name)
     {
         var body = new Node3D();
-        body.AddChild(NameLabel(name, 2.2f));
+        body.AddChild(NameLabel(name, PlaceholderLabelHeight));
         return body;
     }
 
@@ -426,7 +344,7 @@ public partial class World
     {
         var body = new MeshInstance3D { Mesh = new CapsuleMesh() };
         body.MaterialOverride = new StandardMaterial3D { AlbedoColor = color };
-        body.AddChild(NameLabel(name, 2.2f));
+        body.AddChild(NameLabel(name, PlaceholderLabelHeight));
         return body;
     }
 }

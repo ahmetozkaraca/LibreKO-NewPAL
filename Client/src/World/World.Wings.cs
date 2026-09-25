@@ -51,8 +51,7 @@ public partial class World
         var skel = FindFirst<Skeleton3D>(body);
         if (skel == null) return anims;
         foreach (var old in skel.Kids())
-            if (old is BoneAttachment3D ba
-                && ba.Name.ToString().StartsWith(WingNodePrefix, System.StringComparison.Ordinal))
+            if (old is BoneAttachment3D ba && AttachmentKindOf(ba) == AttachmentKind.Wing)
             {
                 ForgetAnimations(FindFirst<AnimationPlayer>(ba));
                 skel.RemoveChild(ba);
@@ -79,6 +78,7 @@ public partial class World
             if (bone < 0 || bone >= skel.GetBoneCount()) continue;
 
             var attach = new BoneAttachment3D { Name = WingNodePrefix + part.Slot };
+            MarkAttachment(attach, AttachmentKind.Wing);
             skel.AddChild(attach);
             attach.BoneIdx = bone;
 
@@ -145,28 +145,28 @@ public partial class World
 
     private void WingTick(double now)
     {
-        foreach (var e in _ents.Values)
-        {
-            if (e.WingAnims == null) continue;
-            bool shown = e.Tier == AttachmentTier.Full && !e.AnimPaused;
-            bool active = shown && e.Rate == AnimationRate.Full;
-            if (active != e.WingsActive)
-            {
-                e.WingsActive = active;
-                foreach (var anim in e.WingAnims)
-                    if (anim != null) anim.Active = active;
-            }
-            if (!shown) continue;
-            string state = EntityWingState(e, now);
-            for (int s = 0; s < e.WingAnims.Length; s++)
-                if (e.WingAnims[s] is { } anim)
-                    PlayWingClip(anim, ref e.WingClips[s], state);
-        }
-
         string selfState = SelfWingState(now);
         for (int s = 0; s < _selfWingAnims.Length; s++)
             if (_selfWingAnims[s] is { } anim)
                 PlayWingClip(anim, ref _selfWingClips[s], selfState);
+    }
+
+    private static void TickEntityWings(Ent e, double now)
+    {
+        var wings = e.WingAnims!;
+        bool shown = e.Tier == AttachmentTier.Full && !e.AnimPaused;
+        bool active = shown && e.Rate == AnimationRate.Full;
+        if (active != e.WingsActive)
+        {
+            e.WingsActive = active;
+            foreach (var anim in wings)
+                if (anim != null) anim.Active = active;
+        }
+        if (!shown) return;
+        string state = EntityWingState(e, now);
+        for (int s = 0; s < wings.Length; s++)
+            if (wings[s] is { } anim)
+                PlayWingClip(anim, ref e.WingClips[s], state);
     }
 
     private static void AdvanceWings(Ent e, double step)
@@ -180,15 +180,17 @@ public partial class World
     {
         if (e.Dead) return WingState.Die;
         if (e.ActionClip != null || now < e.ActionUntil) return WingState.Attack;
-        return e.Clip is "run" or "walk" or "walk_reverse" ? WingState.Run : WingState.Breath;
+        return IsTravelState(e.Clip) ? WingState.Run : WingState.Breath;
     }
 
     private string SelfWingState(double now)
     {
         if (_selfDead) return WingState.Die;
         if (now < _selfActionUntil) return WingState.Attack;
-        return _selfClip is "run" or "walk" or "walk_reverse" ? WingState.Run : WingState.Breath;
+        return IsTravelState(_selfClip) ? WingState.Run : WingState.Breath;
     }
+
+    private static bool IsTravelState(string? clip) => clip is RunState or WalkState or WalkReverseState;
 
     internal static void PlayWingClip(AnimationPlayer anim, ref string? clip, string state)
     {

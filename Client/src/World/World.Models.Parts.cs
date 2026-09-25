@@ -17,12 +17,12 @@ public partial class World
         System.Array.IndexOf(InventoryConstants.VisualSlots, InventoryConstants.Head);
 
     private void GraftEquipment(Node3D body, int race, int face, int[]? gear, int hair,
-                               bool hideHelmet = false)
+                               bool hideHelmet = false, Dictionary<int, MeshInstance3D>? known = null)
     {
         if (!_partsLoaded) { _partsIndex = LoadPartsIndex(); _partsLoaded = true; }
         if (_partsIndex == null) return;
 
-        var parts = BodyParts(body);
+        var parts = known ?? BodyParts(body);
         foreach (var part in parts.Values)
         {
             ItemShine.Clear(part);
@@ -30,40 +30,27 @@ public partial class World
             part.MaterialOverride = null;
         }
 
-        int grafted = 0, missing = 0;
-        string? faceStem = FacePartStem(race, face);
-        if (faceStem != null) { if (GraftPart(parts, FacePart, faceStem, CharacterPartDir)) grafted++; else missing++; }
+        if (FacePartStem(race, face) is { } faceStem) GraftPart(parts, FacePart, faceStem, CharacterPartDir);
 
         bool helmet = !hideHelmet && gear != null
                       && gear.Length > HelmetGearIndex && gear[HelmetGearIndex] > 0;
         if (!helmet && HairPartStem(race, HairCode.StyleOf(hair)) is { } hairStem
-            && GraftPart(parts, HairPart, hairStem, CharacterPartDir))
-        {
-            grafted++;
-            if (HairCode.TintOf(hair) is { } tint) CharacterPreview.TintHair(parts[HairPart], tint);
-        }
+            && GraftPart(parts, HairPart, hairStem, CharacterPartDir)
+            && HairCode.TintOf(hair) is { } tint)
+            CharacterPreview.TintHair(parts[HairPart], tint);
 
         if (gear != null)
             foreach (var (gi, pn) in ArmorSlotToPart)
             {
                 if (gi >= gear.Length || gear[gi] <= 0) continue;
                 if (hideHelmet && gi == HelmetGearIndex) continue;
-                string? stem = ArmorPartStem(gear[gi], race);
-                if (stem == null)
-                {
-                    missing++; continue;
-                }
-                if (GraftPart(parts, pn, stem, ArmorPartDir))
-                {
-                    grafted++;
+                if (ArmorPartStem(gear[gi], race) is { } stem && GraftPart(parts, pn, stem, ArmorPartDir))
                     ItemShine.Apply(parts[pn], gear[gi], pn);
-                }
-                else missing++;
             }
         Cape.RefreshBody(body);
     }
 
-    private bool GraftPart(System.Collections.Generic.Dictionary<int, MeshInstance3D> parts, int partNode, string stem, string dir)
+    private bool GraftPart(Dictionary<int, MeshInstance3D> parts, int partNode, string stem, string dir)
     {
         if (!parts.TryGetValue(partNode, out var target)) return false;
         if (PartMesh(PartPath(dir, stem)) is not { } part) return false;
@@ -107,11 +94,14 @@ public partial class World
         if (!_partCache.ContainsKey(path)) into.Add(path);
     }
 
+    private const string PartNodeMarker = "_part";
+    private const int NoPart = -1;
+
     private static int PartNodeIndex(string nodeName)
     {
-        int i = nodeName.LastIndexOf("_part", System.StringComparison.Ordinal);
-        if (i < 0) return -1;
-        return int.TryParse(nodeName.AsSpan(i + 5), out int n) ? n : -1;
+        int i = nodeName.LastIndexOf(PartNodeMarker, StringComparison.Ordinal);
+        if (i < 0) return NoPart;
+        return int.TryParse(nodeName.AsSpan(i + PartNodeMarker.Length), out int n) ? n : NoPart;
     }
 
     private string? ArmorPartStem(int itemId, int race)

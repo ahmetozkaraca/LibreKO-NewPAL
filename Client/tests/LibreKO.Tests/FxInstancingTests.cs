@@ -55,16 +55,16 @@ public class FxInstancingTests
     public void RecordIdsSurviveRemovingOtherRecords()
     {
         var records = new FxBucketRecords();
-        int a = records.Add(slot: 10, 1f, 0f, 1f);
-        int b = records.Add(slot: 11, 1f, 0f, 1f);
-        int c = records.Add(slot: 12, 1f, 0f, 1f);
+        int a = records.Add(slot: 10, 1f, 0f);
+        int b = records.Add(slot: 11, 1f, 0f);
+        int c = records.Add(slot: 12, 1f, 0f);
 
         records.Remove(a);
         Assert.Equal(2, records.Count);
         Assert.Equal(11, records.SlotOf(b));
         Assert.Equal(12, records.SlotOf(c));
 
-        int d = records.Add(slot: 13, 1f, 0f, 1f);
+        int d = records.Add(slot: 13, 1f, 0f);
         Assert.Equal(a, d);
         Assert.Equal(13, records.SlotOf(d));
         Assert.Equal(12, records.SlotOf(c));
@@ -85,19 +85,19 @@ public class FxInstancingTests
         slots.Radius[shown] = 1f;
         slots.Shown[shown] = true;
         var records = new FxBucketRecords();
-        records.Add(hidden, 1f, 0f, 1f);
-        records.Add(shown, 1.5f, 77f, 0.4f);
+        records.Add(hidden, 1f, 0f);
+        records.Add(shown, 1.5f, 77f);
 
         int written = records.Write(slots);
 
         Assert.Equal(2, written);
-        var data = records.Data;
+        var data = records.Data.ToArray();
         int at = FxBucketRecords.Stride;
         var t = slots.World[shown];
         Assert.Equal(new[] { t.Basis.Column0.X, t.Basis.Column1.X, t.Basis.Column2.X, 1f }, data[at..(at + 4)]);
         Assert.Equal(new[] { t.Basis.Column0.Y, t.Basis.Column1.Y, t.Basis.Column2.Y, 2f }, data[(at + 4)..(at + 8)]);
         Assert.Equal(new[] { t.Basis.Column0.Z, t.Basis.Column1.Z, t.Basis.Column2.Z, 3f }, data[(at + 8)..(at + 12)]);
-        Assert.Equal(new[] { 0.5f, 0f, -0.5f, 0.5f * 0.4f },
+        Assert.Equal(new[] { 0.5f, 0f, -0.5f, 0.5f },
             data[(at + FxBucketRecords.ColorOffset)..(at + FxBucketRecords.ColorOffset + 4)]);
         Assert.Equal(new[] { 42f, 1.5f, 0.75f, 77f },
             data[(at + FxBucketRecords.CustomOffset)..(at + FxBucketRecords.CustomOffset + 4)]);
@@ -115,7 +115,7 @@ public class FxInstancingTests
         {
             int slot = slots.Allocate();
             slots.Shown[slot] = true;
-            ids[i] = records.Add(slot, 1f, i, 1f);
+            ids[i] = records.Add(slot, 1f, i);
         }
         records.Write(slots);
         records.Uploaded();
@@ -140,9 +140,9 @@ public class FxInstancingTests
     {
         var slots = new FxSlots();
         var records = new FxBucketRecords();
-        int a = records.Add(slots.Allocate(), 1f, 1f, 1f);
-        records.Add(slots.Allocate(), 1f, 2f, 1f);
-        records.Add(slots.Allocate(), 1f, 3f, 1f);
+        int a = records.Add(slots.Allocate(), 1f, 1f);
+        records.Add(slots.Allocate(), 1f, 2f);
+        records.Add(slots.Allocate(), 1f, 3f);
         records.Write(slots);
         records.Uploaded();
 
@@ -160,12 +160,12 @@ public class FxInstancingTests
         var slots = new FxSlots();
         var records = new FxBucketRecords();
         var ids = new List<int>();
-        for (int i = 0; i <= FxBucketRecords.InitialCapacity; i++) ids.Add(records.Add(slots.Allocate(), 1f, i, 1f));
+        for (int i = 0; i <= FxBucketRecords.InitialCapacity; i++) ids.Add(records.Add(slots.Allocate(), 1f, i));
         records.Write(slots);
         records.Uploaded();
 
         Assert.Equal(FxBucketRecords.InitialCapacity * 2, records.Capacity);
-        Assert.Equal(records.Capacity * FxBucketRecords.Stride, records.Data.Length);
+        Assert.Equal(records.Capacity * FxBucketRecords.StrideBytes, records.Bytes.Length);
 
         for (int i = 0; i < ids.Count - 1; i++) records.Remove(ids[i]);
 

@@ -31,7 +31,18 @@ public partial class World
     private readonly List<MiniMap.Blip> _blipScratch = new();
     private readonly HashSet<int> _blipParty = new();
     private const float QuestTargetBlipRadius = 4.5f;
+    private const float MonsterBlipRadius = 2.6f;
+    private const float BlipRadius = 3f;
+    private const float SelectedBlipRadius = 5.5f;
+    private const float DeadBlipDarken = 0.5f;
+    private const int KnightCashFontSize = 11;
+    private const int KnightCashOutline = 2;
+    private const float OrbSize = 92f;
+    private static readonly Vector2 OrbPosition = new(8f, 7f);
+    private static readonly Color HpBarColor = new("d51f20");
+    private static readonly Color MpBarColor = new("246fd0");
     private Label _kcLabel = null!;
+    private long _kcShown = long.MinValue;
 
     private static readonly Vector2 StatusHudPos = new(HudAnchor.Edge, 10f);
     private static readonly Vector2 StatusHudSize = new(362f, 104f);
@@ -67,14 +78,14 @@ public partial class World
         _statusRoot = status;
 
         bool touch = Platform.TouchUi;
-        _hpBar = new StatBar(new Color("d51f20"),
+        _hpBar = new StatBar(HpBarColor,
                              touch ? TouchHpBarSize : HpBarSize,
                              touch ? StatBar.RibbonKind.Plain : StatBar.RibbonKind.Upper)
         {
             Position = touch ? TouchHpBarPos : HpBarPos,
         };
         status.AddChild(_hpBar);
-        _mpBar = new StatBar(new Color("246fd0"),
+        _mpBar = new StatBar(MpBarColor,
                              touch ? TouchMpBarSize : MpBarSize,
                              touch ? StatBar.RibbonKind.Plain : StatBar.RibbonKind.Lower)
         {
@@ -82,14 +93,14 @@ public partial class World
         };
         status.AddChild(_mpBar);
 
-        _kcLabel = HudStyle.Label(11, HorizontalAlignment.Right);
+        _kcLabel = HudStyle.Label(KnightCashFontSize, HorizontalAlignment.Right);
         _kcLabel.Position = KnightCashHudPosition;
         _kcLabel.AddThemeColorOverride("font_color", UiTheme.GoldBright);
         _kcLabel.AddThemeColorOverride("font_outline_color", Colors.Black);
-        _kcLabel.AddThemeConstantOverride("outline_size", 2);
+        _kcLabel.AddThemeConstantOverride("outline_size", KnightCashOutline);
         status.AddChild(_kcLabel);
 
-        _orb = new LevelOrb(92f) { Position = new Vector2(8f, 7f), Visible = !touch };
+        _orb = new LevelOrb(OrbSize) { Position = OrbPosition, Visible = !touch };
         status.AddChild(_orb);
 
         _orb.Set(Sheet.Level, Sheet.ExpPercent);
@@ -154,15 +165,15 @@ public partial class World
                 continue;
             Color col;
             float rad;
-            if (e.IsNpc && e.Attackable) { col = UiTheme.Bad; rad = 2.6f; }
-            else if (e.IsNpc) { col = UiTheme.Neutral; rad = 3f; }
-            else { col = UiTheme.Good; rad = 3f; }
-            if (e.Dead) col = col.Darkened(0.5f);
+            if (e.IsNpc && e.Attackable) { col = UiTheme.Bad; rad = MonsterBlipRadius; }
+            else if (e.IsNpc) { col = UiTheme.Neutral; rad = BlipRadius; }
+            else { col = UiTheme.Good; rad = BlipRadius; }
+            if (e.Dead) col = col.Darkened(DeadBlipDarken);
             _blipScratch.Add(new MiniMap.Blip(kx, kz, col, rad, false, edge));
             if (questTarget)
                 _blipScratch.Add(new MiniMap.Blip(kx, kz, UiTheme.GoldBright, QuestTargetBlipRadius, true, edge));
             if (selected)
-                _blipScratch.Add(new MiniMap.Blip(kx, kz, UiTheme.TextHi, 5.5f, true, edge));
+                _blipScratch.Add(new MiniMap.Blip(kx, kz, UiTheme.TextHi, SelectedBlipRadius, true, edge));
         }
         float heading = Coord.KoHeading(Mathf.Sin(_camYaw), -Mathf.Cos(_camYaw));
         _miniMap.UpdateView(_myKoX, _myKoZ, heading, _blipScratch);
@@ -171,7 +182,10 @@ public partial class World
     private void UpdateStatusHud()
     {
         if (_kcLabel == null || !IsInstanceValid(_kcLabel)) return;
-        _kcLabel.Text = $"KC {Sheet.KnightCash:n0}";
+        long cash = Sheet.KnightCash;
+        if (cash == _kcShown) return;
+        _kcShown = cash;
+        _kcLabel.Text = $"KC {cash:n0}";
     }
 
     private static string MapName(int zone) => ZoneCatalog.Name(zone);

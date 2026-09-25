@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -11,6 +12,13 @@ public partial class World
     private const float AreaRingInset = 1f;
     private const double AreaAimRepickInterval = 1.0 / 30.0;
     private const double AreaFlashLinger = 0.45;
+    private const float AreaMarkerLift = 0.05f;
+    private const float AreaRingMinRadius = 1f;
+    private const float AreaCastRangeSlack = 1f;
+    private const int AreaCastDataLength = 7;
+    private const int AreaCastDataX = 0;
+    private const int AreaCastDataY = 1;
+    private const int AreaCastDataZ = 2;
     private const string AreaRingFx = "zone_pointer";
     private const string AreaMarkerFxKarus = "region_target_ka_wizard";
     private const string AreaMarkerFxElMorad = "region_target_el_wizard";
@@ -68,7 +76,7 @@ public partial class World
         if (s == null || _self == null) return;
 
         if (!valid) return;
-        if (impact.DistanceTo(_self.GlobalPosition) > SkillCastRange(s) + 1f) return;
+        if (impact.DistanceTo(_self.GlobalPosition) > SkillCastRange(s) + AreaCastRangeSlack) return;
 
         SendAreaCast(s, impact);
     }
@@ -77,19 +85,19 @@ public partial class World
     {
         if (_self == null) return;
         var (koX, koZ) = WorldToKo(impact);
-        var data = new short[7];
-        data[0] = (short)Mathf.RoundToInt(koX);
-        data[1] = (short)Mathf.RoundToInt(impact.Y);
-        data[2] = (short)Mathf.RoundToInt(koZ);
+        var data = new short[AreaCastDataLength];
+        data[AreaCastDataX] = (short)Mathf.RoundToInt(koX);
+        data[AreaCastDataY] = (short)Mathf.RoundToInt(impact.Y);
+        data[AreaCastDataZ] = (short)Mathf.RoundToInt(koZ);
 
         FaceNodeToward(_self, _self.Position, impact);
-        Net.I.SendMagic(1, s.Id, -1, data);
+        Net.I.SendMagic(MagicSub.Casting, s.Id, -1, data);
         QueuePendingStage(s.Id, -1, PendingEffecting, CastDelay(s), data);
         BeginLocalCast(s);
         FlashAreaRing(impact, AreaRingRadius(s), CastDelay(s) + AreaFlashLinger);
     }
 
-    private static float AreaRingRadius(SkillData.Skill s) => Mathf.Max(1f, s.Radius - AreaRingInset);
+    private static float AreaRingRadius(SkillData.Skill s) => Mathf.Max(AreaRingMinRadius, s.Radius - AreaRingInset);
 
     private void FlashAreaRing(Vector3 centre, float radius, double seconds)
     {
@@ -110,8 +118,9 @@ public partial class World
                 if (_areaRepickAccum >= AreaAimRepickInterval)
                 {
                     _areaRepickAccum = 0;
-                    if (GetViewport().GuiGetHoveredControl() == null)
-                        UpdateAreaAim(GetViewport().GetMousePosition());
+                    var viewport = GetViewport();
+                    if (viewport.GuiGetHoveredControl() == null)
+                        UpdateAreaAim(viewport.GetMousePosition());
                 }
             }
         }
@@ -142,7 +151,7 @@ public partial class World
         ring.Spin += Mathf.DegToRad(AreaRingSpinDeg) * (float)delta;
 
         if (ring.Marker != null && GodotObject.IsInstanceValid(ring.Marker))
-            ring.Marker.GlobalPosition = ring.Centre + Vector3.Up * 0.05f;
+            ring.Marker.GlobalPosition = ring.Centre + Vector3.Up * AreaMarkerLift;
 
         for (int i = 0; i < ring.Pointers.Count; i++)
         {
@@ -150,7 +159,7 @@ public partial class World
             if (!GodotObject.IsInstanceValid(node)) continue;
             float angle = ring.Spin + Mathf.Tau * i / ring.Pointers.Count;
             var at = ring.Centre + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * ring.Grown;
-            node.GlobalPosition = SnapToGround(at) + Vector3.Up * 0.05f;
+            node.GlobalPosition = SnapToGround(at) + Vector3.Up * AreaMarkerLift;
         }
     }
 
@@ -172,7 +181,7 @@ public partial class World
         }
         if (marker)
         {
-            ring.Marker = Fx.Spawn(AreaMarkerFx(), this, centre + Vector3.Up * 0.05f);
+            ring.Marker = Fx.Spawn(AreaMarkerFx(), this, centre + Vector3.Up * AreaMarkerLift);
             if (ring.Marker != null) ring.Marker.Name = "AreaCastMarker";
         }
         return ring.Pointers.Count > 0 || ring.Marker != null ? ring : null;
@@ -189,17 +198,14 @@ public partial class World
     }
 
     private string AreaMarkerFx() =>
-        _selfClass / 100 == 1 ? AreaMarkerFxKarus : AreaMarkerFxElMorad;
+        _selfClass / Nations.KarusClassBase == Nations.Karus ? AreaMarkerFxKarus : AreaMarkerFxElMorad;
 
     private bool AreaCastPointer(InputEvent inputEvent, bool overUi)
     {
         if (!AimingAreaSkill) return false;
 
-        if (inputEvent is InputEventMouseMotion motion)
-        {
-            if (!overUi) UpdateAreaAim(motion.Position);
+        if (inputEvent is InputEventMouseMotion)
             return false;
-        }
 
         if (inputEvent is InputEventMouseButton { ButtonIndex: MouseButton.Left } click && !overUi)
         {

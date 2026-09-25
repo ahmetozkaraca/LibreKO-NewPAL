@@ -58,7 +58,14 @@ public partial class SceneryBuilder : Node3D
 
     private readonly record struct Culled(GeometryInstance3D Node, float BaseDistance, float Pad);
 
-    private readonly record struct Animated(AnimationPlayer Player, Vector3 Origin, float BaseDistance, float Pad);
+    private sealed class Animated(AnimationPlayer player, Vector3 origin, float baseDistance, float pad)
+    {
+        public readonly AnimationPlayer Player = player;
+        public readonly Vector3 Origin = origin;
+        public readonly float BaseDistance = baseDistance;
+        public readonly float Pad = pad;
+        public bool Active = player.Active;
+    }
 
     private readonly Dictionary<(KeyInfo Info, int Cx, int Cz, bool Large), List<Item>> _buckets = new();
     private readonly List<(KeyInfo Info, Transform3D Xform)> _occluding = new();
@@ -196,11 +203,11 @@ public partial class SceneryBuilder : Node3D
         var probe = scene.Instantiate<Node3D>();
         try
         {
-            if (FindFirst<AnimationPlayer>(probe) != null || RequiresCompleteScene(probe))
+            if (probe.FindFirst<AnimationPlayer>() != null || RequiresCompleteScene(probe))
             {
                 ConfigureMaterials(probe);
                 var meshes = new List<Mesh>();
-                foreach (var mi in FindAll<MeshInstance3D>(probe))
+                foreach (var mi in probe.FindAll<MeshInstance3D>())
                     if (mi.Mesh != null && !meshes.Contains(mi.Mesh)) meshes.Add(mi.Mesh);
                 return new KeyInfo
                 {
@@ -261,19 +268,19 @@ public partial class SceneryBuilder : Node3D
         instance.Transform = item.Xform;
         float baseDistance = large ? LargeCullDist : SmallCullDist;
         float reach = large ? 0f : SmallReach(info);
-        foreach (var mi in FindAll<MeshInstance3D>(instance))
+        foreach (var mi in instance.FindAll<MeshInstance3D>())
         {
             Cull(mi, baseDistance, reach);
             if (!large) mi.CastShadow = SmallShadow;
         }
-        if (FindFirst<AnimationPlayer>(instance) is { } animation)
+        if (instance.FindFirst<AnimationPlayer>() is { } animation)
         {
             var names = animation.GetAnimationList();
             if (names.Length > 0) animation.Play(names[0]);
             if (DistanceCulling) _animated.Add(new Animated(animation, item.Xform.Origin, baseDistance, reach));
         }
         AddChild(instance);
-        item.Node = FindFirst<MeshInstance3D>(instance);
+        item.Node = instance.FindFirst<MeshInstance3D>();
     }
 
     private void AddNode(Item item, KeyInfo info, bool large)
@@ -345,10 +352,11 @@ public partial class SceneryBuilder : Node3D
     {
         foreach (var a in _animated)
         {
-            if (!IsInstanceValid(a.Player)) continue;
             float range = a.BaseDistance * Reach + a.Pad + RenderRange.Hysteresis;
             bool near = a.Origin.DistanceSquaredTo(camera) <= range * range;
-            if (a.Player.Active != near) a.Player.Active = near;
+            if (a.Active == near || !IsInstanceValid(a.Player)) continue;
+            a.Active = near;
+            a.Player.Active = near;
         }
     }
 
@@ -362,7 +370,7 @@ public partial class SceneryBuilder : Node3D
         for (int s = 0; s < mesh.GetSurfaceCount(); s++)
         {
             if (!Occludes(mesh.SurfaceGetMaterial(s))) continue;
-            var arrays = mesh.SurfaceGetArrays(s);
+            using var arrays = mesh.SurfaceGetArrays(s);
             var verts = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
             var surfaceIndices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
             int first = vertices.Count;
@@ -534,26 +542,6 @@ public partial class SceneryBuilder : Node3D
         foreach (Node child in root.Kids())
             Visit(child, Transform3D.Identity);
         return total ?? new Aabb();
-    }
-
-    private static T? FindFirst<T>(Node node) where T : class
-    {
-        if (node is T match) return match;
-        foreach (Node child in node.Kids())
-            if (FindFirst<T>(child) is { } found) return found;
-        return null;
-    }
-
-    private static List<T> FindAll<T>(Node node) where T : class
-    {
-        var list = new List<T>();
-        void Walk(Node n)
-        {
-            if (n is T t) list.Add(t);
-            foreach (Node c in n.Kids()) Walk(c);
-        }
-        Walk(node);
-        return list;
     }
 
     private static Mesh? FindFirstMesh(Node node)

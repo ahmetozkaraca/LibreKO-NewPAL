@@ -18,6 +18,7 @@ public enum EventTier : byte
 public sealed class InterestPolicy(IOptions<GameServerSettings> settings, TimeProvider time)
 {
     public const long EveryUpdate = 0;
+    public const int Unlimited = int.MaxValue;
     private const long DueSlackDivisor = 5;
     private const float DeliveryMemorySeconds = 10f;
     private const float RefreshSpread = 0.5f;
@@ -25,6 +26,9 @@ public sealed class InterestPolicy(IOptions<GameServerSettings> settings, TimePr
 
     [ThreadStatic]
     private static List<int>? t_chosen;
+
+    [ThreadStatic]
+    private static List<UserSession>? t_selected;
 
     private InterestSettings Interest => settings.Value.Interest;
 
@@ -36,7 +40,7 @@ public sealed class InterestPolicy(IOptions<GameServerSettings> settings, TimePr
 
     public bool BatchesEffects => Interest.BatchEffects;
 
-    public bool ShapesPlayerMoves => TiersMovement || CapsPlayers || BatchesMovement;
+    public bool TracksVisibility => TiersMovement || CapsPlayers || BatchesMovement;
 
     public bool ShapesNpcMoves => TiersMovement || BatchesMovement;
 
@@ -52,9 +56,10 @@ public sealed class InterestPolicy(IOptions<GameServerSettings> settings, TimePr
     {
         var announced = viewer.Interest.AnnouncedCap;
         var limit = Interest.AnnouncedCapLimit;
-        return announced > InterestSettings.NoVisiblePlayerCap && limit > InterestSettings.NoVisiblePlayerCap
-            ? Math.Min(announced, limit)
-            : Interest.VisiblePlayerCap;
+        if (announced > InterestSettings.NoVisiblePlayerCap && limit > InterestSettings.NoVisiblePlayerCap)
+            return Math.Min(announced, limit);
+
+        return CapsPlayers ? Interest.VisiblePlayerCap : Unlimited;
     }
 
     public bool Congested(UserSession viewer)
@@ -69,19 +74,20 @@ public sealed class InterestPolicy(IOptions<GameServerSettings> settings, TimePr
         return now + Ticks(Interest.CapRefreshSeconds * spread);
     }
 
-    public long IntervalFor(float distanceSquared, bool fullRate)
+    public long IntervalFor(float distanceSquared, bool fullRate) =>
+        fullRate ? EveryUpdate : MoveTiersAt(Now).IntervalFor(distanceSquared);
+
+    public MoveTiers MoveTiersAt(long now)
     {
         var interest = Interest;
-        if (fullRate)
-            return EveryUpdate;
-
-        if (distanceSquared <= interest.NearDistance * interest.NearDistance)
-            return interest.NearRateHz > InterestSettings.EveryUpdateRate ? Ticks(1f / interest.NearRateHz) : EveryUpdate;
-
-        var rateHz = distanceSquared <= interest.MidDistance * interest.MidDistance
-            ? interest.MidRateHz
-            : interest.FarRateHz;
-        return Ticks(1f / rateHz);
+        return new MoveTiers(
+            interest.TieredMovement,
+            interest.NearDistance * interest.NearDistance,
+            interest.MidDistance * interest.MidDistance,
+            interest.NearRateHz > InterestSettings.EveryUpdateRate ? Ticks(1f / interest.NearRateHz) : EveryUpdate,
+            Ticks(1f / interest.MidRateHz),
+            Ticks(1f / interest.FarRateHz),
+            RelationSince(now));
     }
 
     public static bool TryClaim(ref long dueAt, long interval, long now)
@@ -93,20 +99,13 @@ public sealed class InterestPolicy(IOptions<GameServerSettings> settings, TimePr
         return true;
     }
 
-    public long IntervalFor(UserSession viewer, UserSession mover, long now)
-    {
-        var interval = IntervalFor(Reach.DistanceSquared(viewer.X, viewer.Z, mover.X, mover.Z), fullRate: false);
-        return interval > EveryUpdate && IsFullRate(viewer, mover, now) ? EveryUpdate : interval;
-    }
+    public bool IsFullRate(UserSession viewer, UserSession mover, long now) => IsRelated(viewer, mover, RelationSince(now));
 
-    public bool IsFullRate(UserSession viewer, UserSession mover, long now)
-    {
-        var since = RelationSince(now);
-        return PvpRules.SharesPartyWith(viewer, mover)
-            || viewer.Interest.Targets(mover.CharacterId, since)
-            || mover.Interest.Targets(viewer.CharacterId, since)
-            || viewer.Interest.AttackedBy(mover.CharacterId, since);
-    }
+    internal static bool IsRelated(UserSession viewer, UserSession mover, long since) =>
+        PvpRules.SharesPartyWith(viewer, mover)
+        || viewer.Interest.Targets(mover.CharacterId, since)
+        || mover.Interest.Targets(viewer.CharacterId, since)
+        || viewer.Interest.AttackedBy(mover.CharacterId, since);
 
     public bool IsFullRate(UserSession viewer, NpcInstance mover, long now)
         => mover.TargetUserId == viewer.CharacterId
@@ -161,7 +160,8 @@ public sealed class InterestPolicy(IOptions<GameServerSettings> settings, TimePr
             VisibleSetSelector.Select(
                 pool.AsSpan(0, candidates.Count), shown, CapFor(viewer), Interest.CapHysteresis, Interest.ClanRankBoost, chosen);
 
-            var selected = new List<UserSession>(chosen.Count);
+            var selected = t_selected ??= [];
+            selected.Clear();
             foreach (var index in chosen)
                 selected.Add(candidates[index]);
             return selected;
@@ -178,11 +178,31 @@ public sealed class InterestPolicy(IOptions<GameServerSettings> settings, TimePr
     {
         var now = Now;
         victim.Interest.NoteAttacker(attacker.CharacterId, now, RelationSince(now));
-        if (CapsPlayers)
+        if (TracksVisibility)
             victim.Interest.Visible.RefreshUnlessShown(attacker.CharacterId, now);
     }
 
     public long Ticks(float seconds) => (long)(seconds * time.TimestampFrequency);
 
     private long RelationSince(long now) => now - Ticks(Interest.RelationMemorySeconds);
+}
+
+public readonly struct MoveTiers(
+    bool tiers, float nearSquared, float midSquared, long near, long mid, long far, long relationSince)
+{
+    public long IntervalFor(float distanceSquared) =>
+        distanceSquared <= nearSquared ? near
+        : distanceSquared <= midSquared ? mid
+        : far;
+
+    public bool Claim(ref long dueAt, UserSession viewer, UserSession mover, bool stops, long now)
+    {
+        if (stops || !tiers)
+            return InterestPolicy.TryClaim(ref dueAt, InterestPolicy.EveryUpdate, now);
+
+        var interval = IntervalFor(Reach.DistanceSquared(viewer.X, viewer.Z, mover.X, mover.Z));
+        return InterestPolicy.TryClaim(ref dueAt, interval, now)
+            || (InterestPolicy.IsRelated(viewer, mover, relationSince)
+                && InterestPolicy.TryClaim(ref dueAt, InterestPolicy.EveryUpdate, now));
+    }
 }

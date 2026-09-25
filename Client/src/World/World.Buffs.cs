@@ -12,13 +12,14 @@ public partial class World
         public bool LongLived;
         public Control Entry = null!;
         public Label Timer = null!;
-        public string TimerText = "";
+        public int TimerKey = int.MinValue;
         public bool? Expiring;
     }
 
     private const float BuffChipPointerSize = 32f;
     private const double BuffTickStep = 0.2;
     private const int BuffLongSeconds = 60;
+    private static readonly Color BuffExpiringColor = new(1f, 0.45f, 0.45f);
     private static readonly Vector2 BuffPanelFromCenter = new(-300f, 56f);
 
     private readonly List<ActiveBuff> _buffs = new();
@@ -265,16 +266,16 @@ public partial class World
                 removed = true;
                 continue;
             }
-            string text = left >= 60 ? $"{left / 60:0}M" : $"{left:0}S";
-            if (text != b.TimerText)
+            int key = BuffTimer.Key(left);
+            if (key != b.TimerKey)
             {
-                b.TimerText = text;
-                b.Timer.Text = text;
+                b.TimerKey = key;
+                b.Timer.Text = BuffTimer.Text(key);
             }
-            bool expiring = left <= 5;
+            bool expiring = BuffTimer.Expiring(left);
             if (b.Expiring == expiring) continue;
             b.Expiring = expiring;
-            b.Timer.AddThemeColorOverride("font_color", expiring ? new Color(1f, 0.45f, 0.45f) : Colors.White);
+            b.Timer.AddThemeColorOverride("font_color", expiring ? BuffExpiringColor : Colors.White);
         }
         if (removed) ShowBuffRows();
         if (Platform.TouchUi) SortBuffsByRemaining();

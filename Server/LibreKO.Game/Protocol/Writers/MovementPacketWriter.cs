@@ -5,10 +5,11 @@ namespace LibreKO.Game.Protocol.Writers;
 public sealed class MovementPacketWriter
 {
     public const short ResolveHeightFromMap = -1;
+    public const int MoveSize = sizeof(int) + 3 * sizeof(ushort) + sizeof(short) + sizeof(byte);
 
     public static Packet Move(int characterId, ushort x, ushort z, ushort y, short speed, byte echo)
     {
-        var packet = new Packet(GameOpcodes.GS_MOVE);
+        var packet = new Packet(GameOpcodes.GS_MOVE, MoveSize);
         WriteMove(packet, characterId, x, z, y, speed, echo);
         return packet;
     }

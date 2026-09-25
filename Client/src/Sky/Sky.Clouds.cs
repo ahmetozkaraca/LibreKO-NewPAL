@@ -31,6 +31,24 @@ public partial class Sky
     private Vector3 _followPos;
     private ShaderMaterial? _skyTexOn;
 
+    private const float CirrusSpeedRatio = 2.4f;
+    private const float CirrusScaleRatio = 0.4f;
+    private const float MinCloudScale = 1e-6f;
+    private const float CoverChangeRate = 0.12f;
+    private const float BlockSettleRate = 1.2f;
+    private const float CloudLitWhiten = 0.35f;
+    private const float CloudLitNight = 0.62f;
+    private const float CloudDarkBlend = 0.55f;
+    private const float CloudDarkNight = 0.55f;
+    private const float CloudDarkDay = 0.88f;
+    private const float StormCloudBlend = 0.85f;
+    private const float OvercastCirrusDim = 0.8f;
+    private static readonly Color CloudDarkTint = new(0.44f, 0.48f, 0.56f);
+    private static readonly Color CloudLitNightColor = new(0.07f, 0.09f, 0.14f);
+    private static readonly Color CloudDarkNightColor = new(0.02f, 0.03f, 0.05f);
+    private static readonly Color StormCloudLit = new(0.26f, 0.27f, 0.31f);
+    private static readonly Color StormCloudDark = new(0.08f, 0.09f, 0.12f);
+
     private static readonly StringName EyeGlobal = "sky_eye";
     private static readonly StringName CloudPanGlobal = "sky_cloud_pan";
     private static readonly StringName CirrusPanGlobal = "sky_cirrus_pan";
@@ -67,52 +85,55 @@ public partial class Sky
         var wind = WindDir;
         float speed = BaseWindSpeed(_lastWeather) * WindSpeed;
         _cloudPan += wind * speed * dt;
-        _cirrusPan += wind * speed * 2.4f * dt;
+        _cirrusPan += wind * speed * CirrusSpeedRatio * dt;
 
-        _cloudPan = _cloudPan.PosMod(1f / Mathf.Max(CloudScale, 1e-6f));
-        _cirrusPan = _cirrusPan.PosMod(1f / Mathf.Max(CloudScale * 0.4f, 1e-6f));
+        _cloudPan = _cloudPan.PosMod(1f / Mathf.Max(CloudScale, MinCloudScale));
+        _cirrusPan = _cirrusPan.PosMod(1f / Mathf.Max(CloudScale * CirrusScaleRatio, MinCloudScale));
 
         _coverTarget = Mathf.Clamp(CoverFor(_lastWeather) + CloudBias, 0f, 1f);
-        if (_coverInit) _cloudCover = Mathf.MoveToward(_cloudCover, _coverTarget, dt * 0.12f);
+        if (_coverInit) _cloudCover = Mathf.MoveToward(_cloudCover, _coverTarget, dt * CoverChangeRate);
         else { _cloudCover = _coverTarget; _coverInit = true; }
 
-        float k = 1f - Mathf.Exp(-dt * 1.2f);
+        float k = 1f - Mathf.Exp(-dt * BlockSettleRate);
         float sunTarget = CloudsEnabled && _sunDir.Y > 0f
             ? CloudField.CoverAt(CloudField.DeckHit(_followPos, _sunDir, CloudHeight), _cloudPan, CloudScale, _cloudCover)
             : 0f;
         _sunBlock = Mathf.Lerp(_sunBlock, sunTarget, k);
 
-        float moonTarget = CloudsEnabled && _moonLit > 0.002f
+        float moonTarget = CloudsEnabled && _moonLit > SkyCurves.MoonVisibleAbove
             ? CloudField.CoverAt(CloudField.DeckHit(_followPos, _moonDir, CloudHeight), _cloudPan, CloudScale, _cloudCover)
             : 0f;
         _moonBlock = Mathf.Lerp(_moonBlock, moonTarget, k);
     }
 
-    private float ApplyClouds(float day, float amb, float overcast, Color sunLight, Color horizon)
+    private float ApplyClouds(float day, float amb, float overcast, Color sunLight, Color horizon, Vector3 eye)
     {
-        var litDay = sunLight.Lerp(Colors.White, 0.35f) * Mathf.Lerp(0.62f, 1.0f, day);
-        var darkDay = horizon.Lerp(new Color(0.44f, 0.48f, 0.56f), 0.55f) * Mathf.Lerp(0.55f, 0.88f, day);
-        var lit = new Color(0.07f, 0.09f, 0.14f).Lerp(litDay, amb);
-        var dark = new Color(0.02f, 0.03f, 0.05f).Lerp(darkDay, amb);
+        var litDay = sunLight.Lerp(Colors.White, CloudLitWhiten) * Mathf.Lerp(CloudLitNight, 1f, day);
+        var darkDay = horizon.Lerp(CloudDarkTint, CloudDarkBlend) * Mathf.Lerp(CloudDarkNight, CloudDarkDay, day);
+        var lit = CloudLitNightColor.Lerp(litDay, amb);
+        var dark = CloudDarkNightColor.Lerp(darkDay, amb);
         if (_storm)
         {
-            lit = lit.Lerp(new Color(0.26f, 0.27f, 0.31f), 0.85f);
-            dark = dark.Lerp(new Color(0.08f, 0.09f, 0.12f), 0.85f);
+            lit = lit.Lerp(StormCloudLit, StormCloudBlend);
+            dark = dark.Lerp(StormCloudDark, StormCloudBlend);
         }
 
-        if (!ReferenceEquals(_skyMat, _skyTexOn)) { _skyMat.SetShaderParameter("cloud_tex", CloudField.Texture); _skyTexOn = _skyMat; }
-        var eye = GetViewport()?.GetCamera3D()?.GlobalPosition ?? _followPos;
+        if (!ReferenceEquals(_skyMat, _skyTexOn))
+        {
+            _skyMat.SetShaderParameter(Uniforms.CloudTex, CloudField.Texture);
+            _skyTexOn = _skyMat;
+        }
         RenderingServer.GlobalShaderParameterSet(EyeGlobal, new Vector2(eye.X, eye.Z));
         RenderingServer.GlobalShaderParameterSet(CloudPanGlobal, _cloudPan);
         RenderingServer.GlobalShaderParameterSet(CirrusPanGlobal, _cirrusPan);
         RenderingServer.GlobalShaderParameterSet(CloudCoverGlobal, CloudsEnabled ? _cloudCover : 0f);
-        Push(Slot.CloudScale, "cloud_scale", CloudScale, ExactEpsilon);
-        Push(Slot.CloudHeight, "cloud_height", CloudHeight, ExactEpsilon);
-        Push(Slot.CloudDensity, "cloud_density", CloudsEnabled ? CloudDensity : 0f);
-        Push(Slot.CloudLit, "cloud_lit", lit);
-        Push(Slot.CloudDark, "cloud_dark", dark);
-        Push(Slot.Cirrus, "cirrus_amount", CloudsEnabled ? CirrusAmount * (1f - overcast * 0.8f) : 0f);
-        Push(Slot.SunDir, "sun_dir", _sunDir);
+        Push(Slot.CloudScale, CloudScale, ExactEpsilon);
+        Push(Slot.CloudHeight, CloudHeight, ExactEpsilon);
+        Push(Slot.CloudDensity, CloudsEnabled ? CloudDensity : 0f);
+        Push(Slot.CloudLit, lit);
+        Push(Slot.CloudDark, dark);
+        Push(Slot.Cirrus, CloudsEnabled ? CirrusAmount * (1f - overcast * OvercastCirrusDim) : 0f);
+        Push(Slot.SunDir, _sunDir);
 
         return 1f - SunCloudInfluence * _sunBlock;
     }

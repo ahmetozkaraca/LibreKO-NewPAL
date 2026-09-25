@@ -26,6 +26,13 @@ public partial class World
     private const int PvpMaxGauge = 5;
 
     private const float PvpChipTop = 150f;
+    private const float PvpHaloHeight = 2.65f;
+    private const float PvpHaloSpinDegPerSec = 70f;
+    private const float PvpHaloPulse = 0.12f;
+    private const float PvpHaloPulseRate = 4f;
+    private const float FullTurnDeg = 360f;
+    private static readonly NodePath HaloSpin = "rotation_degrees:y";
+    private static readonly NodePath HaloScale = "scale";
 
     private void PvpInit()
     {
@@ -143,12 +150,11 @@ public partial class World
 
     private void RefreshPvpPips()
     {
-        var pips = _pvpPipRow.GetChildren();
-        for (int i = 0; i < pips.Count; i++)
+        int i = 0;
+        foreach (var child in _pvpPipRow.Kids())
         {
-            if (pips[i] is not PanelContainer pip) continue;
-            bool lit = i < _pvpGauge;
-            pip.AddThemeStyleboxOverride("panel", PvpPipStyle(lit, lit && _pvpFull));
+            bool lit = i++ < _pvpGauge;
+            if (child is PanelContainer pip) pip.AddThemeStyleboxOverride("panel", PvpPipStyle(lit, lit && _pvpFull));
         }
     }
 
@@ -169,12 +175,13 @@ public partial class World
 
         _pvpHalo = BuildPvpHalo();
         e.Body.AddChild(_pvpHalo);
+        AnimatePvpHalo(_pvpHalo);
         _pvpMarked = true;
     }
 
     private Node3D BuildPvpHalo()
     {
-        var holder = new Node3D { Position = new Vector3(0, 2.65f, 0) };
+        var holder = new Node3D { Position = new Vector3(0, PvpHaloHeight, 0) };
 
         var ring = new MeshInstance3D
         {
@@ -196,6 +203,19 @@ public partial class World
         return holder;
     }
 
+    private static void AnimatePvpHalo(Node3D halo)
+    {
+        halo.CreateTween().SetLoops()
+            .TweenProperty(halo, HaloSpin, FullTurnDeg, FullTurnDeg / PvpHaloSpinDegPerSec).From(0f);
+        double halfPulse = Mathf.Pi / PvpHaloPulseRate;
+        var wide = new Vector3(1f + PvpHaloPulse, 1f, 1f + PvpHaloPulse);
+        var narrow = new Vector3(1f - PvpHaloPulse, 1f, 1f - PvpHaloPulse);
+        var pulse = halo.CreateTween().SetLoops().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+        pulse.TweenProperty(halo, HaloScale, wide, halfPulse / 2).From(Vector3.One);
+        pulse.TweenProperty(halo, HaloScale, narrow, halfPulse);
+        pulse.TweenProperty(halo, HaloScale, Vector3.One, halfPulse / 2);
+    }
+
     private void ClearRivalMarker()
     {
         if (_pvpHalo != null)
@@ -214,7 +234,7 @@ public partial class World
         _pvpMarked = false;
     }
 
-    private void PvpTick(double now)
+    private void PvpTick()
     {
         if (_pvpRivalId < 0) return;
 
@@ -233,12 +253,5 @@ public partial class World
             return;
         }
 
-        if (_pvpHalo != null && GodotObject.IsInstanceValid(_pvpHalo))
-        {
-            float t = (float)now;
-            _pvpHalo.RotationDegrees = new Vector3(0, (t * 70f) % 360f, 0);
-            float pulse = 1f + 0.12f * Mathf.Sin(t * 4f);
-            _pvpHalo.Scale = new Vector3(pulse, 1f, pulse);
-        }
     }
 }

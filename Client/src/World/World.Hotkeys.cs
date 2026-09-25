@@ -122,7 +122,6 @@ public partial class World : Node3D
         if (Config.Development)
         {
             DevHotkey(Key.H, ToggleInfoPanel);
-            DevHotkey(Key.V, () => PreviewNextFx());
             _hotkeys[new KeyChord(Key.J, true, false, false)] = PreviewFloaters;
         }
     }
@@ -151,7 +150,7 @@ public partial class World : Node3D
         _infoShown = !_infoShown;
         _infoPanel.Visible = _infoShown;
         _infoNextRebuild = 0;
-        if (!_infoShown) _camDist = Mathf.Min(_camDist, MaxDist);
+        if (!_infoShown) _camDist = Mathf.Min(_camDist, CameraBoom.MaxDist);
         RefreshObjectHighlight();
     }
 }

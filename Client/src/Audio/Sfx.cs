@@ -48,5 +48,12 @@ public static class Sfx
     public const int TaskbarOpen = 340138;
     public const int WarpGate = 340139;
 
+    public static readonly int[] Common =
+    {
+        UiWindow, UiButton, CheckboxClick, CharSelectTurn, AbilityClick, InventoryOpen, InventoryClose,
+        MsgBoxPop, NpcMenuSelect, TaskbarOpen, ItemWeapon, ItemArmor, Gold, CoinGet, GetItem, ChatAlarm,
+        WeaponImpact, LevelUpKarus, LevelUpElMorad, QuestComplete,
+    };
+
     public static int LevelUp(int nation) => nation == Nations.Karus ? LevelUpKarus : LevelUpElMorad;
 }

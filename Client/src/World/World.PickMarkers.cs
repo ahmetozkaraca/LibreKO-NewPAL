@@ -10,11 +10,19 @@ public partial class World
     private ArrayMesh? _pickBoxMesh;
     private StandardMaterial3D? _pickBoxMat;
     private double _pickMarkerAccum;
+    private int _pickMarkersShown;
 
     private const double PickMarkerInterval = 0.15;
     private const int MaxPickMarkers = 64;
     private const float PickMarkerDist = 90f;
     private const float PickMarkerMargin = 60f;
+    private const float ObjMarkerLift = 0.6f;
+    private const float FxMarkerLift = 0.35f;
+    private const float PickBoxAlpha = 0.45f;
+    private const int PickTagFontSize = 48;
+    private const float PickTagPixelSize = 0.0032f;
+    private const int PickTagOutline = 10;
+    private const float PickMarkerHalf = 0.5f;
 
     private static readonly Color ObjMarkerColor = new(1f, 0.88f, 0.45f);
     private static readonly Color FxMarkerColor = new(0.45f, 0.92f, 1f);
@@ -22,9 +30,17 @@ public partial class World
 
     private readonly List<(float Dist, Vector3 At, Transform3D Box, string Text, bool Picked)> _markerScratch = new();
 
+    private void PickMarkerTick(double delta)
+    {
+        _pickMarkerAccum += delta;
+        if (_pickMarkerAccum < PickMarkerInterval) return;
+        _pickMarkerAccum = 0;
+        RefreshPickMarkers();
+    }
+
     private void RefreshPickMarkers()
     {
-        if (_camera == null) return;
+        if (_camera == null || (!_infoShown && _pickMarkersShown == 0)) return;
         _markerScratch.Clear();
         if (_infoShown)
         {
@@ -37,7 +53,7 @@ public partial class World
 
         EnsurePickMarkerRoot();
         var tint = _pickKind == PickKind.Object ? ObjMarkerColor : FxMarkerColor;
-        if (_pickBoxMat != null) _pickBoxMat.AlbedoColor = new Color(tint, 0.45f);
+        if (_pickBoxMat != null) _pickBoxMat.AlbedoColor = new Color(tint, PickBoxAlpha);
 
         int n = Mathf.Min(_markerScratch.Count, MaxPickMarkers);
         for (int i = 0; i < n; i++)
@@ -51,11 +67,12 @@ public partial class World
             mesh.GlobalTransform = box;
             mesh.Visible = !picked;
         }
-        for (int i = n; i < _pickMarkers.Count; i++)
+        for (int i = n; i < _pickMarkersShown; i++)
         {
             _pickMarkers[i].Tag.Visible = false;
             _pickMarkers[i].Box.Visible = false;
         }
+        _pickMarkersShown = n;
     }
 
     private void CollectObjectMarkers()
@@ -70,10 +87,10 @@ public partial class World
             var centre = xf * aabb.GetCenter();
             float dist = cam.DistanceTo(centre);
             if (dist > PickMarkerDist || !OnScreen(centre)) continue;
-            float half = Mathf.Abs((xf.Basis * new Vector3(0, aabb.Size.Y * 0.5f, 0)).Y);
+            float half = Mathf.Abs((xf.Basis * new Vector3(0, aabb.Size.Y * PickMarkerHalf, 0)).Y);
             _markerScratch.Add((
                 dist,
-                centre + Vector3.Up * (half + 0.6f),
+                centre + Vector3.Up * (half + ObjMarkerLift),
                 xf * new Transform3D(Basis.Identity.Scaled(aabb.Size), aabb.GetCenter()),
                 $"#{i} {SafeModelName(o.Name)}",
                 o == _pickedObject));
@@ -86,14 +103,13 @@ public partial class World
         BuildFxOwnerLookup();
         foreach (var fx in FxRegistry.Live)
         {
-            if (fx.Node == _fxPreview || fx.Node == _fxDebug) continue;
             var box = FxBounds(fx);
             var centre = box.GetCenter();
             float dist = cam.DistanceTo(centre);
             if (dist > PickMarkerDist || !OnScreen(centre)) continue;
             _markerScratch.Add((
                 dist,
-                new Vector3(centre.X, box.Position.Y + box.Size.Y + 0.35f, centre.Z),
+                new Vector3(centre.X, box.Position.Y + box.Size.Y + FxMarkerLift, centre.Z),
                 new Transform3D(Basis.Identity.Scaled(box.Size), centre),
                 FxLabel(fx),
                 fx.Node == _pickedFx?.Node));
@@ -140,7 +156,7 @@ public partial class World
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            AlbedoColor = new Color(ObjMarkerColor, 0.45f),
+            AlbedoColor = new Color(ObjMarkerColor, PickBoxAlpha),
         };
     }
 
@@ -151,9 +167,9 @@ public partial class World
             var tag = new Label3D
             {
                 Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-                FontSize = 48,
-                PixelSize = 0.0032f,
-                OutlineSize = 10,
+                FontSize = PickTagFontSize,
+                PixelSize = PickTagPixelSize,
+                OutlineSize = PickTagOutline,
                 NoDepthTest = true,
                 Visible = false,
             };

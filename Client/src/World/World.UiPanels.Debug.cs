@@ -1,11 +1,43 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Godot;
 
 namespace LibreKO;
 
 public partial class World
 {
+    private const ulong InfoRefreshMs = 200;
+    private const int VertsPerTriangle = 3;
+
+    private static readonly ConditionalWeakTable<Mesh, StrongBox<int>> Triangles = new();
+
+    private static int TriangleCount(Mesh? mesh)
+    {
+        if (mesh == null) return 0;
+        if (Triangles.TryGetValue(mesh, out var known)) return known.Value;
+        int count = CountTriangles(mesh);
+        Triangles.AddOrUpdate(mesh, new StrongBox<int>(count));
+        return count;
+    }
+
+    private static int CountTriangles(Mesh mesh)
+    {
+        int indices = 0;
+        for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+        {
+            if (mesh is ArrayMesh arrayMesh)
+            {
+                indices += arrayMesh.SurfaceGetArrayIndexLen(s);
+                continue;
+            }
+            using var arrays = mesh.SurfaceGetArrays(s);
+            var iv = arrays[(int)Mesh.ArrayType.Index];
+            if (iv.VariantType != Variant.Type.Nil) indices += iv.AsInt32Array().Length;
+        }
+        return indices / VertsPerTriangle;
+    }
+
     private void SelectInfoTab(string title)
     {
         if (!_infoTabPanels.TryGetValue(title, out var chosen)) return;
@@ -266,7 +298,7 @@ public partial class World
         if (!_infoShown) return;
         ulong now = Time.GetTicksMsec();
         if (now < _infoNextRebuild) return;
-        _infoNextRebuild = now + 200;
+        _infoNextRebuild = now + InfoRefreshMs;
         UpdateCapeStats();
 
         if (_pickCandLabel != null)
@@ -316,13 +348,7 @@ public partial class World
         foreach (var mi in FindAll<MeshInstance3D>(e.Body))
         {
             lodBias = mi.LodBias;
-            var m = mi.Mesh;
-            if (m != null)
-                for (int s = 0; s < m.GetSurfaceCount(); s++)
-                {
-                    var iv = m.SurfaceGetArrays(s)[(int)Mesh.ArrayType.Index];
-                    if (iv.VariantType != Variant.Type.Nil) tris += iv.AsInt32Array().Length / 3;
-                }
+            tris += TriangleCount(mi.Mesh);
         }
         Row("lod", lodBias < 0 ? "(no mesh)" : $"bias={lodBias:F2}   base tris={tris}");
 
@@ -362,13 +388,7 @@ public partial class World
         string stem = SafeModelName(o.Name);
         var mesh = o.HitMesh;
         int surfaces = mesh?.GetSurfaceCount() ?? 0;
-        int tris = 0;
-        if (mesh != null)
-            for (int s = 0; s < surfaces; s++)
-            {
-                var iv = mesh.SurfaceGetArrays(s)[(int)Mesh.ArrayType.Index];
-                if (iv.VariantType != Variant.Type.Nil) tris += iv.AsInt32Array().Length / 3;
-            }
+        int tris = TriangleCount(mesh);
         var local = mesh?.GetAabb() ?? new Aabb();
         var worldSize = (o.HitXform.Basis * local.Size).Abs();
         var g = o.HitMesh != null ? o.HitXform.Origin : o.Origin;
@@ -395,7 +415,7 @@ public partial class World
         void Row(string k, object v) => sb.Append($"[color=8ab4f8]{k,-9}[/color] {v}\n");
 
         bool alive = GodotObject.IsInstanceValid(fx.Node);
-        int particles = 0, boards = 0, meshes = 0, lamps = 0, others = 0;
+        int particles = 0, meshes = 0, lamps = 0, others = 0;
         if (alive) CountParts(fx.Node);
         void CountParts(Node n)
         {
@@ -404,7 +424,6 @@ public partial class World
                 switch (child)
                 {
                     case GpuParticles3D: particles++; break;
-                    case FxBillboard: boards++; break;
                     case MeshInstance3D: meshes++; break;
                     case Light3D: lamps++; break;
                     default: others++; break;
@@ -436,7 +455,7 @@ public partial class World
         }
         Row("godot", $"({at.X:F1}, {at.Y:F1}, {at.Z:F1})");
         Row("rot", $"({euler.X:F0}, {euler.Y:F0}, {euler.Z:F0})°");
-        Row("parts", $"{particles} particles, {boards} billboards, {meshes} mesh, {lamps} light"
+        Row("parts", $"{particles} particles, {meshes} mesh, {lamps} light"
                      + (others > 0 ? $", {others} other" : ""));
         Row("state", !alive ? "[color=e88]freed[/color]"
             : !fx.Node.Visible ? "asleep (culled)"

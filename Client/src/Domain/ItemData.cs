@@ -106,6 +106,7 @@ public static class ItemData
         public const int Necklace = 92;
         public const int Ring = 93;
         public const int Belt = 94;
+        public const int Shield = 60;
     }
 
     public const int Effect2ExchangePiece = 251;

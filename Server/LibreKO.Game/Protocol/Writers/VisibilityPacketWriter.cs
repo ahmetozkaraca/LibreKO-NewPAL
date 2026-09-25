@@ -1,4 +1,4 @@
-using LibreKO.Common.Infrastructure.Network;
+﻿using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Common.Enums;
 
 namespace LibreKO.Game.Protocol.Writers;
@@ -16,6 +16,8 @@ public sealed class VisibilityPacketWriter
     public const short BottomUserTrailingFlag = 1;
 
     public const int RegionListMax = 999;
+
+    private const int UserOutSize = 2 * sizeof(byte) + sizeof(int);
 
     public static Packet RegionChangeClear() =>
         Sub(GameOpcodes.GS_REGIONCHANGE, (byte)RegionListStage.Clear);
@@ -35,7 +37,7 @@ public sealed class VisibilityPacketWriter
 
     public static Packet UserOut(int characterId)
     {
-        var packet = new Packet(GameOpcodes.GS_USER_INOUT);
+        var packet = new Packet(GameOpcodes.GS_USER_INOUT, UserOutSize);
         packet.WriteByte((byte)InOutType.Out);
         packet.WriteByte(0);
         packet.WriteInt(characterId);

@@ -35,6 +35,12 @@ public class UserSession
         return reader(this);
     }
 
+    public T WithLock<TState, T>(TState state, Func<UserSession, TState, T> reader)
+    {
+        using var scope = _sync.EnterScope();
+        return reader(this, state);
+    }
+
     public static void WithBoth(UserSession a, UserSession b, Action<UserSession, UserSession> mutator)
     {
         if (ReferenceEquals(a, b))
@@ -113,11 +119,7 @@ public class UserSession
     public short MoveOldSpeed { get; set; }
     public byte MoveOldEcho { get; set; }
 
-    // Set when this player moved; the movement-broadcast service coalesces the GS_MOVE
-    // fan-out to a fixed cadence (instead of one broadcast per received move packet).
-    public volatile bool MovePending;
-
-    public InterestState Interest { get; } = new();
+    public InterestState Interest { get; }
 
     public MovementCheckState MoveCheck { get; } = new();
 
@@ -409,6 +411,7 @@ public class UserSession
         Client = client;
         CharacterId = characterId;
         AccountId = accountId;
+        Interest = new InterestState(this);
 
         for (int i = 0; i < Inventory.Length; i++)
             Inventory[i] = new ItemSlot();

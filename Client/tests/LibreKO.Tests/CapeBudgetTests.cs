@@ -14,7 +14,7 @@ public class CapeBudgetTests
     private static bool[] Choose(int quota, params ClothCandidate[] candidates)
     {
         var simulate = new bool[candidates.Length];
-        CapeBudget.Choose(candidates, quota, simulate, new List<int>());
+        CapeBudget.Choose(candidates, quota, simulate, new TopK());
         return simulate;
     }
 
@@ -101,6 +101,6 @@ public class CapeBudgetTests
         var candidates = Enumerable.Range(1, 6).Select(i => At(i)).ToArray();
 
         Assert.Equal(3, Choose(3, candidates).Count(s => s));
-        Assert.Empty(Choose(0, candidates).Where(s => s));
+        Assert.DoesNotContain(true, Choose(0, candidates));
     }
 }

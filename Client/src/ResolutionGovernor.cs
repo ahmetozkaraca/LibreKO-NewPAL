@@ -13,7 +13,6 @@ public sealed class ResolutionGovernor
     public const int CalmWindowsToRaise = 3;
     public const double GpuShareOfFrame = 0.85;
     public const double FallbackTargetFps = 60.0;
-    private const double MsPerSecond = 1000.0;
     private const float ScaleEpsilon = 0.001f;
 
     private float _max = 1f;
@@ -32,7 +31,7 @@ public sealed class ResolutionGovernor
     {
         double target = fpsCap > 0 ? fpsCap : FallbackTargetFps;
         if (vsync && refreshHz > 0) target = fpsCap > 0 ? Math.Min(fpsCap, refreshHz) : refreshHz;
-        return MsPerSecond / target;
+        return TimeUnits.MsPerSecond / target;
     }
 
     public void Reset(float maxScale, double now)

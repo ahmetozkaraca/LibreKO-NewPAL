@@ -182,6 +182,7 @@ public abstract class GameTestBase
         services.AddSingleton<IMonsterAggressionPolicy, MonsterAggressionPolicy>();
         services.AddSingleton<INpcAiTargetingService, NpcAiTargetingService>();
         services.AddSingleton<EventSchedulerService>();
+        services.AddSingleton(provider => new PacketSendPump(TimeProvider.System, PacketSendQueue.BatchWindow));
         services.AddSingleton<PhantomCrowd>();
         services.AddSingleton<MovementBroadcastService>();
         services.Configure<GameServerSettings>(settings =>

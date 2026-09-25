@@ -12,6 +12,7 @@ public sealed class NpcSpawnPacketWriter
 {
     public const byte InOutIn = 1;
     public const byte MoveWalking = 1;
+    public const int MoveSize = sizeof(byte) + sizeof(int) + 3 * sizeof(short) + sizeof(ushort);
 
     public const short NoClan = 0;
     public const short NoClanMarkVersion = 0;
@@ -63,7 +64,7 @@ public sealed class NpcSpawnPacketWriter
 
     public static Packet Move(int uniqueId, short x, short z, short y, ushort moveRate)
     {
-        var packet = new Packet(GameOpcodes.GS_NPC_MOVE);
+        var packet = new Packet(GameOpcodes.GS_NPC_MOVE, MoveSize);
         WriteMove(packet, uniqueId, x, z, y, moveRate);
         return packet;
     }

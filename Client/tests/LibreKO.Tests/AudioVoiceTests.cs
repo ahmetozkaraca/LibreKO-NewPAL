@@ -70,3 +70,59 @@ public class AudioVoiceTests
         Assert.True(admission.Admit(Sound + 100, 4, 0.0));
     }
 }
+
+public class PendingPlaysTests
+{
+    private const double Start = 10.0;
+
+    [Fact]
+    public void APlayRequestedWhileLoadingFiresWhenTheLoadFinishesInTime()
+    {
+        var plays = new PendingPlays<int>();
+        plays.Add("hit.ogg", 1, Start);
+        plays.Add("other.ogg", 2, Start);
+
+        var fresh = new List<int>();
+        plays.Take("hit.ogg", Start + PendingPlays<int>.FreshSeconds / 2, fresh);
+
+        Assert.Equal(new[] { 1 }, fresh);
+        Assert.Equal(1, plays.Count);
+    }
+
+    [Fact]
+    public void APlayWhoseLoadTookTooLongIsDropped()
+    {
+        var plays = new PendingPlays<int>();
+        plays.Add("hit.ogg", 1, Start);
+
+        var fresh = new List<int>();
+        plays.Take("hit.ogg", Start + PendingPlays<int>.FreshSeconds * 2, fresh);
+
+        Assert.Empty(fresh);
+        Assert.Equal(0, plays.Count);
+    }
+
+    [Fact]
+    public void EveryQueuedPlayOfAFileFiresInRequestOrder()
+    {
+        var plays = new PendingPlays<int>();
+        plays.Add("hit.ogg", 1, Start);
+        plays.Add("hit.ogg", 2, Start);
+
+        var fresh = new List<int>();
+        plays.Take("hit.ogg", Start, fresh);
+
+        Assert.Equal(new[] { 1, 2 }, fresh);
+    }
+
+    [Fact]
+    public void TheQueueIsBoundedAndStalePlaysMakeRoom()
+    {
+        var plays = new PendingPlays<int>();
+        for (int i = 0; i < PendingPlays<int>.Capacity; i++) Assert.True(plays.Add("hit.ogg", i, Start));
+
+        Assert.False(plays.Add("hit.ogg", -1, Start));
+        Assert.True(plays.Add("hit.ogg", -1, Start + PendingPlays<int>.FreshSeconds * 2));
+        Assert.Equal(1, plays.Count);
+    }
+}

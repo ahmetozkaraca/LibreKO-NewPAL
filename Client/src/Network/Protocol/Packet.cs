@@ -6,9 +6,6 @@ namespace LibreKO.Network;
 
 public class Packet(byte opcode)
 {
-    public static readonly byte[] Header = [0xAA, 0x55];
-    public static readonly byte[] Tail = [0x55, 0xAA];
-
     private const int OpcodeLength = 1;
     private const int InitialCapacity = 64;
 
@@ -176,24 +173,27 @@ public class Packet(byte opcode)
 
     public void WriteBytes(ReadOnlySpan<byte> data) => data.CopyTo(Append(data.Length));
 
-    public byte[] GetData() => _buffer.AsSpan(_start, _length).ToArray();
     public byte GetOpcode() => opcode;
     public int GetLength() => _length;
+    public int WireLength => OpcodeLength + _length;
+    public void CopyWireTo(Span<byte> destination)
+    {
+        destination[0] = opcode;
+        _buffer.AsSpan(_start, _length).CopyTo(destination[OpcodeLength..]);
+    }
     public byte[] GetBytes()
     {
-        var result = new byte[OpcodeLength + _length];
-        result[0] = opcode;
-        _buffer.AsSpan(_start, _length).CopyTo(result.AsSpan(OpcodeLength));
+        var result = new byte[WireLength];
+        CopyWireTo(result);
         return result;
     }
-    public void ResetOffset() => _readOffset = 0;
     public int RemainingBytes => _length - _readOffset;
 
     private const int CompressionThreshold = 500;
 
     public Packet CompressIfNeeded()
     {
-        var raw = GetBytes(); // opcode + data
+        var raw = GetBytes();
         if (raw.Length < CompressionThreshold)
             return this;
 
@@ -203,7 +203,7 @@ public class Packet(byte opcode)
 
         int compressedLength = Lzf.Compress(raw, inLength, outBuffer, outBufferLength);
         if (compressedLength == 0 || compressedLength >= inLength)
-            return this; // Compression failed or didn't help
+            return this;
 
         uint crc = Crc32.Compute(raw);
 
@@ -215,7 +215,7 @@ public class Packet(byte opcode)
         return result;
     }
 
-    private const int MaxDecompressedSize = 1024 * 1024; // 1 MB cap to prevent DoS
+    private const int MaxDecompressedSize = 1024 * 1024;
 
     public static Packet? Decompress(Packet compressed)
     {

@@ -11,7 +11,8 @@ public class MagicAreaService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
     ICombatLifecycleService combatLifecycleService,
-    WorldEventFanout worldEvents)
+    WorldEventFanout worldEvents,
+    TimeProvider time)
 {
     public async Task ExecuteAsync(
         UserSession caster, MagicData magic, int skillId, int targetId, int[] data, MagicCharge charge)
@@ -93,7 +94,7 @@ public class MagicAreaService(
         if (duration <= 0)
             return;
 
-        var now = DateTime.UtcNow.Ticks;
+        var now = time.GetUtcNow().UtcTicks;
         var asleep = npc.WithLock(target =>
         {
             if (!target.IsAlive)

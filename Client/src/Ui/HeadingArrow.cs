@@ -9,6 +9,8 @@ public partial class HeadingArrow : Control
     private readonly float _notch;
     private readonly float _outlineWidth;
     private readonly Color _outline;
+    private Vector2 _at = new(float.NaN, float.NaN);
+    private float _rotation = float.NaN;
 
     public HeadingArrow(float tip, float wing, float notch, float outlineWidth, float outlineAlpha)
     {
@@ -22,8 +24,12 @@ public partial class HeadingArrow : Control
 
     public void Point(Vector2 at, float headingDeg)
     {
+        float rotation = Mathf.DegToRad(headingDeg);
+        if (at == _at && rotation == _rotation) return;
+        _at = at;
+        _rotation = rotation;
         Position = at;
-        Rotation = Mathf.DegToRad(headingDeg);
+        Rotation = rotation;
     }
 
     public override void _Draw()

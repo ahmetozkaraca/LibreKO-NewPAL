@@ -1,5 +1,5 @@
-﻿using Godot;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
+using Godot;
 
 namespace LibreKO;
 
@@ -8,20 +8,10 @@ public static class Fx
     private const int PoolLimit = 512;
     private const float WarmDistance = 3f;
     private const float WarmScale = 0.001f;
-    private const float GlowAlphaGain = 2.0f;
-    private const float GlowRgbGain = 1.5f;
-    private const int OpaqueAlphaFloor = 250;
-    private const int SrcBlendSrcAlpha = 2;
-    private const string NodePrefix = "fx_";
+    private const string WarmHolderName = "FxWarm";
+    private const string BakedKind = "baked";
 
-    private static readonly Dictionary<string, FxDefinition?> Definitions = new();
-    private static readonly Dictionary<string, FxShapeDef?> Shapes = new();
-    private static readonly Dictionary<string, Texture2D?> Textures = new();
-    private static readonly Dictionary<ulong, Texture2D> GlowCache = new();
-    private static readonly Dictionary<ulong, Texture2D> SrcColorCache = new();
     private static readonly Stack<FxInstance> Pool = new();
-    private static readonly Dictionary<string, StringName> NodeNames = new();
-    private static Dictionary<int, string>? _idNames;
     internal static bool ShuttingDown { get; private set; }
 
     public static void BeginShutdown(Node? root)
@@ -35,9 +25,11 @@ public static class Fx
         FxRenderer.Clear();
     }
 
-    public static float AuthoredVelocity(string name) => Definition(name)?.Velocity ?? 0f;
+    public static float AuthoredVelocity(string name) => FxLibrary.Definition(name)?.Velocity ?? 0f;
 
-    public static float AuthoredCentreY(string name) => Definition(name)?.CentreY ?? 0f;
+    public static float AuthoredCentreY(string name) => FxLibrary.Definition(name)?.CentreY ?? 0f;
+
+    public static string? NameForId(int fxId) => FxLibrary.NameForId(fxId);
 
     public static Node3D? Spawn(string name, Node parent, Vector3 pos, bool oneShot = false,
         float sizeScale = 1f, bool forceAdditive = false) =>
@@ -46,23 +38,24 @@ public static class Fx
     internal static FxInstance? Place(string name, Node parent, Vector3 pos, bool oneShot, float sizeScale,
         bool forceAdditive, FxGrade grade, bool budgeted, FxAudience audience = FxAudience.Self)
     {
-        if (ShuttingDown || grade == FxGrade.Skip) return null;
-        var watch = Diag.Watch();
-        var def = Definition(name);
-        if (def == null)
-        {
-            GD.PushWarning($"[fx] no baked descriptor for '{name}'");
-            return null;
-        }
-        FxSystem.Ensure();
+        if (Prepare(name, grade) is not { } def) return null;
         var root = Take();
-        if (!NodeNames.TryGetValue(name, out var nodeName)) NodeNames[name] = nodeName = NodePrefix + name;
-        root.Name = nodeName;
         root.Launch(def, pos, oneShot ? def.OneShotLife(grade) : def.Life, oneShot, budgeted, grade, sizeScale,
             forceAdditive, audience);
+        root.PlaceInTree();
         parent.AddChild(root);
-        Diag.Slow($"fx spawn {name}", watch);
-        return FxRegistry.Track(root, name, "baked", def.Bounds(sizeScale));
+        return FxRegistry.Track(root, name, BakedKind, def.Bounds(sizeScale));
+    }
+
+    internal static FxInstance? Emit(string name, Transform3D world, bool oneShot, FxGrade grade, FxAudience audience,
+        float sizeScale = 1f)
+    {
+        if (Prepare(name, grade) is not { } def || FxSystem.Scenario is not { IsValid: true } scenario) return null;
+        var root = Take();
+        root.Launch(def, world.Origin, oneShot ? def.OneShotLife(grade) : def.Life, poolable: true, budgeted: true,
+            grade, sizeScale, forceAdditive: false, audience);
+        root.PlaceDetached(scenario, world);
+        return root;
     }
 
     public static void Recycle(Node3D node)
@@ -79,6 +72,12 @@ public static class Fx
     internal static void Release(FxInstance root)
     {
         if (root.Parked || root.IsQueuedForDeletion()) return;
+        if (root.Detached)
+        {
+            root.Deactivate();
+            Park(root);
+            return;
+        }
         FxRegistry.Untrack(root);
         if (!root.Poolable || ShuttingDown)
         {
@@ -86,9 +85,7 @@ public static class Fx
             return;
         }
         root.GetParent()?.RemoveChild(root);
-        root.Parked = true;
-        if (Pool.Count < PoolLimit) Pool.Push(root);
-        else root.QueueFree();
+        Park(root);
     }
 
     public static void Warm(IEnumerable<string> names, Node3D camera)
@@ -97,7 +94,7 @@ public static class Fx
         FxSystem.Ensure();
         var holder = new Node3D
         {
-            Name = "FxWarm",
+            Name = WarmHolderName,
             Position = new Vector3(0f, 0f, -WarmDistance),
             Scale = Vector3.One * WarmScale,
         };
@@ -111,6 +108,27 @@ public static class Fx
         FxSystem.Warm(holder);
     }
 
+    private static FxDefinition? Prepare(string name, FxGrade grade)
+    {
+        if (ShuttingDown || grade == FxGrade.Skip) return null;
+        var def = FxLibrary.Definition(name);
+        if (def == null)
+        {
+            GD.PushWarning($"[fx] no baked descriptor for '{name}'");
+            return null;
+        }
+        FxSystem.Ensure();
+        return def;
+    }
+
+    private static void Park(FxInstance root)
+    {
+        root.Parked = true;
+        if (Pool.Count < PoolLimit && !ShuttingDown) Pool.Push(root);
+        else if (root.IsInsideTree()) root.QueueFree();
+        else root.Free();
+    }
+
     private static FxInstance Take()
     {
         while (Pool.TryPop(out var pooled))
@@ -120,169 +138,12 @@ public static class Fx
 
     private static void StopFxUnder(Node node)
     {
-        if ((node is FxInstance or FxWeaponGlow || node.Name.ToString().StartsWith(NodePrefix))
-            && GodotObject.IsInstanceValid(node))
+        if (node is FxInstance or FxWeaponGlow && GodotObject.IsInstanceValid(node))
         {
             node.QueueFree();
             return;
         }
         foreach (var child in node.Kids())
             StopFxUnder(child);
-    }
-
-    internal static Texture2D GlowAlpha(Texture2D src)
-    {
-        ulong key = src.GetRid().Id;
-        if (GlowCache.TryGetValue(key, out var cached)) return cached;
-        var result = Rewrite(src, GlowPixels);
-        GlowCache[key] = result;
-        return result;
-    }
-
-    internal static Texture2D SrcColorSquared(Texture2D src)
-    {
-        ulong key = src.GetRid().Id;
-        if (SrcColorCache.TryGetValue(key, out var cached)) return cached;
-        var result = Rewrite(src, SrcColorPixels);
-        SrcColorCache[key] = result;
-        return result;
-    }
-
-    private static Texture2D Rewrite(Texture2D src, System.Func<byte[], bool> rewrite)
-    {
-        var img = src.GetImage();
-        if (img == null) return src;
-        if (img.IsCompressed()) img.Decompress();
-        if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
-        var data = img.GetData();
-        if (!rewrite(data)) return src;
-        img.SetData(img.GetWidth(), img.GetHeight(), img.HasMipmaps(), Image.Format.Rgba8, data);
-        return ImageTexture.CreateFromImage(img);
-    }
-
-    private static bool GlowPixels(byte[] rgba)
-    {
-        bool translucent = false;
-        for (int i = 3; i < rgba.Length; i += 4)
-            if (rgba[i] <= OpaqueAlphaFloor) { translucent = true; break; }
-        if (!translucent)
-        {
-            for (int i = 0; i < rgba.Length; i += 4)
-            {
-                byte lum = System.Math.Max(rgba[i], System.Math.Max(rgba[i + 1], rgba[i + 2]));
-                rgba[i] = Gain(rgba[i], GlowRgbGain);
-                rgba[i + 1] = Gain(rgba[i + 1], GlowRgbGain);
-                rgba[i + 2] = Gain(rgba[i + 2], GlowRgbGain);
-                rgba[i + 3] = Gain(lum, GlowAlphaGain);
-            }
-            return true;
-        }
-        bool changed = false;
-        for (int i = 3; i < rgba.Length; i += 4)
-        {
-            if (rgba[i] == byte.MaxValue) continue;
-            rgba[i] = Gain(rgba[i], GlowAlphaGain);
-            changed = true;
-        }
-        return changed;
-    }
-
-    private static bool SrcColorPixels(byte[] rgba)
-    {
-        for (int i = 0; i < rgba.Length; i += 4)
-        {
-            float a = rgba[i + 3] / 255f;
-            rgba[i] = Square(rgba[i] / 255f * a);
-            rgba[i + 1] = Square(rgba[i + 1] / 255f * a);
-            rgba[i + 2] = Square(rgba[i + 2] / 255f * a);
-            rgba[i + 3] = byte.MaxValue;
-        }
-        return true;
-    }
-
-    private static byte Gain(byte value, float gain) =>
-        (byte)Mathf.Min(byte.MaxValue, Mathf.RoundToInt(value * gain));
-
-    private static byte Square(float value) =>
-        (byte)Mathf.Clamp(Mathf.RoundToInt(value * value * byte.MaxValue), 0, byte.MaxValue);
-
-    internal static Texture2D TextureForBlend(Texture2D src, bool additive, int srcBlend, int destBlend) =>
-        FxPartDef.IsSrcColorOverInv(srcBlend, destBlend) ? GlowAlpha(src)
-        : !additive ? src
-        : srcBlend == SrcBlendSrcAlpha ? src
-        : srcBlend == FxPartDef.SrcBlendSrcColor ? SrcColorSquared(src)
-        : src;
-
-    internal static Texture2D? FrameTexture(FxPartDef def, int frame) =>
-        def.Textures.Length == 0 ? null : Texture(def.Textures[Mathf.Clamp(frame, 0, def.Textures.Length - 1)]);
-
-    internal static Texture2D? Texture(string stem)
-    {
-        if (Textures.TryGetValue(stem, out var cached)) return cached;
-        string path = $"res://assets/fx/tex/{stem}.png";
-        var tex = ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : null;
-        Textures[stem] = tex;
-        return tex;
-    }
-
-    internal static Vector3 ReadVec3(Godot.Collections.Dictionary p, string key)
-    {
-        if (!p.ContainsKey(key)) return Vector3.Zero;
-        var a = p[key].AsGodotArray();
-        return a.Count == 3
-            ? new Vector3((float)a[0].AsDouble(), (float)a[1].AsDouble(), (float)a[2].AsDouble())
-            : Vector3.Zero;
-    }
-
-    public static bool Has(string name) => Definition(name) != null;
-
-    public static string? NameForId(int fxId)
-    {
-        if (_idNames == null)
-        {
-            _idNames = new Dictionary<int, string>();
-            const string path = "res://assets/fx/ids.json";
-            if (Godot.FileAccess.FileExists(path))
-            {
-                using var f = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
-                if (f != null)
-                {
-                    var parsed = Json.ParseString(f.GetAsText());
-                    if (parsed.VariantType == Variant.Type.Dictionary)
-                    {
-                        foreach (var kv in parsed.AsGodotDictionary())
-                        {
-                            if (int.TryParse(kv.Key.AsString(), out int id))
-                                _idNames[id] = kv.Value.AsString();
-                        }
-                    }
-                }
-            }
-        }
-        return _idNames.TryGetValue(fxId, out var name) ? name : null;
-    }
-
-    internal static FxDefinition? Definition(string name)
-    {
-        string stem = name.ToLowerInvariant();
-        if (Definitions.TryGetValue(stem, out var cached)) return cached;
-        var def = ReadText($"res://assets/fx/{stem}.json") is { } text ? FxDefinitionParser.Parse(text) : null;
-        Definitions[stem] = def;
-        return def;
-    }
-
-    internal static FxShapeDef? Shape(string meshRef)
-    {
-        if (Shapes.TryGetValue(meshRef, out var cached)) return cached;
-        var shape = ReadText($"res://assets/fx/mesh/{meshRef}.json") is { } text ? FxDefinitionParser.ParseShape(text) : null;
-        Shapes[meshRef] = shape;
-        return shape;
-    }
-
-    private static string? ReadText(string path)
-    {
-        if (!Godot.FileAccess.FileExists(path)) return null;
-        using var f = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
-        return f?.GetAsText();
     }
 }

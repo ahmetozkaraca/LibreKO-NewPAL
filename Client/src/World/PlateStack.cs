@@ -35,4 +35,9 @@ public sealed class PlateStack
     {
         if (_plate != null) PlateBatch.Drive(_plate, origin, alpha);
     }
+
+    public void DriveAt(Vector3 anchor, float alpha)
+    {
+        if (_plate != null) PlateBatch.DriveAt(_plate, anchor, alpha);
+    }
 }

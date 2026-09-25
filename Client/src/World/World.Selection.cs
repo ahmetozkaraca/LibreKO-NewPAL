@@ -32,6 +32,8 @@ public partial class World
     private MeshInstance3D _objHighlight = null!;
     private StandardMaterial3D _objHighlightMat = null!;
     private static readonly Color SelectedBoxColor = new(1f, 0.15f, 0.12f);
+    private static readonly Color HostileRingColor = new(0.95f, 0.2f, 0.2f);
+    private static readonly Color FriendlyRingColor = new(0.25f, 0.9f, 0.3f);
 
     private static ArrayMesh BuildWireBoxMesh()
     {
@@ -89,7 +91,7 @@ public partial class World
     {
         fx.LocalBounds ??= MeasureFxLocalBounds(fx.Node);
         var box = XformAabb(fx.Node.GlobalTransform,
-            fx.LocalBounds ?? new Aabb(new Vector3(-0.35f, -0.35f, -0.35f), Vector3.One * 0.7f));
+            fx.LocalBounds ?? new Aabb(Vector3.One * -FxBoxMinSize * 0.5f, Vector3.One * FxBoxMinSize));
         var size = box.Size;
         float gx = Mathf.Max(0f, FxBoxMinSize - size.X) * 0.5f;
         float gy = Mathf.Max(0f, FxBoxMinSize - size.Y) * 0.5f;
@@ -98,6 +100,7 @@ public partial class World
     }
 
     private const float FxBoxMaxHalf = 12f;
+    private const float ParticleBoxSize = 0.8f;
 
     private static Aabb? MeasureFxLocalBounds(Node3D root)
     {
@@ -124,7 +127,7 @@ public partial class World
                     Aabb? box = child switch
                     {
                         Light3D => null,
-                        GpuParticles3D => new Aabb(local.Origin - Vector3.One * 0.4f, Vector3.One * 0.8f),
+                        GpuParticles3D => new Aabb(local.Origin - Vector3.One * ParticleBoxSize * 0.5f, Vector3.One * ParticleBoxSize),
                         VisualInstance3D vi => XformAabb(local, vi.GetAabb()),
                         _ => null,
                     };
@@ -147,21 +150,6 @@ public partial class World
                 (i & 2) != 0 ? hi.Y : lo.Y,
                 (i & 4) != 0 ? hi.Z : lo.Z));
         return box;
-    }
-
-    private static ArrayMesh BuildRingMesh(float inner, float outer, int seg = 48)
-    {
-        var st = new SurfaceTool();
-        st.Begin(Mesh.PrimitiveType.Triangles);
-        for (int i = 0; i < seg; i++)
-        {
-            float a0 = Mathf.Tau * i / seg, a1 = Mathf.Tau * (i + 1) / seg;
-            float c0 = Mathf.Cos(a0), s0 = Mathf.Sin(a0), c1 = Mathf.Cos(a1), s1 = Mathf.Sin(a1);
-            var oi0 = new Vector3(c0 * outer, 0, s0 * outer); var oi1 = new Vector3(c1 * outer, 0, s1 * outer);
-            var ii0 = new Vector3(c0 * inner, 0, s0 * inner); var ii1 = new Vector3(c1 * inner, 0, s1 * inner);
-            foreach (var v in new[] { ii0, oi0, oi1, ii0, oi1, ii1 }) { st.SetNormal(Vector3.Up); st.AddVertex(v); }
-        }
-        return st.Commit();
     }
 
     private static bool Selectable(Ent e) => !e.Dead || !e.IsNpc;
@@ -232,9 +220,12 @@ public partial class World
     private readonly List<ObjInfo> _objCands = new();
     private readonly List<FxRegistry.Entry> _fxCands = new();
     private int _candIdx;
-    private Vector2 _candPixel = new(-9999f, -9999f);
+    private static readonly Vector2 NoCandPixel = new(-9999f, -9999f);
+    private Vector2 _candPixel = NoCandPixel;
     private Transform3D _candCam;
     private const float CandSamePixel = 6f;
+    private const float CandSameEye = 0.0025f;
+    private const float CandSameLook = 1e-6f;
 
     private int CandCount => _pickKind == PickKind.Object ? _objCands.Count : _fxCands.Count;
 
@@ -254,7 +245,7 @@ public partial class World
         _objCands.Clear();
         _fxCands.Clear();
         _candIdx = 0;
-        _candPixel = new Vector2(-9999f, -9999f);
+        _candPixel = NoCandPixel;
     }
 
     private void PickAt(Vector2 mouse)
@@ -262,8 +253,8 @@ public partial class World
         if (_camera == null) return;
         bool sameSpot = CandCount > 0
                         && mouse.DistanceTo(_candPixel) <= CandSamePixel
-                        && _camera.GlobalTransform.Origin.DistanceSquaredTo(_candCam.Origin) < 0.0025f
-                        && _camera.GlobalBasis.Z.DistanceSquaredTo(_candCam.Basis.Z) < 1e-6f;
+                        && _camera.GlobalTransform.Origin.DistanceSquaredTo(_candCam.Origin) < CandSameEye
+                        && _camera.GlobalBasis.Z.DistanceSquaredTo(_candCam.Basis.Z) < CandSameLook;
         if (sameSpot)
         {
             _candIdx = (_candIdx + 1) % CandCount;
@@ -403,7 +394,6 @@ public partial class World
         var hits = new List<(FxRegistry.Entry Fx, float Dist, float Px)>();
         foreach (var fx in FxRegistry.Live)
         {
-            if (fx.Node == _fxPreview || fx.Node == _fxDebug) continue;
             var box = FxBounds(fx);
             float dist = cam.DistanceTo(box.GetCenter());
             if (dist > FxPickMaxDist) continue;
@@ -422,7 +412,6 @@ public partial class World
         float best = float.MaxValue;
         foreach (var fx in FxRegistry.Live)
         {
-            if (fx.Node == _fxPreview || fx.Node == _fxDebug) continue;
             var box = FxBounds(fx);
             if (cam.DistanceTo(box.GetCenter()) > FxPickMaxDist) continue;
             float px = FxScreenDist(box, mouse);
@@ -515,9 +504,7 @@ public partial class World
         ClearPickCandidates();
         RefreshObjectHighlight();
         _infoNextRebuild = 0;
-        TargetSymbol.Tint(_selRingMat, e.Attackable
-            ? new Color(0.95f, 0.2f, 0.2f)
-            : new Color(0.25f, 0.9f, 0.3f));
+        TargetSymbol.Tint(_selRingMat, e.Attackable ? HostileRingColor : FriendlyRingColor);
         UpdateSelectionRing();
     }
 
@@ -533,15 +520,33 @@ public partial class World
     private const float TargetHudWidth = 240f;
     private const float TargetHudBarHeight = 22f;
     private const float TargetCloseSize = 26f;
+    private const float TargetHudTop = 10f;
+    private const int TargetHudGap = 3;
+    private const int TargetNameFontSize = 16;
+    private static readonly Color TargetHpColor = new("c0392b");
+
+    private void DriveSelfPlate()
+    {
+        if (!PlateRules.KindShown(PlateKind.Own, PlateFilter.Current)) return;
+        var plate = SelfPlate();
+        if (plate == null || _selfNameTag == null || !_self.IsVisibleInTree()) return;
+        double now = Now();
+        if (now >= _selfPlateSyncAt)
+        {
+            _selfPlateSyncAt = now + SelfPlateSyncInterval;
+            plate.Refresh();
+        }
+        plate.DriveAt(_selfNameTag.GlobalPosition, 1f);
+    }
 
     private void BuildTargetHud()
     {
-        var layer = new CanvasLayer { Layer = 64 };
+        var layer = new CanvasLayer { Layer = HudLayerIndex };
         AddChild(layer);
         _targetBox = new VBoxContainer { Visible = false };
-        _targetBox.AddThemeConstantOverride("separation", 3);
+        _targetBox.AddThemeConstantOverride("separation", TargetHudGap);
         layer.AddChild(_targetBox);
-        _targetName = HudStyle.Label(16, HorizontalAlignment.Center);
+        _targetName = HudStyle.Label(TargetNameFontSize, HorizontalAlignment.Center);
         if (Platform.TouchUi)
         {
             _targetBox.AddChild(BuildTargetHead());
@@ -551,14 +556,14 @@ public partial class World
             _targetName.CustomMinimumSize = new Vector2(TargetHudWidth, 0);
             _targetBox.AddChild(_targetName);
         }
-        _targetHp = new StatBar(new Color("c0392b"),
+        _targetHp = new StatBar(TargetHpColor,
                                 new Vector2(TargetHudWidth, TargetHudBarHeight));
         _targetBox.AddChild(_targetHp);
         HudLayout.Attach(_targetBox, "hud_target", _targetName,
             () =>
             {
                 float vw = GetViewport().GetVisibleRect().Size.X;
-                return new Vector2(Mathf.Max(0f, (vw - TargetHudWidth) * 0.5f), 10f);
+                return new Vector2(Mathf.Max(0f, (vw - TargetHudWidth) * 0.5f), TargetHudTop);
             },
             anchor: HudPlacement.TargetAnchor, anchorMargin: HudPlacement.TargetMargin,
             anchorSize: new Vector2(TargetHudWidth, 0f));
@@ -617,6 +622,9 @@ public partial class World
         e.Hp = hp;
         e.MaxHp = maxHp;
     }
+
+    private const double SelfPlateSyncInterval = 0.5;
+    private double _selfPlateSyncAt;
 
     private int _targetHudId = -1;
     private string _targetHudName = "";

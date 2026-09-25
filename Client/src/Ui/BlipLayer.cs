@@ -9,7 +9,9 @@ public partial class BlipLayer : Node2D
     private const float BoundsExtent = 1e5f;
 
     private readonly MultiMesh _multimesh;
+    private readonly UploadGate _uploaded = new();
     private int _allocated;
+    private int _shown = -1;
 
     public BlipLayer()
     {
@@ -32,9 +34,13 @@ public partial class BlipLayer : Node2D
         {
             _allocated = packer.Capacity;
             _multimesh.InstanceCount = _allocated;
+            _shown = -1;
+            _uploaded.Invalidate();
         }
-        if (packer.Count > 0) RenderingServer.MultimeshSetBuffer(rid, packer.Buffer);
-        _multimesh.VisibleInstanceCount = packer.Count;
+        if (packer.Count > 0 && _uploaded.Changed(packer.Used)) RenderingServer.MultimeshSetBuffer(rid, packer.Buffer);
+        if (_shown == packer.Count) return;
+        _shown = packer.Count;
+        _multimesh.VisibleInstanceCount = _shown;
     }
 
     private static ArrayMesh Quad()

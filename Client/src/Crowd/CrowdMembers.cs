@@ -7,25 +7,29 @@ public sealed class CrowdMembers
 {
     public const int MinCapacity = 16;
 
+    private const int Stride = CrowdPacking.UintsPerMember;
+
     private readonly Dictionary<int, int> _index = new();
-    private uint[] _packed = new uint[MinCapacity * 2];
+    private uint[] _packed = new uint[MinCapacity * Stride];
 
     public int Count { get; private set; }
     public bool Dirty { get; set; }
-    public int Capacity => _packed.Length / 2;
-    public ReadOnlySpan<uint> Packed => _packed.AsSpan(0, Count * 2);
+    public int Capacity => _packed.Length / Stride;
+    public ReadOnlySpan<uint> Packed => _packed.AsSpan(0, Count * Stride);
+
+    public int SlotAt(int index) => (int)_packed[index * Stride];
 
     public void Set(int slot, uint param)
     {
         if (!_index.TryGetValue(slot, out int at))
         {
             at = Count++;
-            if (at * 2 >= _packed.Length) Array.Resize(ref _packed, _packed.Length * 2);
+            if (at * Stride >= _packed.Length) Array.Resize(ref _packed, _packed.Length * 2);
             _index[slot] = at;
-            _packed[at * 2] = (uint)slot;
+            _packed[at * Stride] = (uint)slot;
         }
-        else if (_packed[at * 2 + 1] == param) return;
-        _packed[at * 2 + 1] = param;
+        else if (_packed[at * Stride + 1] == param) return;
+        _packed[at * Stride + 1] = param;
         Dirty = true;
     }
 
@@ -35,9 +39,9 @@ public sealed class CrowdMembers
         int last = --Count;
         if (at != last)
         {
-            int moved = (int)_packed[last * 2];
-            _packed[at * 2] = _packed[last * 2];
-            _packed[at * 2 + 1] = _packed[last * 2 + 1];
+            int moved = (int)_packed[last * Stride];
+            _packed[at * Stride] = _packed[last * Stride];
+            _packed[at * Stride + 1] = _packed[last * Stride + 1];
             _index[moved] = at;
         }
         Dirty = true;

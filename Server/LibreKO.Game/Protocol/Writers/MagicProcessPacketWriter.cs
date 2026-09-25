@@ -37,6 +37,8 @@ public static class MagicProcessPacketWriter
 {
     public const int PayloadSlotCount = 7;
 
+    private const int CreateSize = sizeof(byte) + 3 * sizeof(int) + PayloadSlotCount * sizeof(int);
+
     public static Packet Create(
         MagicProcessOpcode opcode,
         int skillId,
@@ -44,7 +46,7 @@ public static class MagicProcessPacketWriter
         int targetId,
         ReadOnlySpan<int> data = default)
     {
-        var packet = new Packet(GameOpcodes.GS_MAGIC_PROCESS);
+        var packet = new Packet(GameOpcodes.GS_MAGIC_PROCESS, CreateSize);
         packet.WriteByte((byte)opcode);
         packet.WriteInt(skillId);
         packet.WriteInt(casterId);
