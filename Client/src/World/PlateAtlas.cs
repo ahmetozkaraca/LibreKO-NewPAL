@@ -61,6 +61,8 @@ internal sealed class PlateAtlas
 
     public Texture2D Texture => _viewport.GetTexture();
 
+    public int Version { get; private set; }
+
     public Entry? Acquire(string text, int basePx)
     {
         if (text.Length == 0) return null;
@@ -110,8 +112,9 @@ internal sealed class PlateAtlas
 
     private void CountDraw() => Interlocked.Increment(ref _drawn);
 
-    private static void Hide(Entry entry)
+    private void Hide(Entry entry)
     {
+        Version++;
         RenderingServer.CanvasItemSetVisible(entry.Clear, false);
         RenderingServer.CanvasItemSetVisible(entry.Item, false);
         entry.Ready = true;
@@ -134,6 +137,7 @@ internal sealed class PlateAtlas
         RenderingServer.CanvasItemClear(entry.Clear);
         RenderingServer.CanvasItemClear(entry.Item);
         entry.Ready = false;
+        Version++;
         entry.Placed = height <= _layout.RowHeight && _layout.TryAllocate(width, out entry.Cell);
         if (!entry.Placed) return;
         entry.SizePx = new Vector2(width, height);

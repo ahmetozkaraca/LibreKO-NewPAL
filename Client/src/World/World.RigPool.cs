@@ -43,7 +43,7 @@ public partial class World
         rig.Visual.Transform = Transform3D.Identity;
         rig.Visual.Scale = new Vector3(scale, scale, scale);
         if (rig.Anim != null) rig.Anim.Active = true;
-        FxFollow.Forget();
+        FxFollow.Forget(rig.Visual);
         return rig;
     }
 
@@ -86,7 +86,7 @@ public partial class World
         rig.Visual.Transform = EntityXform(e) * rig.Visual.Transform;
         RigShelf().AddChild(rig.Visual);
         shelf.Enqueue(rig);
-        FxFollow.Forget();
+        FxFollow.Forget(rig.Visual);
     }
 
     private void ResetRig(PooledRig rig)

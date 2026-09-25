@@ -95,6 +95,40 @@ public class FxFollowRulesTests
     }
 
     [Fact]
+    public void AFrameStampIsFreshOnlyInsideTheFrameThatWroteIt()
+    {
+        var frame = new FxFrameStamp();
+        int outside = frame.Stamp;
+        Assert.False(frame.Fresh(outside));
+
+        frame.Begin();
+        Assert.False(frame.Fresh(outside));
+        int stamped = frame.Stamp;
+        Assert.True(frame.Fresh(stamped));
+        Assert.False(frame.Fresh(FxFrameStamp.Never));
+
+        frame.End();
+        Assert.False(frame.Fresh(stamped));
+        int afterEnd = frame.Stamp;
+        frame.Begin();
+        Assert.False(frame.Fresh(stamped));
+        Assert.False(frame.Fresh(afterEnd));
+    }
+
+    [Fact]
+    public void InvalidatingAFrameStaleStampsWrittenEarlierInIt()
+    {
+        var frame = new FxFrameStamp();
+        frame.Begin();
+        int before = frame.Stamp;
+
+        frame.Invalidate();
+
+        Assert.False(frame.Fresh(before));
+        Assert.True(frame.Fresh(frame.Stamp));
+    }
+
+    [Fact]
     public void ANewLinkReadsItsTransformEveryFrameUntilItSettlesStill()
     {
         var watch = new FxLocalWatch();

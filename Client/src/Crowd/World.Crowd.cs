@@ -400,7 +400,7 @@ public partial class World
         }
     }
 
-    private void WriteCrowdPose(Ent e, double now, Span<float> poses, float camDist2, float renderDist)
+    private void WriteCrowdPose(Ent e, double now, Span<float> poses, float camDist2, float renderDist, bool inView)
     {
         float reach = renderDist + e.BoundRadius;
         if (!EntityVisualRules.CrowdPoseShown(e.Facts, StealthCullAlpha, camDist2, reach * reach))
@@ -420,7 +420,7 @@ public partial class World
             Alpha = e.Alpha,
         };
         CrowdPacking.WritePlacement(poses, e.CrowdSlot, pose);
-        if (e.CrowdPosed && !EntityLod.SampleDue(camDist2, now - e.CrowdSampledAt)) return;
+        if (e.CrowdPosed && !EntityVisualRules.PoseSampleDue(camDist2, inView, now - e.CrowdSampledAt)) return;
         var model = e.CrowdModel!;
         var sample = e.Motion.Sample(now);
         var a = model.Pick(sample.A, sample.TimeA);

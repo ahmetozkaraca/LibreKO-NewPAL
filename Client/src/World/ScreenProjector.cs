@@ -33,7 +33,7 @@ public readonly struct ScreenProjector
 
     public Vector3 Eye => _eye;
 
-    public float Depth(Vector3 world) => _forward.Dot(world - _eye);
+    private float Depth(Vector3 world) => _forward.Dot(world - _eye);
 
     public bool IsBehind(Vector3 world) => Depth(world) < _near;
 
