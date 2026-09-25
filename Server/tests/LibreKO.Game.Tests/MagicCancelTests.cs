@@ -16,6 +16,8 @@ public class MagicCancelTests : GameTestBase
     private const int MultipleShot = 102040;
     private const int Healing = 111509;
     private const short PriestNovice = 111;
+    private const int FireBlast = 110518;
+    private const short MageNovice = 110;
 
     [Fact]
     public async Task CancellingADrawFreesTheCasterForTheNextSkill()
@@ -72,6 +74,198 @@ public class MagicCancelTests : GameTestBase
 
         caster.CastingSkillId.Should().Be(0, "moving during the cast cancels the heal");
         Replies(sent).Should().BeEmpty("a cancelled heal must not execute or echo an effecting stage");
+    }
+
+    [Fact]
+    public async Task MovingAfterASpellIsReleasedDoesNotTurnItOnTheCaster()
+    {
+        using var provider = CreateProvider(
+            _ => { },
+            gameData =>
+            {
+                gameData.GetMagic(FireBlast).Returns(new MagicData
+                {
+                    Id = FireBlast, Type1 = 3, Moral = 7, Range = 20, CastTime = 2, ReCastTime = 50,
+                    ItemGroup = MagicWeaponRequirement.NoWeaponNeeded,
+                });
+                gameData.MagicType3Table.Returns(new Dictionary<int, MagicType3Data>
+                {
+                    [FireBlast] = new()
+                    {
+                        Id = FireBlast, DirectType = 1, FirstDamage = -120, TimeDamage = -60, Duration = 6,
+                        Attribute = 1,
+                    },
+                });
+            });
+        var (caster, client, sent) = CreateArcher(provider);
+        caster.Class = MageNovice;
+        var sessions = provider.GetRequiredService<SessionManager>();
+        var worm = sessions.Regions.SpawnNpc(new NpcInstance
+        {
+            IsMonster = true, NpcId = 750, Name = "Worm", ZoneId = 21, X = 104, Z = 100, SpawnX = 104,
+            SpawnZ = 100, Hp = 5000, MaxHp = 5000, Ac = 5, EvadeRate = 1,
+        });
+        var coordinator = provider.GetRequiredService<IMagicPacketCoordinator>();
+
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Casting, FireBlast, caster, worm.UniqueId));
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Effecting, FireBlast, caster, worm.UniqueId));
+        worm.Hp.Should().BeLessThan(5000);
+        sent.Clear();
+
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Fail, FireBlast, caster, caster.CharacterId));
+
+        caster.Hp.Should().Be(500, "the fail the client sends on movement names the caster, and must not execute");
+        caster.ActiveOverTimeEffects.Should().BeEmpty("the burn belongs to the monster");
+        worm.ActiveOverTimeEffects.Should().ContainKey(FireBlast);
+        Replies(sent).Should().NotContain((MagicProcessOpcode.Effecting, FireBlast));
+        caster.SkillCooldowns.Should().ContainKey(FireBlast, "a fail after the release must not refund the cooldown");
+    }
+
+    [Fact]
+    public async Task ASpellInFlightLandsAndDoesNotBlockTheNextCast()
+    {
+        const int fireBall = 110515;
+        using var provider = CreateProvider(
+            _ => { },
+            gameData =>
+            {
+                gameData.GetMagic(fireBall).Returns(new MagicData
+                {
+                    Id = fireBall, Type1 = 3, Moral = 7, Range = 35, CastTime = 2, ReCastTime = 0,
+                    ItemGroup = MagicWeaponRequirement.NoWeaponNeeded,
+                });
+                gameData.GetMagic(FireBlast).Returns(new MagicData
+                {
+                    Id = FireBlast, Type1 = 3, Moral = 7, Range = 35, CastTime = 2, ReCastTime = 50,
+                    ItemGroup = MagicWeaponRequirement.NoWeaponNeeded,
+                });
+                gameData.MagicType3Table.Returns(new Dictionary<int, MagicType3Data>
+                {
+                    [fireBall] = new() { Id = fireBall, DirectType = 1, FirstDamage = -120, Attribute = 1 },
+                    [FireBlast] = new() { Id = FireBlast, DirectType = 1, FirstDamage = -120, Attribute = 1 },
+                });
+            });
+        var (caster, client, sent) = CreateArcher(provider);
+        caster.Class = MageNovice;
+        var worm = provider.GetRequiredService<SessionManager>().Regions.SpawnNpc(new NpcInstance
+        {
+            IsMonster = true, NpcId = 750, Name = "Worm", ZoneId = 21, X = 104, Z = 100, SpawnX = 104,
+            SpawnZ = 100, Hp = 5000, MaxHp = 5000, Ac = 5, EvadeRate = 1,
+        });
+        var coordinator = provider.GetRequiredService<IMagicPacketCoordinator>();
+
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Casting, fireBall, caster, worm.UniqueId));
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Flying, fireBall, caster, worm.UniqueId));
+        await Task.Delay(300);
+        sent.Clear();
+
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Casting, FireBlast, caster, worm.UniqueId));
+        Replies(sent).Should().Equal(new[] { (MagicProcessOpcode.Casting, FireBlast) },
+            "the fireball has left the caster, the next spell may start while it flies");
+
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Effecting, fireBall, caster, worm.UniqueId));
+        worm.Hp.Should().BeLessThan(5000, "the fireball lands when it arrives");
+    }
+
+    [Fact]
+    public async Task MovingWhileASpellFliesKeepsItsLandingAndItsCooldown()
+    {
+        using var provider = CreateFlightProvider(range: 35);
+        var (caster, client, _) = CreateArcher(provider);
+        caster.Class = MageNovice;
+        var worm = SpawnWorm(provider);
+        var coordinator = provider.GetRequiredService<IMagicPacketCoordinator>();
+
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Casting, FireBlast, caster, worm.UniqueId));
+        await Task.Delay(300);
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Flying, FireBlast, caster, worm.UniqueId));
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Fail, FireBlast, caster, caster.CharacterId));
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Effecting, FireBlast, caster, worm.UniqueId));
+
+        worm.Hp.Should().BeLessThan(5000, "a fail sent after the launch must not take the spell out of the air");
+        caster.SkillCooldowns.Should().ContainKey(FireBlast, "a launched spell keeps its cooldown");
+    }
+
+    [Fact]
+    public async Task ASpellLandsOnATargetThatMovedWhileItFlew()
+    {
+        using var provider = CreateFlightProvider(range: 20);
+        var (caster, client, _) = CreateArcher(provider);
+        caster.Class = MageNovice;
+        var worm = SpawnWorm(provider);
+        var coordinator = provider.GetRequiredService<IMagicPacketCoordinator>();
+
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Casting, FireBlast, caster, worm.UniqueId));
+        await Task.Delay(300);
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Flying, FireBlast, caster, worm.UniqueId));
+        worm.X = caster.X + 30;
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Effecting, FireBlast, caster, worm.UniqueId));
+
+        worm.Hp.Should().BeLessThan(5000, "the target may run while the spell is in the air");
+    }
+
+    private static ServiceProvider CreateFlightProvider(short range) => CreateProvider(
+        _ => { },
+        gameData =>
+        {
+            gameData.GetMagic(FireBlast).Returns(new MagicData
+            {
+                Id = FireBlast, Type1 = 3, Moral = 7, Range = range, CastTime = 2, ReCastTime = 50,
+                ItemGroup = MagicWeaponRequirement.NoWeaponNeeded,
+            });
+            gameData.MagicType3Table.Returns(new Dictionary<int, MagicType3Data>
+            {
+                [FireBlast] = new() { Id = FireBlast, DirectType = 1, FirstDamage = -120, Attribute = 1 },
+            });
+        });
+
+    private static NpcInstance SpawnWorm(ServiceProvider provider) =>
+        provider.GetRequiredService<SessionManager>().Regions.SpawnNpc(new NpcInstance
+        {
+            IsMonster = true, NpcId = 750, Name = "Worm", ZoneId = 21, X = 104, Z = 100, SpawnX = 104,
+            SpawnZ = 100, Hp = 5000, MaxHp = 5000, Ac = 5, EvadeRate = 1,
+        });
+
+    [Fact]
+    public async Task MissedVolleyArrowsSpendTheirShareWithoutRefundingTheDraw()
+    {
+        using var provider = CreateProvider(
+            _ => { },
+            gameData =>
+            {
+                gameData.GetMagic(MultipleShot).Returns(Ranged(MultipleShot, castTenths: 2));
+                gameData.MagicType2Table.Returns(new Dictionary<int, MagicType2Data>
+                {
+                    [MultipleShot] = new() { Id = MultipleShot, NeedArrow = 3, HitRate = 100, AddDamage = 100 },
+                });
+            });
+        var (caster, client, _) = CreateArcher(provider);
+        var monster = SpawnMonster(provider);
+        var coordinator = provider.GetRequiredService<IMagicPacketCoordinator>();
+        var timing = provider.GetRequiredService<IMagicTimingService>();
+
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Casting, MultipleShot, caster, monster.UniqueId));
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Flying, MultipleShot, caster, monster.UniqueId));
+        await coordinator.HandleAsync(client, Magic(MagicProcessOpcode.Effecting, MultipleShot, caster, monster.UniqueId));
+        timing.IsVolleyInFlight(caster, MultipleShot).Should().BeTrue("two arrows of the volley are still in the air");
+
+        await coordinator.HandleAsync(client, ArrowMissed(MultipleShot, caster));
+        await coordinator.HandleAsync(client, ArrowMissed(MultipleShot, caster));
+
+        timing.IsVolleyInFlight(caster, MultipleShot).Should().BeFalse("every arrow has landed or missed");
+        caster.SkillCooldowns.Should().ContainKey(MultipleShot, "a missed arrow is not a cancelled cast");
+    }
+
+    private static Packet ArrowMissed(int skillId, UserSession caster)
+    {
+        var packet = new Packet(GameOpcodes.GS_MAGIC_PROCESS);
+        packet.WriteByte((byte)MagicProcessOpcode.Fail);
+        packet.WriteInt(skillId);
+        packet.WriteInt(caster.CharacterId);
+        packet.WriteInt(-1);
+        for (var i = 0; i < 7; i++)
+            packet.WriteInt(i == 3 ? -101 : 0);
+        return packet;
     }
 
     private static MagicData Ranged(int id, int castTenths) => new()

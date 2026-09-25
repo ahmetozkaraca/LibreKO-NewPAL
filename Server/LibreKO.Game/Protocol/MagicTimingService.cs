@@ -31,6 +31,8 @@ public interface IMagicTimingService
 
     void OnVolleyHit(UserSession session, int skillId);
 
+    void OnFlightLaunched(UserSession session, MagicData magic);
+
     void OnReleaseAccepted(UserSession session, MagicData magic);
 
     bool OnCastAborted(UserSession session, int skillId);
@@ -57,7 +59,7 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null, IConte
 
     public const int MinimumVolley = 1;
 
-    public static readonly TimeSpan ArrowFlightAllowance = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan ProjectileFlightAllowance = TimeSpan.FromSeconds(3);
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
@@ -146,7 +148,7 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null, IConte
         CloseCast(session, magic.Id);
 
         var volley = Math.Max(MinimumVolley, arrows);
-        var landsBy = _time.GetUtcNow().UtcTicks + ArrowFlightAllowance.Ticks;
+        var landsBy = _time.GetUtcNow().UtcTicks + ProjectileFlightAllowance.Ticks;
         session.PendingArrowHits.AddOrUpdate(
             magic.Id,
             new PendingVolley(volley, landsBy),
@@ -164,11 +166,20 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null, IConte
             session.PendingArrowHits.TryRemove(skillId, out _);
     }
 
+    public void OnFlightLaunched(UserSession session, MagicData magic)
+    {
+        if (magic.PrimaryType == MagicSkillType.Ranged || session.CastingSkillId != magic.Id)
+            return;
+
+        ClearCast(session);
+    }
+
     public void OnReleaseAccepted(UserSession session, MagicData magic)
     {
         var wasCasting = session.CastingSkillId == magic.Id;
+        var releasesAnAcceptedCast = session.AcceptedCasts.ContainsKey(magic.Id);
         CloseCast(session, magic.Id);
-        if (!wasCasting)
+        if (!wasCasting && !releasesAnAcceptedCast)
             ArmCooldown(session, magic, _time.GetUtcNow().UtcTicks);
     }
 

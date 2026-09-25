@@ -175,19 +175,97 @@ public partial class World
     private static float ProjectileSpeedFor(string? fxName) =>
         Mathf.Max(fxName != null ? Fx.AuthoredVelocity(fxName) : 0f, ProjectileFxSpeed);
 
-    private double ProjectileTravelTime(int casterId, int targetId, string? fxName)
+    private void LaunchFlight(int casterId, int targetId, SkillData.Skill s, short[] data, bool own)
+    {
+        StopSkillFx(casterId, s.Id, SkillFxCastPhase);
+        if (s.IsMelee || s.SelfAnim2 != 0)
+            PlaySkillAction(casterId, SkillAnim(casterId, s, true), ClipsForCast(s), ActionRankSkill);
+        var from = WorldPosOf(casterId);
+        Vector3? impact = targetId < 0 ? AreaImpactPoint(data) : null;
+        var aim = impact ?? WorldPosOf(targetId);
+        if (own) ClearPendingCast(s.Id);
+        if (from == null || aim == null)
+        {
+            if (own) EndCast(s.Id);
+            return;
+        }
+        if (s.FlyingFx != null) AudioFxAt(s.FlyingFxId, casterId);
+
+        var cast = new FxCast(casterId, s.Id, FxRelationOf(casterId, targetId));
+        bool area = targetId < 0;
+        var offsets = VolleyOffsets(s.NeedsFlying ? s.NeedArrow : 1);
+        var reach = new Vector3(aim.Value.X - from.Value.X, 0f, aim.Value.Z - from.Value.Z);
+        float rise = aim.Value.Y - from.Value.Y;
+        for (int k = 0; k < offsets.Length; k++)
+        {
+            bool guided = k == 0 && !area && s.FlightHomes;
+            Vector3 end = area || guided ? aim.Value : from.Value + reach.Rotated(Vector3.Up, offsets[k]) + new Vector3(0f, rise, 0f);
+            if (!area && !guided && own && WorldPosOf(FirstHostileAlong(from.Value, end)) is { } struck) end = struck;
+            if (s.FlyingFx != null)
+                SpawnFxProjectile(cast, guided ? targetId : AreaImpactTarget, s.FlyingFx, 0f, guided ? null : end);
+            if (!own) continue;
+            double travel = ProjectileTravelTime(casterId, guided ? targetId : AreaImpactTarget, s.FlyingFx, guided ? null : end);
+            _pendingCasts.Add(new PendingCast
+            {
+                EffectTime = Now() + travel + k * VolleyHitGapSeconds,
+                SkillId = s.Id,
+                TargetId = area || guided ? targetId : AreaImpactTarget,
+                Stage = PendingEffecting,
+                Data = area ? data : null,
+                Straight = !area && !guided,
+                Launched = true,
+                From = from.Value,
+                To = end,
+            });
+        }
+    }
+
+    private const int AreaImpactTarget = SkillFxTarget.AreaImpactTarget;
+    private const float StraightArrowReachSlack = 0.5f;
+
+    private readonly Dictionary<int, float[]> _volleyOffsets = new();
+    private readonly List<VolleyCandidate> _volleyCandidates = new();
+
+    private float[] VolleyOffsets(int arrows)
+    {
+        if (!_volleyOffsets.TryGetValue(arrows, out var offsets))
+            _volleyOffsets[arrows] = offsets = Volley.Offsets(arrows);
+        return offsets;
+    }
+
+    private int FirstHostileAlong(Vector3 from, Vector3 to)
+    {
+        float minX = Mathf.Min(from.X, to.X), maxX = Mathf.Max(from.X, to.X);
+        float minZ = Mathf.Min(from.Z, to.Z), maxZ = Mathf.Max(from.Z, to.Z);
+        _volleyCandidates.Clear();
+        foreach (var (id, e) in _ents)
+        {
+            if (!e.Attackable || e.Dead || _infiltratingIds.Contains(id)
+                || (_stealthIds.Contains(id) && !_stealthDetected.Contains(id))) continue;
+            float radius = e.Radius + StraightArrowReachSlack;
+            if (e.Pos.X < minX - radius || e.Pos.X > maxX + radius || e.Pos.Z < minZ - radius || e.Pos.Z > maxZ + radius)
+                continue;
+            _volleyCandidates.Add(new VolleyCandidate(id, e.Pos.X, e.Pos.Z, radius));
+        }
+        return Volley.FirstAlong(from.X, from.Z, to.X, to.Z, _volleyCandidates);
+    }
+
+    private Vector3? AreaImpactPoint(short[] data) =>
+        data.Length > 2 ? GroundPos(data[0], data[2], 0f, 0f) : null;
+
+    private double ProjectileTravelTime(int casterId, int targetId, string? fxName, Vector3? impact = null)
     {
         var from = WorldPosOf(casterId);
-        var to = WorldPosOf(targetId);
+        var to = impact ?? WorldPosOf(targetId);
         if (from == null || to == null) return FallbackTravelSeconds;
         return Mathf.Clamp(from.Value.DistanceTo(to.Value) / ProjectileSpeedFor(fxName), MinTravelSeconds, MaxTravelSeconds);
     }
 
-    private void SpawnFxProjectile(FxCast cast, int targetId, string fxName, float lateral = 0f)
+    private void SpawnFxProjectile(FxCast cast, int targetId, string fxName, float lateral = 0f, Vector3? impact = null)
     {
         var lift = new Vector3(0f, ProjectileFxHeight, 0f);
         var from = WorldPosOf(cast.Caster);
-        var to = WorldPosOf(targetId);
+        var to = impact ?? WorldPosOf(targetId);
         if (from == null || to == null)
         {
             int anchorId = targetId == 0 ? cast.Caster : targetId;
@@ -214,28 +292,25 @@ public partial class World
             ProjectileSpeedFor(fxName), end - start);
     }
 
-    private bool SpawnFxAtImpact(FxCast cast, int targetId, string fxName, int targetPart, short[] data)
+    private bool SpawnFxAtImpact(FxCast cast, int targetId, string fxName, int targetPart, short[] data,
+        bool areaCast)
     {
-        if (targetId >= 0 && SkillFxTarget.IsTerrain(targetPart))
+        int entityId = targetId == 0 ? cast.Caster : targetId;
+        switch (SkillFxTarget.Placement(targetPart, targetId, areaCast))
         {
-            if (FxBodyOf(targetId == 0 ? cast.Caster : targetId) is not { } body) return false;
-            EmitGroundFx(cast, fxName, FxFollow.Global(body).Origin);
-            return true;
+            case ImpactFxPlacement.UnderEntity:
+                if (FxBodyOf(entityId) is not { } body) return false;
+                EmitGroundFx(cast, fxName, FxFollow.Global(body).Origin);
+                return true;
+            case ImpactFxPlacement.OnEntity:
+                SpawnOwnedFx(entityId, SkillFxImpactPhase, fxName, targetPart, cast, oneShot: true);
+                return true;
+            case ImpactFxPlacement.AtImpactPoint when AreaImpactPoint(data) is { } point:
+                EmitGroundFx(cast, fxName, point);
+                return true;
+            default:
+                return false;
         }
-        if (!SkillFxTarget.MatchesPacket(targetPart, targetId)) return false;
-        if (targetId >= 0)
-        {
-            SpawnOwnedFx(targetId == 0 ? cast.Caster : targetId, SkillFxImpactPhase, fxName, targetPart, cast, oneShot: true);
-            return true;
-        }
-
-        if (data.Length > 2)
-        {
-            EmitGroundFx(cast, fxName, GroundPos(data[0], data[2], 0f, 0f));
-            return true;
-        }
-
-        return false;
     }
 
     private void EmitGroundFx(FxCast cast, string fxName, Vector3 ground)

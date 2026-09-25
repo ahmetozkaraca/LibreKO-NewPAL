@@ -16,6 +16,11 @@ public static class SkillData
     public static int ConsumedItemFor(int level, int useItem) =>
         IsMasterScrollSkill(level, useItem) ? useItem - MasterScrollToStoneOffset : useItem;
 
+    public static bool FlyingStageFor(int type1, bool hasFlyingFx, bool hasCastPhase) =>
+        type1 == MagicType.Ranged || (hasFlyingFx && hasCastPhase && type1 != MagicType.Melee);
+
+    public static bool FlightHomesFor(int type1, int hitType) => type1 != MagicType.Ranged || hitType != 0;
+
     public sealed class Skill
     {
         public int Id;
@@ -59,6 +64,10 @@ public static class SkillData
         public bool IsDeadFriend => SkillTarget.IsDeadFriend(Moral);
         public bool NeedsFlying => Type1 == MagicType.Ranged;
 
+        public bool HasFlyingStage => FlyingStageFor(Type1, FlyingFx != null, HasCastPhase);
+
+        public bool FlightHomes => FlightHomesFor(Type1, HitType);
+
         public bool IsAreaMoral => SkillTarget.IsGroundArea(Moral);
 
         public bool IsCasterAreaMoral => SkillTarget.IsCasterArea(Moral);
@@ -68,6 +77,8 @@ public static class SkillData
         public bool IsGroundArea => IsArea && IsAreaMoral && HasCastPhase;
 
         public bool IsCasterArea => IsArea && (IsCasterAreaMoral || (IsAreaMoral && !HasCastPhase));
+
+        public bool IsAreaCast => IsGroundArea || IsCasterArea;
 
         public bool IsMelee => Type1 == MagicType.Melee || Type2 == MagicType.Melee;
 

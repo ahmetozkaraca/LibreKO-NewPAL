@@ -329,6 +329,8 @@ public partial class World
         _scenery = new SceneryBuilder { Name = "Objects" };
         AddChild(_scenery);
         _objects.Clear();
+        _gateColliders.Clear();
+        _gateStates.Clear();
         KoTextureAnim.Reset();
         _pickedObject = null; ClearPickCandidates();
         var items = new List<SceneryBuilder.Item>(objs.Names.Length);
@@ -352,6 +354,7 @@ public partial class World
         RebuildAnvils();
         await _scenery.BuildAsync(items);
         if (!Alive) return;
+        BuildGateColliders();
         ObjectsPending = false;
     }
 

@@ -596,6 +596,36 @@ public class CombatTests : GameTestBase
     }
 
     [Fact]
+    public async Task CombatPacketCoordinator_HandleSkillDataAsync_KeepsTenSlotsOnEveryPageButNoMore()
+    {
+        const int tenSlotBar = 80;
+        const int lastSkill = 108999;
+        using var provider = CreateProvider(_ => { });
+        var client = Substitute.For<IClient>();
+        client.Id.Returns(Guid.NewGuid());
+        client.SendPacket(Arg.Any<Packet>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        var session = provider.GetRequiredService<SessionManager>().CreateSession(client, characterId: 502, accountId: 602);
+        var coordinator = provider.GetRequiredService<ICombatPacketCoordinator>();
+
+        await coordinator.HandleSkillDataAsync(client, SkillBarSave(tenSlotBar, lastSkill));
+        session.SkillData.Should().HaveCount(tenSlotBar * sizeof(int));
+        BitConverter.ToInt32(session.SkillData, (tenSlotBar - 1) * sizeof(int)).Should().Be(lastSkill);
+
+        await coordinator.HandleSkillDataAsync(client, SkillBarSave(tenSlotBar + 1, lastSkill));
+        session.SkillData.Should().HaveCount(tenSlotBar * sizeof(int), "a bar longer than eight pages of ten is refused");
+    }
+
+    private static Packet SkillBarSave(int slots, int lastSkill)
+    {
+        var packet = new Packet(GameOpcodes.GS_SKILLDATA);
+        packet.WriteByte(1);
+        packet.WriteShort((short)slots);
+        for (var i = 0; i < slots; i++)
+            packet.WriteInt(i == slots - 1 ? lastSkill : 0);
+        return packet;
+    }
+
+    [Fact]
     public async Task CombatPacketCoordinator_HandleRegeneAsync_RestoresHpAndDropsVolatileBuffsButKeepsScrolls()
     {
         using var provider = CreateProvider(
@@ -2448,7 +2478,7 @@ public class CombatTests : GameTestBase
     }
 
     [Fact]
-    public async Task MagicPacketCoordinator_HandleAsync_Type3Subtype4SchedulesBlazeDotOnNpc()
+    public async Task MagicPacketCoordinator_HandleAsync_Type3EffectingSchedulesBlazeDotOnNpc()
     {
         const int skillId = 209509;
 

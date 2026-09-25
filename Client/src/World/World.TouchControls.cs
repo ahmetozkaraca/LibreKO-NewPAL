@@ -24,7 +24,7 @@ public partial class World : Node3D
         TouchControls.BuildStick(_touchLayer, StartCameraHalfTurn);
         _touchActions = TouchControls.BuildActions(_touchLayer, () => ToggleAutoAttack(),
             ActivateHotSlot, ChangeHotPage, TouchSlotIcon,
-            () => SelectNearest(hostile: true), DropOntoHotSlot);
+            () => SelectNearest(hostile: true), DropOntoTouchSlot);
         _hotbarBox.Visible = false;
 
         GD.Print($"[touch] on-screen controls built: sticks {TouchControls.StickSize:F0}px, "

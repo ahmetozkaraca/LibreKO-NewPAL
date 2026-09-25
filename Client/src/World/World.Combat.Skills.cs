@@ -72,7 +72,7 @@ public partial class World
         }
 
         Net.I.SendMagic(1, id, target);
-        QueuePendingStage(id, target, s.NeedsFlying ? PendingFlying : PendingEffecting, CastDelay(s));
+        QueuePendingStage(id, target, s.HasFlyingStage ? PendingFlying : PendingEffecting, CastDelay(s));
         BeginLocalCast(s);
     }
 
@@ -188,6 +188,13 @@ public partial class World
         foreach (var pc in _pendingCasts)
             if (pc.SkillId == skillId)
                 return pc.Stage != PendingAwaitServer;
+        return false;
+    }
+
+    private bool HasLaunchedFlight(int skillId)
+    {
+        foreach (var pc in _pendingCasts)
+            if (pc.SkillId == skillId && pc.Launched) return true;
         return false;
     }
 

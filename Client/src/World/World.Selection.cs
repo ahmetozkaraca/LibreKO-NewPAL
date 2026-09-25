@@ -152,7 +152,7 @@ public partial class World
         return box;
     }
 
-    private static bool Selectable(Ent e) => !e.Dead || !e.IsNpc;
+    private bool Selectable(Ent e) => (!e.Dead || !e.IsNpc) && !_infiltratingIds.Contains(e.Id);
 
     private void UpdateSelectionRing()
     {

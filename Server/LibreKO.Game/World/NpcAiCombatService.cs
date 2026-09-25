@@ -24,6 +24,7 @@ public class NpcAiCombatService(
     INpcAiMagicService npcAiMagicService,
     INpcAiDeathService npcAiDeathService,
     ICombatNotificationService combatNotificationService,
+    TimeProvider timeProvider,
     ILogger<NpcAiCombatService> logger) : INpcAiCombatService
 {
     public async Task HandleFightingAsync(NpcInstance npc, long nowTicks)
@@ -162,6 +163,7 @@ public class NpcAiCombatService(
                         damage = outcome.Dealt;
                         if (damage > 0)
                         {
+                            target.CombatActions.LastHitTicks = timeProvider.GetUtcNow().UtcTicks;
                             attackResult = outcome.Killed ? AttackResult.TargetDead : AttackResult.Succeeded;
 
                             logger.LogDebug(
