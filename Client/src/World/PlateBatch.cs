@@ -7,37 +7,26 @@ namespace LibreKO;
 public partial class PlateBatch : Node3D
 {
     private const string TextShader = "plate_text";
-    private const string BarShader = "plate_bar";
     private const int LatePriority = 1000;
     private const int PollsPerFrame = 8;
     private const int PollEveryFrames = 10;
     private const float BoundsExtent = 1e6f;
-    private const float HpBarLift = 0.18f;
-    private static readonly Vector2 HpBarSize = new(0.9f, 0.075f);
-    private static readonly Color HpBarBack = new(0f, 0f, 0f, 0.55f);
-    private static readonly Color HpBarFill = new(0.85f, 0.16f, 0.14f);
     private static readonly StringName AtlasParam = "atlas";
     private static readonly StringName PixelSizeParam = "pixel_size";
-    private static readonly StringName BackColorParam = "back_color";
-    private static readonly StringName FillColorParam = "fill_color";
 
     private static PlateBatch? _instance;
 
     private readonly List<Plate> _polled = new();
     private readonly List<Plate> _queued = new();
     private readonly PlateBuffer _text = new();
-    private readonly PlateBuffer _bars = new();
     private readonly MultiMesh _textMesh;
-    private readonly MultiMesh _barMesh;
     private readonly PlateAtlas _atlas;
     private Plate?[] _order = new Plate?[PlateBuffer.InitialCapacity];
     private float[] _depth = new float[PlateBuffer.InitialCapacity];
     private int _serial;
     private int _pollCursor;
     private int _textAllocated;
-    private int _barAllocated;
     private int _textShown = -1;
-    private int _barShown = -1;
 
     public PlateBatch()
     {
@@ -47,11 +36,7 @@ public partial class PlateBatch : Node3D
         textMaterial.RenderPriority = NamePlate.StackPriority;
         textMaterial.SetShaderParameter(AtlasParam, _atlas.Texture);
         textMaterial.SetShaderParameter(PixelSizeParam, NamePlate.Pixels);
-        var barMaterial = Shaders.Material(BarShader);
-        barMaterial.SetShaderParameter(BackColorParam, HpBarBack);
-        barMaterial.SetShaderParameter(FillColorParam, HpBarFill);
         _textMesh = Layer(textMaterial);
-        _barMesh = Layer(barMaterial);
     }
 
     private static PlateBatch Instance
@@ -118,7 +103,7 @@ public partial class PlateBatch : Node3D
         plate.Clan = atlas.Acquire(text, NamePlate.SmallFontPx);
     }
 
-    internal static void Drive(Plate plate, Vector3 origin, float alpha, bool showName, bool showHp)
+    internal static void Drive(Plate plate, Vector3 origin, float alpha)
     {
         var batch = Instance;
         if (!plate.Driven)
@@ -126,13 +111,10 @@ public partial class PlateBatch : Node3D
             plate.Driven = true;
             batch._polled.Remove(plate);
         }
-        showHp &= plate.Hp >= 0f;
-        if ((!showName && !showHp) || alpha <= 0f || plate.QueuedSerial == batch._serial) return;
+        if (alpha <= 0f || plate.QueuedSerial == batch._serial) return;
         plate.QueuedSerial = batch._serial;
         plate.Anchor = origin + new Vector3(0f, plate.LocalY, 0f);
         plate.Alpha = alpha;
-        plate.ShowName = showName;
-        plate.ShowHp = showHp;
         batch._queued.Add(plate);
     }
 
@@ -148,11 +130,9 @@ public partial class PlateBatch : Node3D
         PollQueued();
         var camera = GetViewport().GetCamera3D();
         _text.Clear();
-        _bars.Clear();
         if (camera != null) Build(camera);
         _atlas.Flush();
         Upload(_textMesh, _text, ref _textAllocated, ref _textShown);
-        Upload(_barMesh, _bars, ref _barAllocated, ref _barShown);
         _queued.Clear();
         _serial++;
     }
@@ -166,8 +146,6 @@ public partial class PlateBatch : Node3D
             plate.QueuedSerial = _serial;
             plate.Anchor = plate.Label.GlobalPosition;
             plate.Alpha = 1f;
-            plate.ShowName = true;
-            plate.ShowHp = false;
             _queued.Add(plate);
         }
     }
@@ -206,9 +184,6 @@ public partial class PlateBatch : Node3D
         for (int i = 0; i < n; i++)
         {
             var plate = _order[i]!;
-            if (plate.ShowHp)
-                _bars.AddBar(plate.Anchor + new Vector3(0f, HpBarLift, 0f), HpBarSize, plate.Hp, plate.Alpha);
-            if (!plate.ShowName) continue;
             AddText(plate.Anchor, plate.Name, 0f, new Color(plate.Tint, plate.Tint.A * plate.Alpha));
             bool hasTitle = plate.Title is { Placed: true };
             AddText(plate.Anchor, plate.Title, PlateRules.TitleLine(hasTitle) * line,

@@ -20,26 +20,11 @@ public class PlateBufferTests
     }
 
     [Fact]
-    public void BarInstancesCarryFillAndFade()
-    {
-        var buffer = new PlateBuffer();
-
-        buffer.AddBar(new Vector3(4f, 5f, 6f), new Vector2(0.9f, 0.075f), 0.3f, 0.5f);
-
-        var d = buffer.Data.Slice(0, PlateBuffer.Stride).ToArray();
-        Assert.Equal(0.9f, d[0]);
-        Assert.Equal(0.075f, d[4]);
-        Assert.Equal(new[] { 4f, 5f, 6f }, new[] { d[3], d[7], d[11] });
-        Assert.Equal(0.5f, d[15]);
-        Assert.Equal(0.3f, d[16]);
-    }
-
-    [Fact]
     public void TheBufferGrowsAndAlwaysMatchesItsCapacity()
     {
         var buffer = new PlateBuffer();
         for (int i = 0; i <= PlateBuffer.InitialCapacity; i++)
-            buffer.AddBar(new Vector3(i, 0f, 0f), Vector2.One, 1f, 1f);
+            buffer.AddText(new Vector3(i, 0f, 0f), Vector2.One, Vector2.Zero, new Rect2(), Colors.White);
 
         Assert.Equal(PlateBuffer.InitialCapacity + 1, buffer.Count);
         Assert.Equal(PlateBuffer.InitialCapacity * 2, buffer.Capacity);
