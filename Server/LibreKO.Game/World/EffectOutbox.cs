@@ -12,12 +12,13 @@ public readonly record struct EffectBudget(long Now, long Frequency, int BytesPe
 
 public sealed class EffectOutbox
 {
-    private const int MaxOpenCasts = 4096;
     private const float StarvationRelief = 0.25f;
+    private const int SourceShift = 32;
 
     private readonly Lock _sync = new();
     private readonly List<Pending> _pending = [];
     private readonly HashSet<long> _openCasts = [];
+    private readonly HashSet<long> _pendingCasts = [];
     private readonly Dictionary<int, int> _starved = [];
     private readonly List<Pending> _ranked = [];
     private readonly Dictionary<long, int> _castingAt = [];
@@ -47,6 +48,30 @@ public sealed class EffectOutbox
     {
         using var scope = _sync.EnterScope();
         _pending.Add(new Pending(record, tier, _pending.Count));
+        if (IsCasting(record))
+        {
+            _openCasts.Add(CastKey(record));
+            _pendingCasts.Add(CastKey(record));
+        }
+    }
+
+    public bool Holds(in EffectRecord record)
+    {
+        using var scope = _sync.EnterScope();
+        return IsTerminator(record) && _pendingCasts.Contains(CastKey(record));
+    }
+
+    public bool Closes(in EffectRecord record)
+    {
+        using var scope = _sync.EnterScope();
+        return IsTerminator(record) && _openCasts.Contains(CastKey(record));
+    }
+
+    public void Forget(int sourceId)
+    {
+        using var scope = _sync.EnterScope();
+        _starved.Remove(sourceId);
+        _openCasts.RemoveWhere(key => (int)(key >> SourceShift) == sourceId);
     }
 
     public bool AdmitImmediate(in EffectRecord record)
@@ -70,6 +95,7 @@ public sealed class EffectOutbox
         Rank(budget);
         Emit(send);
         _pending.Clear();
+        _pendingCasts.Clear();
     }
 
     private void Refill(in EffectBudget budget)
@@ -158,6 +184,8 @@ public sealed class EffectOutbox
         var bytes = 0;
         foreach (var entry in _pending)
         {
+            Track(entry.Record);
+
             if (!entry.Admitted)
             {
                 if (entry.Verdict == Verdict.Ranked)
@@ -166,7 +194,6 @@ public sealed class EffectOutbox
             }
 
             _starved.Remove(entry.Record.SourceId);
-            Track(entry.Record);
             var size = EffectBatchPacketWriter.SizeOf(entry.Record);
             if (bytes + size > EffectBatchPacketWriter.MaxBatchBytes && _admitted.Count > 0)
             {
@@ -191,26 +218,23 @@ public sealed class EffectOutbox
 
     private void Track(in EffectRecord record)
     {
-        if (record.Kind != EffectRecordKind.Magic)
-            return;
-
-        var key = CastKey(record);
-        switch ((MagicProcessOpcode)record.Sub)
-        {
-            case MagicProcessOpcode.Casting:
-                if (_openCasts.Count >= MaxOpenCasts)
-                    _openCasts.Clear();
-                _openCasts.Add(key);
-                break;
-            case MagicProcessOpcode.Fail or MagicProcessOpcode.Cancel or MagicProcessOpcode.Flying or MagicProcessOpcode.Effecting:
-                _openCasts.Remove(key);
-                break;
-        }
+        if (IsCasting(record))
+            _openCasts.Add(CastKey(record));
+        else if (IsTerminator(record))
+            _openCasts.Remove(CastKey(record));
     }
+
+    private static bool IsCasting(in EffectRecord record) =>
+        record.Kind == EffectRecordKind.Magic && (MagicProcessOpcode)record.Sub == MagicProcessOpcode.Casting;
+
+    private static bool IsTerminator(in EffectRecord record) =>
+        record.Kind == EffectRecordKind.Magic
+        && (MagicProcessOpcode)record.Sub is MagicProcessOpcode.Fail or MagicProcessOpcode.Cancel
+            or MagicProcessOpcode.Flying or MagicProcessOpcode.Effecting;
 
     private static bool IsAbort(in EffectRecord record) =>
         record.Kind == EffectRecordKind.Magic
         && (MagicProcessOpcode)record.Sub is MagicProcessOpcode.Fail or MagicProcessOpcode.Cancel;
 
-    private static long CastKey(in EffectRecord record) => ((long)record.SourceId << 32) | (uint)record.SkillId;
+    private static long CastKey(in EffectRecord record) => ((long)record.SourceId << SourceShift) | (uint)record.SkillId;
 }

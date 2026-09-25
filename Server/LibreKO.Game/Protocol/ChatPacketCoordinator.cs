@@ -15,7 +15,6 @@ public class ChatPacketCoordinator(
     SessionManager sessionManager,
     IUserNotificationService userNotificationService,
     ICombatNotificationService combatNotificationService,
-    WorldEventFanout worldEvents,
     ILogger<ChatPacketCoordinator> logger) : IChatPacketCoordinator
 {
     private const int MessageMaxLength = 128;
@@ -51,7 +50,7 @@ public class ChatPacketCoordinator(
         switch (type)
         {
             case ChatType.General:
-                worldEvents.Share(session, result);
+                await sessionManager.Regions.SendToRegion(session, result, excludeSender: false);
                 break;
 
             case ChatType.Private:

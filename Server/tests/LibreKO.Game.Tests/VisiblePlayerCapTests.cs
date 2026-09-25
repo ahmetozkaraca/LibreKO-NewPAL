@@ -119,6 +119,24 @@ public class VisiblePlayerCapTests : GameTestBase
     }
 
     [Fact]
+    public async Task GeneralChatReachesNearbyPlayersEvenOutsideTheCappedSet()
+    {
+        using var provider = CappedProvider();
+        var world = new Crowd(provider);
+        var listener = world.Join(1, ViewerX);
+        world.Join(2, ViewerX + 5);
+        world.Join(3, ViewerX + 10);
+        var speaker = world.Join(4, ViewerX + 20);
+        await provider.GetRequiredService<IWorldVisibilityService>().SendRegionUserListAsync(listener);
+        listener.Interest.Visible.Contains(speaker.CharacterId).Should().BeFalse();
+        world.Forget(listener);
+
+        await provider.GetRequiredService<IChatPacketCoordinator>().HandleAsync(speaker, (byte)ChatType.General, "hello");
+
+        world.Received(listener).Should().Contain(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_CHAT);
+    }
+
+    [Fact]
     public async Task AUserSnapshotOnlyAnswersForShownPlayers()
     {
         using var provider = CappedProvider();

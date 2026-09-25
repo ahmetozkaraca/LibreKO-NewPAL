@@ -13,24 +13,26 @@ public sealed class WorldEventFanout(SessionManager sessionManager, InterestPoli
         int casterId,
         int targetId,
         ReadOnlySpan<int> data = default,
-        bool includeSubject = true)
+        bool includeSubject = true,
+        bool changesState = false)
     {
         var record = EffectRecord.Magic(sub, skillId, casterId, targetId, data);
         var other = targetId == subject.CharacterId ? null : sessionManager.GetByCharacterId(targetId);
-        Fan(subject, other, record, includeSubject, sub == MagicProcessOpcode.Casting);
+        Fan(subject, other, record, includeSubject, sub == MagicProcessOpcode.Casting, changesState);
     }
 
     public void AreaMagic(UserSession caster, int skillId, IReadOnlyCollection<int> targetIds, ReadOnlySpan<int> data)
     {
         int[] targets = [.. targetIds];
         var record = EffectRecord.AreaMagic(skillId, caster.CharacterId, targets, data);
-        Fan(caster, null, record, includeSubject: true, casting: false, AreaLegacy(caster.CharacterId, skillId, targets, data));
+        Fan(caster, null, record, includeSubject: true, casting: false, changesState: false,
+            AreaLegacy(caster.CharacterId, skillId, targets, data));
     }
 
     public void Attack(UserSession attacker, AttackResult result, int targetId)
     {
         var record = EffectRecord.Attack(result, attacker.CharacterId, targetId);
-        Fan(attacker, sessionManager.GetByCharacterId(targetId), record, includeSubject: true, casting: false);
+        Fan(attacker, sessionManager.GetByCharacterId(targetId), record, includeSubject: true, casting: false, changesState: false);
     }
 
     public void Share(UserSession subject, Packet packet, bool includeSubject = true, bool droppable = false, UserSession? other = null)
@@ -72,6 +74,7 @@ public sealed class WorldEventFanout(SessionManager sessionManager, InterestPoli
         in EffectRecord record,
         bool includeSubject,
         bool casting,
+        bool changesState,
         IReadOnlyList<Packet>? legacy = null)
     {
         Packet? single = null;
@@ -87,21 +90,27 @@ public sealed class WorldEventFanout(SessionManager sessionManager, InterestPoli
             if (concealed && !StealthSight.Detects(viewer, subject))
                 continue;
 
-            var tier = ReferenceEquals(viewer, other) ? EventTier.Self : ReachOf(viewer, subject, other, now);
+            var tier = ReferenceEquals(viewer, other) ? EventTier.Self
+                : Targets(record, viewer) ? EventTier.Party
+                : ReachOf(viewer, subject, other, now);
             if (tier is not { } reached)
                 continue;
 
             if (casting && reached > EventTier.Party && !policy.WithinCastingDistance(viewer, subject))
                 continue;
 
-            if (batches && reached >= EventTier.Party && viewer.Interest.AcceptsEffectBatch)
+            if (changesState)
+                reached = (EventTier)Math.Min((byte)reached, (byte)EventTier.Relation);
+
+            var effects = viewer.Interest.Effects;
+            if (batches && viewer.Interest.AcceptsEffectBatch && (reached >= EventTier.Party || effects.Holds(record)))
             {
-                viewer.Interest.Effects.Add(record, Targets(record, viewer) ? EventTier.Party : reached);
+                effects.Add(record, reached);
                 continue;
             }
 
-            if (caps && ((reached >= EventTier.Near && policy.Congested(viewer))
-                || !viewer.Interest.Effects.AdmitImmediate(record)))
+            if (caps && ((reached >= EventTier.Near && policy.Congested(viewer) && !effects.Closes(record))
+                || !effects.AdmitImmediate(record)))
                 continue;
 
             SendLegacy(viewer, record, legacy, ref single);

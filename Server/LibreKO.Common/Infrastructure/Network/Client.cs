@@ -65,10 +65,6 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
 
     private const int SendTimeoutMs = 5000;
     private const int ReadBufferSize = 16 * 1024;
-    // Accumulation window for the send loop: wait this long for more packets to queue so
-    // a trickle becomes one write instead of several small send() syscalls. Trades a few
-    // ms latency (fine for a ~10Hz game) for fewer syscalls + async transitions.
-    private static readonly TimeSpan SendBatchWindow = TimeSpan.FromMilliseconds(10);
     private const long NoFrame = 0;
 
     private PacketCipher? packetCipher;
@@ -133,7 +129,8 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
         try
         {
             await sendQueue.DrainAsync(
-                serverType == ServerType.Game ? SendBatchWindow : TimeSpan.Zero,
+                serverType == ServerType.Game ? PacketSendQueue.BatchWindow : TimeSpan.Zero,
+                time,
                 () => Volatile.Read(ref closeRequested) != 0 || Volatile.Read(ref disposed) != 0,
                 AppendFramedPacket,
                 FlushBatchAsync);

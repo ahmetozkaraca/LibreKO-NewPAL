@@ -11,7 +11,9 @@ public sealed class InterestState
 
     public MoveFanoutState<MoveBatchPacketWriter.PlayerMove> Fanout { get; } = new();
 
-    public VisiblePlayers Visible { get; } = new();
+    public InterestState() => Visible = new VisiblePlayers(Effects.Forget);
+
+    public VisiblePlayers Visible { get; }
 
     public MoveOutbox Outbox { get; } = new();
 

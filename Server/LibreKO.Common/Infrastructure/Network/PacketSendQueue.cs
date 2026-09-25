@@ -7,6 +7,9 @@ public sealed class PacketSendQueue
 {
     public const int Capacity = 16384;
     public const int MaxSendBatch = 256;
+    public const int BatchWindowMs = 10;
+
+    public static readonly TimeSpan BatchWindow = TimeSpan.FromMilliseconds(BatchWindowMs);
 
     private const int InitialBatchBytes = 16 * 1024;
 
@@ -36,6 +39,7 @@ public sealed class PacketSendQueue
 
     public async Task DrainAsync(
         TimeSpan batchWindow,
+        TimeProvider time,
         Func<bool> closed,
         Action<ArrayBufferWriter<byte>, Packet> append,
         Func<ReadOnlyMemory<byte>, Task<bool>> flush)
@@ -49,7 +53,7 @@ public sealed class PacketSendQueue
 
             if (batchWindow > TimeSpan.Zero && Count < MaxSendBatch)
             {
-                await Task.Delay(batchWindow);
+                await Task.Delay(batchWindow, time);
                 if (closed())
                     return;
             }

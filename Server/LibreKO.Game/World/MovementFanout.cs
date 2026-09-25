@@ -91,6 +91,10 @@ public sealed class MovementFanout(SessionManager sessionManager, InterestPolicy
         if (!mover.MovePending)
             return;
 
+        using var scope = mover.Interest.Fanout.Enter();
+        if (!mover.MovePending)
+            return;
+
         mover.MovePending = false;
         if (mover.Hp > 0)
             mover.Interest.Publish(new PublishedMove(PlayerMoveOf(mover), settled: false));

@@ -93,7 +93,8 @@ public class MagicStatusEffectService(
             return;
         }
 
-        worldEvents.Magic(session, MagicProcessOpcode.DurationExpired, skillId, session.CharacterId, session.CharacterId);
+        await session.Client.SendPacket(MagicProcessPacketWriter.Create(
+            MagicProcessOpcode.DurationExpired, skillId, session.CharacterId, session.CharacterId));
     }
 
     private static bool IsTransformationClassAllowed(short classId, short allowedClasses)
@@ -385,7 +386,8 @@ public class MagicStatusEffectService(
         await combatNotificationService.SendMspChangeAsync(target);
 
         // Broadcast resurrection to region so other players see the player stand up.
-        worldEvents.Magic(target, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, target.CharacterId, [0, 1]);
+        worldEvents.Magic(
+            target, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, target.CharacterId, [0, 1], changesState: true);
     }
 
     private (bool Revived, long Lost, IReadOnlyList<int> Stones) Revive(UserSession corpse, int stoneItem, int stones)
@@ -519,7 +521,7 @@ public class MagicStatusEffectService(
         worldEvents.Share(target, statePkt);
         worldEvents.Magic(
             target, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, target.CharacterId,
-            [0, 1, 0, type6Data.Duration]);
+            [0, 1, 0, type6Data.Duration], changesState: true);
     }
 
     private const byte ZoneDelos = (byte)ZoneId.Delos;
@@ -654,7 +656,8 @@ public class MagicStatusEffectService(
             skillId,
             caster.CharacterId,
             target.CharacterId,
-            [data[0], SkillSucceeded, data[2], type9Data.Duration, data[4], data[5], data[6]]);
+            [data[0], SkillSucceeded, data[2], type9Data.Duration, data[4], data[5], data[6]],
+            changesState: true);
         return Task.CompletedTask;
     }
 

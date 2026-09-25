@@ -239,6 +239,115 @@ public class WorldEventFanoutTests
     }
 
     [Fact]
+    public void AStateChangeReachesACongestedViewerAndSurvivesTheBudget()
+    {
+        var world = BatchedWorld(bytesPerSecond: 1);
+        var caster = world.Join(1, CasterX, Z);
+        var corpse = world.Join(2, NearX, Z);
+        var batching = world.Join(3, NearX, Z + 1);
+        var legacy = world.Join(4, NearX, Z + 2);
+        batching.Interest.AcceptsEffectBatch = true;
+        InterestWorld.Show(batching, corpse);
+        InterestWorld.Show(legacy, corpse);
+        InterestWorld.Congest(batching, Congested);
+        InterestWorld.Congest(legacy, Congested);
+
+        world.Events.Magic(corpse, MagicProcessOpcode.Effecting, Skill, caster.CharacterId, corpse.CharacterId, [0, 1], changesState: true);
+        world.Events.Magic(corpse, MagicProcessOpcode.Effecting, OtherSkill, caster.CharacterId, corpse.CharacterId, [0, 1]);
+        world.Clock.Advance(InterestWorld.BroadcastTick);
+        world.Events.Flush();
+
+        Magic(world.Received(legacy)).Select(m => m.Skill).Should().Equal(Skill);
+        Magic(world.Received(batching)).Select(m => m.Skill).Should().Equal(Skill);
+        world.Received(batching).Should().NotContain(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_EFFECT_BATCH);
+    }
+
+    [Fact]
+    public void AnAreaVictimThatCannotSeeTheCasterStillGetsTheEffect()
+    {
+        var world = BatchedWorld();
+        var caster = world.Join(1, CasterX, Z);
+        var victim = world.Join(2, NearX, Z);
+        victim.Interest.AcceptsEffectBatch = true;
+
+        world.Events.AreaMagic(caster, Skill, [victim.CharacterId], [101, 0, 102]);
+        world.Events.Flush();
+
+        Records(world.Received(victim).Single())
+            .Should().Equal($"area {Skill} {caster.CharacterId} [{victim.CharacterId}] 101,0,102");
+    }
+
+    [Fact]
+    public void AReleaseAfterTheViewerStartsTargetingTheCasterWaitsBehindTheBatchedCasting()
+    {
+        var world = BatchedWorld();
+        var caster = world.Join(1, CasterX, Z);
+        var viewer = world.Join(2, NearX, Z);
+        viewer.Interest.AcceptsEffectBatch = true;
+        InterestWorld.Show(viewer, caster);
+
+        world.Events.Magic(caster, MagicProcessOpcode.Casting, Skill, caster.CharacterId, caster.CharacterId);
+        world.Policy.NoteTarget(viewer, caster.CharacterId);
+        world.Events.Magic(caster, MagicProcessOpcode.Fail, Skill, caster.CharacterId, caster.CharacterId, includeSubject: false);
+
+        world.Received(viewer).Should().BeEmpty("the fail must not overtake the casting still in the outbox");
+        world.Events.Flush();
+        world.Received(viewer).Should().BeEmpty("a casting and its fail in one tick cancel out");
+    }
+
+    [Fact]
+    public void AFailClosingACastingTheViewerSawIsNotSkippedForCongestion()
+    {
+        var world = CappedWorld();
+        var caster = world.Join(1, CasterX, Z);
+        var viewer = world.Join(2, NearX, Z);
+        InterestWorld.Show(viewer, caster);
+
+        world.Events.Magic(caster, MagicProcessOpcode.Casting, Skill, caster.CharacterId, caster.CharacterId);
+        InterestWorld.Congest(viewer, Congested);
+        world.Events.Magic(caster, MagicProcessOpcode.Effecting, OtherSkill, caster.CharacterId, caster.CharacterId);
+        world.Events.Magic(caster, MagicProcessOpcode.Fail, Skill, caster.CharacterId, caster.CharacterId, includeSubject: false);
+
+        Magic(world.Received(viewer)).Select(m => m.Sub).Should().Equal(MagicProcessOpcode.Casting, MagicProcessOpcode.Fail);
+    }
+
+    [Fact]
+    public void ACasterLeavingTheSetForgetsItsOpenCastsSoALaterFailIsNotSent()
+    {
+        var world = CappedWorld();
+        var caster = world.Join(1, CasterX, Z);
+        var viewer = world.Join(2, NearX, Z);
+        InterestWorld.Show(viewer, caster);
+        world.Events.Magic(caster, MagicProcessOpcode.Casting, Skill, caster.CharacterId, caster.CharacterId);
+
+        InterestWorld.Show(viewer);
+        InterestWorld.Show(viewer, caster);
+        world.Forget(viewer);
+        world.Events.Magic(caster, MagicProcessOpcode.Fail, Skill, caster.CharacterId, caster.CharacterId, includeSubject: false);
+
+        Magic(world.Received(viewer)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void APlayerOnlyCountsAsShownOnceItsAppearanceIsQueued()
+    {
+        var visible = new VisiblePlayers(_ => { });
+        var world = new InterestWorld();
+        var user = world.Join(1, CasterX, Z);
+        var shownDuringShow = true;
+
+        visible.Admit(user, always: true, Cap, () => shownDuringShow = visible.Contains(user.CharacterId));
+        shownDuringShow.Should().BeFalse();
+        visible.Contains(user.CharacterId).Should().BeTrue();
+
+        visible.Reconcile(_ => [], long.MaxValue, _ => { });
+        var shownDuringApply = true;
+        visible.Reconcile(_ => [user], long.MaxValue, _ => shownDuringApply = visible.Contains(user.CharacterId));
+        shownDuringApply.Should().BeFalse();
+        visible.Contains(user.CharacterId).Should().BeTrue();
+    }
+
+    [Fact]
     public void TheCompactRecordSizeMatchesItsBytes()
     {
         EffectRecord[] records =

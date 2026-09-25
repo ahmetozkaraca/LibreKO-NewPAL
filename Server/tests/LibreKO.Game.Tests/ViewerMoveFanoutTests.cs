@@ -144,6 +144,28 @@ public class ViewerMoveFanoutTests
     }
 
     [Fact]
+    public async Task AMoveDiscardedWhileTheTickIsPublishingIsNeverSent()
+    {
+        var world = CappedWorld();
+        var mover = world.Join(1, MoverX, Z);
+        var viewer = world.Join(2, NearX, Z);
+        InterestWorld.Show(viewer, mover);
+        InterestWorld.Move(mover, MoverX + 5);
+
+        Task tick;
+        using (mover.Interest.Fanout.Enter())
+        {
+            tick = Task.Run(world.Tick);
+            Thread.Sleep(TimeSpan.FromMilliseconds(200));
+            tick.IsCompleted.Should().BeFalse("publishing waits for a warp that holds the mover's fanout lock");
+            world.Fanout.Discard(mover);
+        }
+
+        await tick;
+        world.PlayerMovesOf(viewer, mover).Should().BeEmpty();
+    }
+
+    [Fact]
     public void ABatchingViewerGetsItsVisibleMoversInOneBatch()
     {
         var world = CappedWorld(batches: true);

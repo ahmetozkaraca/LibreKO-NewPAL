@@ -161,7 +161,7 @@ public sealed class PhantomCrowd(
 
         await Task.Delay(TimeSpan.FromSeconds(headless.DelaySeconds), time, stoppingToken);
         var anchor = new UserSession(
-            new PhantomClient(HeadlessAnchorId, PhantomTransport.Counted, _ => { }), HeadlessAnchorId, PhantomAccountId)
+            new PhantomClient(HeadlessAnchorId, PhantomTransport.Counted, time, _ => { }), HeadlessAnchorId, PhantomAccountId)
         {
             Name = NamePrefix,
             ZoneId = headless.Zone,
@@ -188,7 +188,7 @@ public sealed class PhantomCrowd(
 
     private async Task SpawnAsync(UserSession anchor, int id, PhantomSettings options)
     {
-        var client = new PhantomClient(id, options.Transport, gone => _ = DismissAsync(gone.CharacterId))
+        var client = new PhantomClient(id, options.Transport, time, gone => _ = DismissAsync(gone.CharacterId))
         {
             AccountId = PhantomAccountId,
         };

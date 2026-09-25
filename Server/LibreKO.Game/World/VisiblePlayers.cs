@@ -24,12 +24,17 @@ public sealed class VisiblePlayers
     private readonly Dictionary<int, int> _slots = [];
     private readonly ConcurrentDictionary<int, byte> _members = new();
     private readonly Func<int, bool> _shows;
+    private readonly Action<int> _forgotten;
     private UserSession[] _users = new UserSession[InitialCapacity];
     private MoveDelivery[] _deliveries = new MoveDelivery[InitialCapacity];
     private int _count;
     private long _refreshAt = NeverReconciled;
 
-    public VisiblePlayers() => _shows = _slots.ContainsKey;
+    public VisiblePlayers(Action<int> forgotten)
+    {
+        _shows = _slots.ContainsKey;
+        _forgotten = forgotten;
+    }
 
     public bool RefreshDue(long now) => now >= Volatile.Read(ref _refreshAt);
 
@@ -69,6 +74,7 @@ public sealed class VisiblePlayers
         }
 
         show();
+        _members[user.CharacterId] = default;
         return true;
     }
 
@@ -113,10 +119,15 @@ public sealed class VisiblePlayers
         }
 
         foreach (var removed in kept.Keys)
+        {
             _members.TryRemove(removed, out _);
+            _forgotten(removed);
+        }
 
         Volatile.Write(ref _refreshAt, refreshAt);
         apply(new VisibleChange(chosen, added, [.. kept.Keys]));
+        foreach (var user in added)
+            _members[user.CharacterId] = default;
     }
 
     public void Visit<TState>(in TState state, MoveDeliveryVisitor<TState> visit)
@@ -143,7 +154,6 @@ public sealed class VisiblePlayers
         _users[_count] = user;
         _deliveries[_count] = delivery;
         _slots[user.CharacterId] = _count;
-        _members[user.CharacterId] = default;
         _count++;
     }
 
@@ -153,6 +163,7 @@ public sealed class VisiblePlayers
             return;
 
         _members.TryRemove(characterId, out _);
+        _forgotten(characterId);
         var last = --_count;
         if (slot != last)
         {

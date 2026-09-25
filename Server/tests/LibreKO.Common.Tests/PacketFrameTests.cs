@@ -96,6 +96,7 @@ public class PacketFrameTests
 
         var drain = queue.DrainAsync(
             TimeSpan.Zero,
+            TimeProvider.System,
             () => false,
             (batch, queued) => PacketProvider.WriteFrame(batch, queued, packetCipher: null, sequenceId: 0),
             batch =>
