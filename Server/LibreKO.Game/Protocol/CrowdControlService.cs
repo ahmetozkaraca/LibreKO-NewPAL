@@ -16,6 +16,7 @@ public interface ICrowdControlService
     bool CanDash(UserSession caster, int skillId, float targetX, float targetZ);
     Task DashAsync(UserSession caster, int skillId, float targetX, float targetZ);
     Task<bool> TryCurseNpcAsync(UserSession caster, int skillId, int targetId, MagicType4Data row, int[] data, MagicCharge charge);
+    Task<bool> CurseNpcAsync(UserSession caster, int skillId, NpcInstance npc, MagicType4Data row, int[] data);
 }
 
 public sealed class CrowdControlService(
@@ -61,8 +62,7 @@ public sealed class CrowdControlService(
     public async Task<bool> TryCurseNpcAsync(
         UserSession caster, int skillId, int targetId, MagicType4Data row, int[] data, MagicCharge charge)
     {
-        if (catalogSource.Current?.Skills.GetValueOrDefault(skillId)?.Curse == null
-            || sessionManager.Regions.GetNpc(targetId) is not { } npc)
+        if (!CursesNpcs(skillId) || sessionManager.Regions.GetNpc(targetId) is not { } npc)
             return false;
 
         if (!npc.IsAlive || npc.ZoneId != caster.ZoneId || !NpcHostility.IsAttackableBy(npc, caster)
@@ -74,6 +74,13 @@ public sealed class CrowdControlService(
         }
 
         await DashAsync(caster, skillId, npc.X, npc.Z);
+        return await CurseNpcAsync(caster, skillId, npc, row, data);
+    }
+
+    public async Task<bool> CurseNpcAsync(UserSession caster, int skillId, NpcInstance npc, MagicType4Data row, int[] data)
+    {
+        if (!CursesNpcs(skillId))
+            return false;
 
         var duration = Scaled(skillId, row.Duration, resist => resist switch
         {
@@ -123,10 +130,12 @@ public sealed class CrowdControlService(
             MagicProcessOpcode.Effecting,
             skillId,
             caster.CharacterId,
-            targetId,
+            npc.UniqueId,
             [data[0], SkillSucceeded, data[2], duration, data[4], row.Speed, data[6]]);
         return true;
     }
+
+    private bool CursesNpcs(int skillId) => catalogSource.Current?.Skills.GetValueOrDefault(skillId)?.Curse != null;
 
     public bool CanDash(UserSession caster, int skillId, float targetX, float targetZ) =>
         DashOf(skillId) is not { } reach
