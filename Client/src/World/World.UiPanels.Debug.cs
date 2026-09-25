@@ -405,7 +405,7 @@ public partial class World
                 {
                     case GpuParticles3D: particles++; break;
                     case FxBillboard: boards++; break;
-                    case FxMesh or MeshInstance3D: meshes++; break;
+                    case MeshInstance3D: meshes++; break;
                     case Light3D: lamps++; break;
                     default: others++; break;
                 }

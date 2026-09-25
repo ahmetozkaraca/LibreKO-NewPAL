@@ -10,12 +10,14 @@ public partial class World
     private const int HotSlotsPerPage = 8;
     private const int HotTotal = HotPages * HotSlotsPerPage;
     private const int HotSlotSize = 46;
+    private const double HotbarStateInterval = 0.1;
     private const int HotPageBtnGap = 2;
     private const int HotPageLblHeight = 14;
     private const int HotPageBtnHeight = (HotSlotSize - HotPageBtnGap * 2 - HotPageLblHeight) / 2;
 
     private readonly int[] _hotbar = new int[HotTotal];
     private int _hotPage;
+    private double _hotbarStateAt;
     private int _hotSelected = -1;
     private bool _hotLoadedFromServer;
 
@@ -315,6 +317,8 @@ public partial class World
     private void UpdateHotbarReady(double now)
     {
         if (_hotbarBox == null) return;
+        bool refreshState = now >= _hotbarStateAt;
+        if (refreshState) _hotbarStateAt = now + HotbarStateInterval;
 
         for (int i = 0; i < _hotCells.Count; i++)
         {
@@ -329,6 +333,7 @@ public partial class World
             float cd = s == null ? 0f : SkillCooldown(s, now);
             cell.SetCooldown(cd);
             if (i < TouchControls.ActionSlots) _touchActions?.SetCooldown(i, cd);
+            if (!refreshState) continue;
             cell.SetDim(s != null && cd <= 0f && (!SkillReady(s, now) || !SkillRequirementMet(s) || !SkillUsableNow(s)));
 
             int needId = SkillData.IsSkill(id) ? s?.ConsumedItem ?? 0 : id;
@@ -427,7 +432,7 @@ public partial class World
         private readonly Label _count;
         private readonly UpgradeBadge _plus;
         private float _coolShown = -1f;
-        private string _countText = "";
+        private int _countShown = int.MinValue;
         private bool? _countOk;
         private bool _dim;
         private bool _selected;
@@ -537,8 +542,11 @@ public partial class World
         public void SetCount(int have, bool enough)
         {
             if (!GodotObject.IsInstanceValid(_count)) return;
-            string txt = have < 0 ? "" : have.ToString(CultureInfo.InvariantCulture);
-            if (txt != _countText) { _countText = txt; _count.Text = txt; }
+            if (have != _countShown)
+            {
+                _countShown = have;
+                _count.Text = have < 0 ? "" : have.ToString(CultureInfo.InvariantCulture);
+            }
             if (_countOk != enough)
             {
                 _countOk = enough;

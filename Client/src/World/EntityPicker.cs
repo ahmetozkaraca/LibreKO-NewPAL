@@ -4,7 +4,14 @@ using Godot;
 
 namespace LibreKO;
 
-public readonly record struct PickBody(int Id, Transform3D Xform);
+public readonly record struct PickBody(int Id, Vector3 Origin, float YawDegrees, float BoundRadius)
+{
+    public Transform3D Xform => new(Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(YawDegrees), 0f)), Origin);
+
+    public Vector3 ReachCentre => Origin + Vector3.Up * BoundRadius;
+
+    public float Reach => BoundRadius * 2f;
+}
 
 public readonly record struct PickHit(int Id, float Pixels);
 
@@ -23,17 +30,16 @@ public static class EntityPicker
         float margin = Mathf.Max(padPx, minPx * 0.5f) + ProjectionSlackPx;
         foreach (var body in bodies)
         {
-            var head = body.Xform.Origin + Vector3.Up;
+            var head = body.Origin + Vector3.Up;
             if (view.IsBehind(head)) continue;
-
-            if (Covers(view, body.Xform, localBox(body.Id), mouse, padPx, minPx, margin))
-            {
-                float depth = view.Eye.DistanceSquaredTo(body.Xform.Origin);
-                if (depth < boxedDepth) { boxedDepth = depth; boxedId = body.Id; }
-            }
 
             float d = view.Project(head).DistanceTo(mouse);
             if (d < pixels) { pixels = d; bestId = body.Id; }
+
+            if (!view.MayCover(body.ReachCentre, body.Reach, mouse, margin)) continue;
+            if (BodyRect(view, body.Xform, localBox(body.Id), padPx, minPx) is not { } rect || !rect.HasPoint(mouse)) continue;
+            float depth = view.Eye.DistanceSquaredTo(body.Origin);
+            if (depth < boxedDepth) { boxedDepth = depth; boxedId = body.Id; }
         }
         return boxedId >= 0 ? new PickHit(boxedId, 0f) : new PickHit(bestId, pixels);
     }
@@ -57,16 +63,5 @@ public static class EntityPicker
         float gx = Mathf.Max(padPx, (minPx - size.X) * 0.5f);
         float gy = Mathf.Max(padPx, (minPx - size.Y) * 0.5f);
         return new Rect2(lo - new Vector2(gx, gy), size + new Vector2(gx, gy) * 2f);
-    }
-
-    private static bool Covers(in ScreenProjector view, Transform3D xform, Aabb box, Vector2 mouse,
-        float padPx, float minPx, float margin)
-    {
-        var half = box.Size.Abs() * 0.5f;
-        float radius = xform.Basis.X.Length() * half.X
-                     + xform.Basis.Y.Length() * half.Y
-                     + xform.Basis.Z.Length() * half.Z;
-        if (!view.MayCover(xform * (box.Position + box.Size * 0.5f), radius, mouse, margin)) return false;
-        return BodyRect(view, xform, box, padPx, minPx) is { } rect && rect.HasPoint(mouse);
     }
 }

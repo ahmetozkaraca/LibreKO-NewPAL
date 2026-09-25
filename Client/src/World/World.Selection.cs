@@ -196,7 +196,7 @@ public partial class World
         _pickBodies.Clear();
         foreach (var kv in _ents)
             if (Selectable(kv.Value))
-                _pickBodies.Add(new PickBody(kv.Key, kv.Value.Body.GlobalTransform));
+                _pickBodies.Add(new PickBody(kv.Key, kv.Value.Pos, kv.Value.Yaw, kv.Value.BoundRadius));
 
         var hit = EntityPicker.Pick(CameraView(), mouse, radius, _pickBodies,
             _pickBoxOf ??= entityId => EntityLocalBox(_ents[entityId]), BodyPickPadPx, BodyPickMinPx);

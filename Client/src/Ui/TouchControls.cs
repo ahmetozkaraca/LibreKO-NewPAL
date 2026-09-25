@@ -422,42 +422,38 @@ public partial class TouchSlotButton : TouchTapButton
 
 public partial class CooldownWipe : Control
 {
-    private const int Segments = 64;
-    private static readonly Color Shade = new(0.02f, 0.02f, 0.03f, 0.62f);
+    private const string ShaderName = "cooldown_wipe";
+    private const float MinStep = 0.004f;
+    private const float Off = 0.001f;
+    private static readonly StringName RemainParam = "remain";
+    private static readonly StringName SizeParam = "rect_size";
 
+    private readonly ShaderMaterial _material = Shaders.Material(ShaderName);
     private float _remain;
+
+    public CooldownWipe()
+    {
+        Material = _material;
+        Resized += ApplySize;
+        ApplySize();
+    }
+
+    private void ApplySize() => _material.SetShaderParameter(SizeParam, Size);
 
     public float Remain
     {
         set
         {
             float clamped = Mathf.Clamp(value, 0f, 1f);
-            if (Mathf.Abs(clamped - _remain) < 0.004f) return;
+            if (Mathf.Abs(clamped - _remain) < MinStep) return;
             _remain = clamped;
-            bool on = clamped > 0.001f;
+            bool on = clamped > Off;
             if (Visible != on) Visible = on;
-            if (on) QueueRedraw();
+            if (on) _material.SetShaderParameter(RemainParam, clamped);
         }
     }
 
-    public override void _Draw()
-    {
-        if (_remain <= 0.001f) return;
-        var centre = Size * 0.5f;
-        float radius = Mathf.Min(Size.X, Size.Y) * 0.5f;
-        int steps = Mathf.Max(2, Mathf.CeilToInt(Segments * _remain));
-
-        var fan = new Vector2[steps + 2];
-        fan[0] = centre;
-        float start = -Mathf.Pi * 0.5f;
-        float sweep = Mathf.Tau * _remain;
-        for (int i = 0; i <= steps; i++)
-        {
-            float a = start + sweep * i / steps;
-            fan[i + 1] = centre + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
-        }
-        DrawColoredPolygon(fan, Shade);
-    }
+    public override void _Draw() => DrawRect(new Rect2(Vector2.Zero, Size), Colors.White);
 }
 
 public partial class CloseGlyph : Control

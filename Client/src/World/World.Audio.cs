@@ -6,6 +6,8 @@ namespace LibreKO;
 public partial class World
 {
     private const float FootstepEntityDist = 22f;
+    private const float StrikeEntityDist = 40f;
+    private const int AnimEventEntities = 12;
     private const int SoundSlots = 2;
 
     private readonly Dictionary<Node3D, AudioStreamPlayer3D> _fxAmbient = new();
@@ -14,6 +16,8 @@ public partial class World
     private double _selfStepPos;
     private int _selfStepPhase;
     private int _strikeTargetSelf = -1;
+    private readonly NearestSet<Ent> _animEventNear = new(AnimEventEntities);
+    private ulong _animEventFrame;
 
     private void BuildAudio()
     {
@@ -78,7 +82,7 @@ public partial class World
     private void PlayEntitySound(Ent e, int soundId)
     {
         if (soundId == 0 || !GodotObject.IsInstanceValid(e.Body)) return;
-        Audio.Play(soundId, e.Body.GlobalPosition);
+        Audio.Play(soundId, e.Pos);
     }
 
     private static int Pick(int a, int b) => b != 0 && GD.Randf() < 0.5f ? b : a != 0 ? a : b;
@@ -139,8 +143,8 @@ public partial class World
         if (!_ents.TryGetValue(attacker.StrikeTarget, out var v)) return;
         if (!GodotObject.IsInstanceValid(v.Body) || v.Dead) return;
         int weapon = HeldWeapon(attacker.Gear);
-        SpawnHitImpact(v, (v.Body.GlobalPosition - attacker.Body.GlobalPosition).Normalized(), weapon);
-        AudioWeaponImpact(attacker.Body.GlobalPosition, v.Body.GlobalPosition);
+        SpawnHitImpact(v, (v.Pos - attacker.Pos).Normalized(), weapon);
+        AudioWeaponImpact(attacker.Pos, v.Pos);
     }
 
     private const float ImpactSoundPullback = 6.0f;
@@ -266,10 +270,22 @@ public partial class World
         return (phase % 3) switch { 0 => s.Run1, 1 => s.Run2, _ => s.Run3 };
     }
 
-    private static bool NeedsAnimEvents(Ent e, double now, Vector3 selfPos) =>
-        e.Anim != null && !e.AnimPaused
-        && ((e.Gathering && !e.GatherFishing) || EntityStriking(e, now)
-            || (EntityMoving(e) && e.Pos.DistanceSquaredTo(selfPos) <= FootstepEntityDist * FootstepEntityDist));
+    private bool NeedsAnimEvents(Ent e, double now, Vector3 selfPos)
+    {
+        if (_animEventFrame != _entityFrame)
+        {
+            _animEventFrame = _entityFrame;
+            _animEventNear.Commit();
+        }
+        if (e.Anim == null || e.AnimPaused) return false;
+        bool acting = (e.Gathering && !e.GatherFishing) || EntityStriking(e, now);
+        if (!acting && !EntityMoving(e)) return false;
+        float reach = acting ? StrikeEntityDist : FootstepEntityDist;
+        float distance2 = e.Pos.DistanceSquaredTo(selfPos);
+        if (distance2 > reach * reach) return false;
+        _animEventNear.Offer(e, distance2);
+        return _animEventNear.Contains(e);
+    }
 
     private void AudioEntityStepTick(Ent e, double now)
     {

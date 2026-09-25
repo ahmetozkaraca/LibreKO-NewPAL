@@ -21,6 +21,8 @@ public class EntityPickerTests
         return new ScreenProjector(camera, camera, projection, Viewport, Near);
     }
 
+    private static float BoundOf(Aabb box) => box.GetCenter().Length() + box.Size.Length() * 0.5f;
+
     private static PickHit Reference(in ScreenProjector view, Vector2 mouse, float radius,
         IReadOnlyList<PickBody> bodies, Func<int, Aabb> localBox)
     {
@@ -68,11 +70,15 @@ public class EntityPickerTests
     public void ALargeBodyCoversTheMouseFarFromItsCentre()
     {
         var view = View(new Vector3(0, 2, 12), new Vector3(0, 2, 0));
-        var bodies = new List<PickBody> { new(1, Transform3D.Identity), new(2, new Transform3D(Basis.Identity, new Vector3(0.5f, 0, 8f))) };
         var boxes = new Dictionary<int, Aabb>
         {
             [1] = new Aabb(new Vector3(-6, 0, -6), new Vector3(12, 10, 12)),
             [2] = new Aabb(new Vector3(-0.3f, 0, -0.3f), new Vector3(0.6f, 1.8f, 0.6f)),
+        };
+        var bodies = new List<PickBody>
+        {
+            new(1, Vector3.Zero, 0f, BoundOf(boxes[1])),
+            new(2, new Vector3(0.5f, 0, 8f), 0f, BoundOf(boxes[2])),
         };
         var mouse = view.Project(new Vector3(5f, 8f, 0f));
 
@@ -88,8 +94,8 @@ public class EntityPickerTests
         var small = new Aabb(new Vector3(-0.1f, 0, -0.1f), new Vector3(0.2f, 0.2f, 0.2f));
         var bodies = new List<PickBody>
         {
-            new(1, new Transform3D(Basis.Identity, new Vector3(-2, 0, 0))),
-            new(2, new Transform3D(Basis.Identity, new Vector3(2, 0, 0))),
+            new(1, new Vector3(-2, 0, 0), 0f, BoundOf(small)),
+            new(2, new Vector3(2, 0, 0), 0f, BoundOf(small)),
         };
         var mouse = view.Project(new Vector3(1.6f, 1f, 0f));
 
@@ -111,15 +117,14 @@ public class EntityPickerTests
             var boxes = new Dictionary<int, Aabb>();
             for (int id = 0; id < 40; id++)
             {
-                var basis = new Basis(Vector3.Up, random.NextSingle() * Mathf.Tau).Scaled(Vector3.One * (0.5f + random.NextSingle() * 2f));
                 var origin = new Vector3(random.NextSingle() * 80 - 40, random.NextSingle() * 4, random.NextSingle() * 80 - 40);
-                bodies.Add(new PickBody(id, new Transform3D(basis, origin)));
                 var size = new Vector3(0.2f + random.NextSingle() * 6f, 0.2f + random.NextSingle() * 8f, 0.2f + random.NextSingle() * 6f);
                 boxes[id] = new Aabb(new Vector3(-size.X / 2, random.NextSingle() * 0.5f, -size.Z / 2), size);
+                bodies.Add(new PickBody(id, origin, random.NextSingle() * 360f, BoundOf(boxes[id])));
             }
             for (int probe = 0; probe < 30; probe++)
             {
-                var anchor = bodies[random.Next(bodies.Count)].Xform.Origin + Vector3.Up;
+                var anchor = bodies[random.Next(bodies.Count)].Origin + Vector3.Up;
                 var mouse = view.IsBehind(anchor)
                     ? new Vector2(random.NextSingle() * Viewport.X, random.NextSingle() * Viewport.Y)
                     : view.Project(anchor) + new Vector2(random.NextSingle() * 400 - 200, random.NextSingle() * 400 - 200);
@@ -130,5 +135,35 @@ public class EntityPickerTests
                 Assert.Equal(expected, actual);
             }
         }
+    }
+
+    [Fact]
+    public void ABodyAwayFromTheMouseNeverAsksForItsBox()
+    {
+        var view = View(new Vector3(0, 2, 12), new Vector3(0, 2, 0));
+        var box = new Aabb(new Vector3(-0.3f, 0, -0.3f), new Vector3(0.6f, 1.8f, 0.6f));
+        var bodies = new List<PickBody>
+        {
+            new(1, new Vector3(-6, 0, 0), 0f, BoundOf(box)),
+            new(2, new Vector3(6, 0, 0), 0f, BoundOf(box)),
+        };
+        var asked = new List<int>();
+        var mouse = view.Project(new Vector3(6f, 1f, 0f));
+
+        var hit = EntityPicker.Pick(view, mouse, PickRadius, bodies, id => { asked.Add(id); return box; }, PadPx, MinPx);
+
+        Assert.Equal(new PickHit(2, 0f), hit);
+        Assert.Equal(new[] { 2 }, asked);
+    }
+
+    [Fact]
+    public void TheBodyTransformFollowsPositionAndYaw()
+    {
+        var body = new PickBody(1, new Vector3(3, 1, -2), 90f, 1f);
+
+        var corner = body.Xform * new Vector3(1, 0, 0);
+
+        Assert.Equal(3f, corner.X, 4);
+        Assert.Equal(-3f, corner.Z, 4);
     }
 }

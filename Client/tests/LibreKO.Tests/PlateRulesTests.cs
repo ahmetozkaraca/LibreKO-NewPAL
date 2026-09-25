@@ -1,0 +1,57 @@
+﻿using Godot;
+using Xunit;
+
+namespace LibreKO.Tests;
+
+public class PlateRulesTests
+{
+    private static readonly PlateFilter All = new(40f, true, true, true, true);
+
+    [Theory]
+    [InlineData(false, false, false, PlateKind.Player)]
+    [InlineData(false, true, true, PlateKind.Player)]
+    [InlineData(true, true, false, PlateKind.Monster)]
+    [InlineData(true, false, true, PlateKind.Monster)]
+    [InlineData(true, false, false, PlateKind.Npc)]
+    public void EntitiesSortIntoPlateKinds(bool npc, bool monster, bool attackable, PlateKind kind) =>
+        Assert.Equal(kind, PlateRules.KindOf(npc, monster, attackable));
+
+    [Fact]
+    public void EachKindFollowsItsOwnSwitch()
+    {
+        foreach (var kind in new[] { PlateKind.Own, PlateKind.Player, PlateKind.Npc, PlateKind.Monster })
+        {
+            var off = new PlateFilter(40f, kind != PlateKind.Own, kind != PlateKind.Player,
+                kind != PlateKind.Npc, kind != PlateKind.Monster);
+            Assert.False(PlateRules.ShowsName(kind, true, off));
+            Assert.True(PlateRules.ShowsName(kind, true, All));
+        }
+    }
+
+    [Fact]
+    public void FarPlatesStayHidden()
+    {
+        Assert.True(PlateRules.Near(40f * 40f, All));
+        Assert.False(PlateRules.Near(40.1f * 40.1f, All));
+        Assert.False(PlateRules.ShowsName(PlateKind.Player, false, All));
+    }
+
+    [Fact]
+    public void PlatesJustOffScreenAreKeptAndFarOffScreenAreCulled()
+    {
+        var viewport = new Vector2(1920f, 1080f);
+
+        Assert.True(PlateRules.OnScreen(new Vector2(-PlateRules.CullMarginPx, 500f), viewport));
+        Assert.True(PlateRules.OnScreen(viewport, viewport));
+        Assert.False(PlateRules.OnScreen(new Vector2(960f, viewport.Y + PlateRules.CullMarginPx + 1f), viewport));
+    }
+
+    [Fact]
+    public void TitleSitsRightAboveTheNameAndClanAboveTheTitle()
+    {
+        Assert.Equal(1f, PlateRules.TitleLine(true));
+        Assert.Equal(2f, PlateRules.ClanLine(true, true));
+        Assert.Equal(1f, PlateRules.ClanLine(false, true));
+        Assert.Equal(0f, PlateRules.ClanLine(true, false));
+    }
+}

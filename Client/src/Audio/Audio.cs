@@ -15,6 +15,7 @@ public partial class Audio : Node
     private const int Pool3D = 48;
     private const int Pool2D = 12;
     private const float BgmFade = 2.0f;
+    private static readonly StringName UiClickMeta = "uiclick";
 
     public static Audio? I { get; private set; }
 
@@ -22,6 +23,8 @@ public partial class Audio : Node
     private readonly Dictionary<int, int> _live = new();
     private readonly List<AudioStreamPlayer3D> _pool3 = new();
     private readonly List<AudioStreamPlayer> _pool2 = new();
+    private readonly List<int> _sound3 = new();
+    private readonly List<int> _sound2 = new();
     private AudioStreamPlayer _bgmA = null!;
     private AudioStreamPlayer _bgmB = null!;
     private AudioStreamPlayer _ambience = null!;
@@ -56,8 +59,8 @@ public partial class Audio : Node
 
     public static void HookButton(BaseButton b)
     {
-        if (b.HasMeta("uiclick")) return;
-        b.SetMeta("uiclick", true);
+        if (b.HasMeta(UiClickMeta)) return;
+        b.SetMeta(UiClickMeta, true);
         b.Pressed += () => PlayUi(b is CheckBox or CheckButton ? Sfx.CheckboxClick : Sfx.UiButton);
     }
 
@@ -192,26 +195,28 @@ public partial class Audio : Node
             && _listener.GlobalPosition.DistanceSquaredTo(pos) > MaxAudible * MaxAudible)
             return;
         if (!Reserve(soundId, e.Instances)) return;
-        var p = Take3D();
-        if (p == null) { Release(soundId); return; }
+        int slot = Take3D();
+        if (slot < 0) { Release(soundId); return; }
         var stream = Stream(e.File, looping: false);
         if (stream == null) { Release(soundId); return; }
+        var p = _pool3[slot];
         p.Stream = stream;
         p.GlobalPosition = pos;
-        p.SetMeta("snd", soundId);
+        _sound3[slot] = soundId;
         p.Play();
     }
 
     private void Play2DInternal(int soundId, SoundCatalog.Entry e, string bus)
     {
         if (!Reserve(soundId, e.Instances)) return;
-        var p = Take2D();
-        if (p == null) { Release(soundId); return; }
+        int slot = Take2D();
+        if (slot < 0) { Release(soundId); return; }
         var stream = Stream(e.File, looping: false);
         if (stream == null) { Release(soundId); return; }
+        var p = _pool2[slot];
         p.Stream = stream;
         p.Bus = bus;
-        p.SetMeta("snd", soundId);
+        _sound2[slot] = soundId;
         p.Play();
     }
 
@@ -229,20 +234,18 @@ public partial class Audio : Node
             _live[soundId] = Mathf.Max(0, n - 1);
     }
 
-    private void OnFinished(GodotObject player)
+    private void OnFinished(List<int> sounds, int slot)
     {
-        if (player is Node n && n.HasMeta("snd"))
-        {
-            Release(n.GetMeta("snd").AsInt32());
-            n.RemoveMeta("snd");
-        }
+        if (sounds[slot] == 0) return;
+        Release(sounds[slot]);
+        sounds[slot] = 0;
     }
 
-    private AudioStreamPlayer3D? Take3D()
+    private int Take3D()
     {
-        foreach (var p in _pool3)
-            if (!p.Playing) return p;
-        if (_pool3.Count >= Pool3D) return null;
+        for (int i = 0; i < _pool3.Count; i++)
+            if (!_pool3[i].Playing) { OnFinished(_sound3, i); return i; }
+        if (_pool3.Count >= Pool3D) return -1;
         var np = new AudioStreamPlayer3D
         {
             Bus = BusSfx,
@@ -251,21 +254,25 @@ public partial class Audio : Node
             AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
         };
         AddChild(np);
-        np.Finished += () => OnFinished(np);
+        int slot = _pool3.Count;
+        np.Finished += () => OnFinished(_sound3, slot);
         _pool3.Add(np);
-        return np;
+        _sound3.Add(0);
+        return slot;
     }
 
-    private AudioStreamPlayer? Take2D()
+    private int Take2D()
     {
-        foreach (var p in _pool2)
-            if (!p.Playing) return p;
-        if (_pool2.Count >= Pool2D) return null;
+        for (int i = 0; i < _pool2.Count; i++)
+            if (!_pool2[i].Playing) { OnFinished(_sound2, i); return i; }
+        if (_pool2.Count >= Pool2D) return -1;
         var np = new AudioStreamPlayer { Bus = BusUi };
         AddChild(np);
-        np.Finished += () => OnFinished(np);
+        int slot = _pool2.Count;
+        np.Finished += () => OnFinished(_sound2, slot);
         _pool2.Add(np);
-        return np;
+        _sound2.Add(0);
+        return slot;
     }
 
     private AudioStream? Stream(string file, bool looping)

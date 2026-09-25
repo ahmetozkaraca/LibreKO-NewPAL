@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Godot;
 
@@ -23,11 +24,12 @@ public static class Diag
     public static System.Diagnostics.Stopwatch? Watch() =>
         SlowLog ? System.Diagnostics.Stopwatch.StartNew() : null;
 
-    public static void Slow(string what, System.Diagnostics.Stopwatch? watch, double thresholdMs = 4)
+    public static void Slow(SlowText what, System.Diagnostics.Stopwatch? watch, double thresholdMs = 4)
     {
         if (watch == null) return;
         double ms = watch.Elapsed.TotalMilliseconds;
-        if (ms >= thresholdMs) GD.Print($"[slow] {what} {ms:0.0}ms");
+        string text = what.ToStringAndClear();
+        if (ms >= thresholdMs) GD.Print($"[slow] {text} {ms:0.0}ms");
     }
 
     public static void Install()
@@ -109,4 +111,24 @@ public static class Diag
         }
         catch { }
     }
+}
+
+[InterpolatedStringHandler]
+public ref struct SlowText
+{
+    private DefaultInterpolatedStringHandler _inner;
+
+    public SlowText(int literalLength, int formattedCount, out bool enabled)
+    {
+        enabled = Diag.SlowLog;
+        _inner = enabled ? new DefaultInterpolatedStringHandler(literalLength, formattedCount) : default;
+    }
+
+    public void AppendLiteral(string value) => _inner.AppendLiteral(value);
+
+    public void AppendFormatted<T>(T value) => _inner.AppendFormatted(value);
+
+    public void AppendFormatted<T>(T value, string? format) => _inner.AppendFormatted(value, format);
+
+    public string ToStringAndClear() => _inner.ToStringAndClear();
 }
