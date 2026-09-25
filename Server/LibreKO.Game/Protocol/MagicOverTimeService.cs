@@ -94,9 +94,9 @@ public class MagicOverTimeService(
         List<UserSession> playerTargets,
         List<NpcInstance> npcTargets)
     {
-        if (type3Data.Radius > 0 && (targetId == MagicTargetingService.AreaTargetId || HasAreaCoordinates(data)))
+        if (type3Data.Radius > 0 && (targetId == MagicTargetingService.AreaTargetId || MagicAreaTargets.HasCentre(data)))
         {
-            ResolveAreaTargets(caster, magic, type3Data, data, playerTargets, npcTargets);
+            MagicAreaTargets.Collect(sessionManager, caster, magic.Moral, type3Data.Radius, data, playerTargets, npcTargets);
             return;
         }
 
@@ -122,46 +122,6 @@ public class MagicOverTimeService(
         if (npcTarget != null && npcTarget.IsAlive && npcTarget.ZoneId == caster.ZoneId
             && NpcHostility.IsAttackableBy(npcTarget, caster))
             npcTargets.Add(npcTarget);
-    }
-
-    private void ResolveAreaTargets(
-        UserSession caster,
-        MagicData magic,
-        MagicType3Data type3Data,
-        int[] data,
-        List<UserSession> playerTargets,
-        List<NpcInstance> npcTargets)
-    {
-        var centerX = GetAreaCoordinate(data.Length > 0 ? data[0] : 0, caster.X);
-        var centerZ = GetAreaCoordinate(data.Length > 2 ? data[2] : 0, caster.Z);
-        var radiusSq = type3Data.Radius * type3Data.Radius;
-
-        if (ShouldAffectAreaPlayer(caster, caster, magic.Moral)
-            && IsWithinAreaRadius(caster.X, caster.Z, centerX, centerZ, radiusSq))
-        {
-            playerTargets.Add(caster);
-        }
-
-        foreach (var player in sessionManager.Regions.GetNearbyUsers(caster))
-        {
-            if (!ShouldAffectAreaPlayer(caster, player, magic.Moral))
-                continue;
-
-            if (IsWithinAreaRadius(player.X, player.Z, centerX, centerZ, radiusSq))
-                playerTargets.Add(player);
-        }
-
-        if (!ShouldAffectAreaNpc(magic.Moral))
-            return;
-
-        foreach (var npc in sessionManager.Regions.GetNearbyNpcs(caster))
-        {
-            if (!npc.IsAlive || npc.ZoneId != caster.ZoneId || !NpcHostility.IsAttackableBy(npc, caster))
-                continue;
-
-            if (IsWithinAreaRadius(npc.X, npc.Z, centerX, centerZ, radiusSq))
-                npcTargets.Add(npc);
-        }
     }
 
     private async Task ApplyOverTimeToPlayerAsync(
@@ -430,52 +390,6 @@ public class MagicOverTimeService(
         };
     }
 
-    private static bool ShouldAffectAreaPlayer(UserSession caster, UserSession target, byte moral)
-    {
-        if (target.Hp <= 0)
-            return false;
-
-        if (target.CharacterId == caster.CharacterId)
-            return (SkillMoral)moral is SkillMoral.Self or SkillMoral.FriendWithMe or SkillMoral.FriendExceptMe
-                or SkillMoral.Party or SkillMoral.PartyAll or SkillMoral.AreaFriend or SkillMoral.AreaAll;
-
-        var isAlly = target.Nation == caster.Nation;
-        var isFoe = PvpRules.IsEnemy(caster, target);
-        return (SkillMoral)moral switch
-        {
-            SkillMoral.AreaEnemy or SkillMoral.SelfArea => isFoe,
-            SkillMoral.AreaFriend => isAlly,
-            SkillMoral.AreaAll => true,
-            SkillMoral.Npc or SkillMoral.Enemy or SkillMoral.All or SkillMoral.None => isFoe,
-            SkillMoral.Self or SkillMoral.FriendWithMe or SkillMoral.FriendExceptMe
-                or SkillMoral.Party or SkillMoral.PartyAll => isAlly,
-            _ => isFoe
-        };
-    }
-
-    private static bool ShouldAffectAreaNpc(byte moral) =>
-        (SkillMoral)moral is SkillMoral.AreaEnemy or SkillMoral.AreaAll or SkillMoral.SelfArea
-            or SkillMoral.Npc or SkillMoral.Enemy or SkillMoral.All or SkillMoral.None;
-
-    private static bool IsWithinAreaRadius(float x, float z, float centerX, float centerZ, float radiusSq)
-    {
-        var dx = x - centerX;
-        var dz = z - centerZ;
-        return dx * dx + dz * dz <= radiusSq;
-    }
-
-    private static bool HasAreaCoordinates(int[] data) =>
-        (data.Length > 0 && data[0] != 0)
-        || (data.Length > 2 && data[2] != 0);
-
     private static bool IsAreaEffect(MagicType3Data type3Data, int targetId, int[] data) =>
-        type3Data.Radius > 0 && (targetId == MagicTargetingService.AreaTargetId || HasAreaCoordinates(data));
-
-    private static float GetAreaCoordinate(int value, float fallback)
-    {
-        if (value == 0)
-            return fallback;
-
-        return value;
-    }
+        type3Data.Radius > 0 && (targetId == MagicTargetingService.AreaTargetId || MagicAreaTargets.HasCentre(data));
 }
