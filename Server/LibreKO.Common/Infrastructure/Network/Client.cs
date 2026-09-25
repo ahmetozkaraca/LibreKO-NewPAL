@@ -3,7 +3,6 @@ using System.Buffers;
 using System.Net;
 using System.Net.Sockets;
 using System.Numerics;
-using System.Threading.Channels;
 
 namespace LibreKO.Common.Infrastructure.Network;
 
@@ -19,6 +18,7 @@ public interface IClient
     bool ExpectedClose { get; set; }
     bool IsCryptoEnabled { get; }
     bool IsConnected { get; }
+    int QueuedPackets { get; }
 
     void EnableCrypto(BigInteger publicKey);
     void EnableLoginCrypto(byte[] seedBytes);
@@ -64,13 +64,7 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
     }
 
     private const int SendTimeoutMs = 5000;
-    private const int SendQueueCapacity = 4096;
-    private const int MaxSendBatch = 256;
     private const int ReadBufferSize = 16 * 1024;
-    // Accumulation window for the send loop: wait this long for more packets to queue so
-    // a trickle becomes one write instead of several small send() syscalls. Trades a few
-    // ms latency (fine for a ~10Hz game) for fewer syscalls + async transitions.
-    private const int SendBatchWindowMs = 10;
     private const long NoFrame = 0;
 
     private PacketCipher? packetCipher;
@@ -80,13 +74,7 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
     // coalesce into ~1 recv() per 16KB instead of ~4 recv() per packet. Reads only;
     // the send loop writes through `stream` directly. Lazy-init on the receive loop.
     private BufferedStream? readBuffer;
-    private readonly Channel<Packet> sendQueue = Channel.CreateBounded<Packet>(
-        new BoundedChannelOptions(SendQueueCapacity)
-        {
-            SingleReader = true,
-            SingleWriter = false,
-            FullMode = BoundedChannelFullMode.Wait,
-        });
+    private readonly PacketSendQueue sendQueue = new();
     private int writerStarted;
     private int closeRequested;
     private int disposed;
@@ -108,6 +96,8 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
         IsCryptoEnabled = true;
     }
 
+    public int QueuedPackets => sendQueue.Count;
+
     public Task SendPacket(Packet packet, CancellationToken ct = default)
     {
         if (Volatile.Read(ref closeRequested) != 0 || Volatile.Read(ref disposed) != 0)
@@ -115,13 +105,13 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
 
         EnsureSendLoopStarted();
 
-        if (!sendQueue.Writer.TryWrite(packet))
+        if (!sendQueue.TryEnqueue(packet))
         {
             // The outbound queue is full: this client is draining slower than
             // the world is producing updates for it (a lagging or dead socket).
             // Drop it instead of blocking the shared broadcast path that feeds
             // every other nearby player.
-            logger.LogWarning("Send queue overflow ({Capacity} packets); disconnecting client {ClientId}", SendQueueCapacity, Id);
+            logger.LogWarning("Send queue overflow ({Capacity} packets); disconnecting client {ClientId}", PacketSendQueue.Capacity, Id);
             Disconnect();
         }
 
@@ -136,42 +126,14 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
 
     private async Task SendLoopAsync()
     {
-        var reader = sendQueue.Reader;
-        // Reused across cycles; grows to the largest batch then stays put.
-        var batch = new ArrayBufferWriter<byte>(16 * 1024);
         try
         {
-            while (await reader.WaitToReadAsync())
-            {
-                if (Volatile.Read(ref closeRequested) != 0 || Volatile.Read(ref disposed) != 0)
-                    return;
-
-                // Brief accumulation window (game stream only): let more packets queue so
-                // a trickle groups into one write. Skipped when a full batch is already
-                // waiting (bursts get no added latency) and for the low-volume login stream.
-                if (SendBatchWindowMs > 0
-                    && serverType == ServerType.Game
-                    && (!reader.CanCount || reader.Count < MaxSendBatch))
-                {
-                    await Task.Delay(SendBatchWindowMs);
-                    if (Volatile.Read(ref closeRequested) != 0 || Volatile.Read(ref disposed) != 0)
-                        return;
-                }
-
-                // Drain everything queued and frame it into one buffer, so a burst of
-                // broadcast packets becomes a single socket write instead of one send()
-                // syscall per packet (the dominant cost at scale).
-                batch.Clear();
-                var n = 0;
-                while (n < MaxSendBatch && reader.TryRead(out var packet))
-                {
-                    AppendFramedPacket(batch, packet);
-                    n++;
-                }
-
-                if (batch.WrittenCount > 0 && !await FlushBatchAsync(batch))
-                    return;
-            }
+            await sendQueue.DrainAsync(
+                serverType == ServerType.Game ? PacketSendQueue.BatchWindow : TimeSpan.Zero,
+                time,
+                () => Volatile.Read(ref closeRequested) != 0 || Volatile.Read(ref disposed) != 0,
+                AppendFramedPacket,
+                FlushBatchAsync);
         }
         catch (Exception ex) when (ex is SocketException or IOException or ObjectDisposedException or OperationCanceledException)
         {
@@ -199,10 +161,10 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
                 packetToSend.WriteBytes(protectedPayload[1..]);
         }
 
-        batch.Write(PacketProvider.WrapPacket(packetToSend, packetCipher, SendSequenceId));
+        PacketProvider.WriteFrame(batch, packetToSend, packetCipher, SendSequenceId);
     }
 
-    private async Task<bool> FlushBatchAsync(ArrayBufferWriter<byte> batch)
+    private async Task<bool> FlushBatchAsync(ReadOnlyMemory<byte> batch)
     {
         if (Volatile.Read(ref closeRequested) != 0 || Volatile.Read(ref disposed) != 0)
             return false;
@@ -210,7 +172,7 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
         using var sendCts = new CancellationTokenSource(SendTimeoutMs);
         try
         {
-            await stream.WriteAsync(batch.WrittenMemory, sendCts.Token);
+            await stream.WriteAsync(batch, sendCts.Token);
             return true;
         }
         catch (OperationCanceledException)
@@ -315,7 +277,7 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
         if (Interlocked.Exchange(ref closeRequested, 1) != 0)
             return;
 
-        sendQueue.Writer.TryComplete();
+        sendQueue.Complete();
         CloseSocket();
     }
 
@@ -325,7 +287,7 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
             return;
 
         Interlocked.Exchange(ref closeRequested, 1);
-        sendQueue.Writer.TryComplete();
+        sendQueue.Complete();
         CloseSocket();
         readBuffer?.Dispose();
         stream.Dispose();

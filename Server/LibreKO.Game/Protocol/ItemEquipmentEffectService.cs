@@ -113,8 +113,8 @@ public class ItemEquipmentEffectService(
             MagicProcessPacketWriter.Create(
                 MagicProcessOpcode.Effecting,
                 skillId,
-                (short)session.CharacterId,
-                (short)session.CharacterId,
+                session.CharacterId,
+                session.CharacterId,
                 [type4Data.Duration]),
             excludeSender: false);
     }
@@ -152,14 +152,11 @@ public class ItemEquipmentEffectService(
                 continue;
             }
 
-            await sessionManager.Regions.SendToRegion(
-                session,
-                MagicProcessPacketWriter.Create(
-                    MagicProcessOpcode.DurationExpired,
-                    skillId,
-                    (short)session.CharacterId,
-                    (short)session.CharacterId),
-                excludeSender: false);
+            await session.Client.SendPacket(MagicProcessPacketWriter.Create(
+                MagicProcessOpcode.DurationExpired,
+                skillId,
+                session.CharacterId,
+                session.CharacterId));
         }
     }
 

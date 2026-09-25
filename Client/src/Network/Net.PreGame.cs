@@ -223,7 +223,7 @@ public partial class Net
             fr, cr, lr, mr, dr, pr, skillPoints);
         ForgetKnownEntities();
         _gmFxStates.Clear();
-        SendMoveBatchSupport();
+        SendClientCapabilities();
         if (ReconnectEntered()) return;
         EnterWorldEvent?.Invoke(LastEnter);
     }

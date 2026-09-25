@@ -154,7 +154,7 @@ public sealed partial class Flinch : SkeletonModifier3D
     private static Skeleton3D? FindSkeleton(Node n)
     {
         if (n is Skeleton3D s) return s;
-        foreach (var c in n.GetChildren())
+        foreach (var c in n.Kids())
             if (FindSkeleton(c) is { } found) return found;
         return null;
     }

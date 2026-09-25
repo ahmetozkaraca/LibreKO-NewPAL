@@ -127,7 +127,7 @@ public partial class World
     private void RefreshPartyUI()
     {
         if (_partyMembersBox == null) return;
-        foreach (Node child in _partyMembersBox.GetChildren())
+        foreach (Node child in _partyMembersBox.Kids())
         {
             _partyMembersBox.RemoveChild(child);
             child.QueueFree();
@@ -295,6 +295,7 @@ public partial class World
     {
         bool justJoined = !PartyTabOpen() && PartyMembers.Count >= 2;
         RefreshPartyUI();
+        OnPartyRosterChanged();
         if (justJoined) ShowParty();
     }
 
@@ -313,12 +314,14 @@ public partial class World
         if (memberId == _myId) CombatNotice("You left the party.");
         else if (who.Length > 0) CombatNotice($"{who} left the party.");
         RefreshPartyUI();
+        OnPartyRosterChanged();
     }
 
     private void OnPartyDisband()
     {
         CombatNotice("The party has been disbanded.");
         RefreshPartyUI();
+        OnPartyRosterChanged();
     }
 
     private void OnPartySelfHp(int hp, int maxHp, int attackerId) => RefreshPartyRows();

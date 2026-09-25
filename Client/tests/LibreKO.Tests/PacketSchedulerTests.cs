@@ -101,35 +101,61 @@ public class PacketSchedulerTests
     }
 
     [Fact]
-    public void OverduePacketsRunEvenWhenTheBudgetIsSpent()
+    public void AnOverdueBacklogGetsALargerButBoundedFrame()
     {
         var clock = new Clock();
         var scheduler = new PacketScheduler<string>();
         for (int i = 0; i < 10; i++) scheduler.Enqueue($"w{i}", PacketLane.World, clock.Now);
+        int fresh = Drain(scheduler, clock).Count;
 
+        for (int i = 0; i < 20; i++) scheduler.Enqueue($"o{i}", PacketLane.World, clock.Now);
         clock.Now += MaxDeferral;
+        long frameStart = clock.Now;
+        int overdue = Drain(scheduler, clock).Count;
 
-        Assert.Equal(10, Drain(scheduler, clock).Count);
+        Assert.True(overdue > fresh);
+        Assert.True(clock.Now - frameStart <= FrameBudget.MaxCatchUp * Budget + HandleCost);
     }
 
     [Fact]
-    public void ABacklogDrainsWithinTheDeferralLimit()
+    public void ABacklogIsSpreadAcrossFramesAndNoFrameRunsLong()
     {
         var clock = new Clock();
         var scheduler = new PacketScheduler<string>();
-        long arrivedAt = clock.Now;
-        for (int i = 0; i < 200; i++) scheduler.Enqueue($"w{i}", PacketLane.World, arrivedAt);
+        for (int i = 0; i < 200; i++) scheduler.Enqueue($"w{i}", PacketLane.World, clock.Now);
 
-        int handled = 0;
-        long lastFrameStart = arrivedAt;
-        while (handled < 200)
+        var order = new List<string>();
+        int frames = 0;
+        while (order.Count < 200)
         {
-            lastFrameStart = clock.Now;
-            handled += Drain(scheduler, clock).Count;
+            long frameStart = clock.Now;
+            order.AddRange(Drain(scheduler, clock));
+            Assert.True(clock.Now - frameStart <= FrameBudget.MaxCatchUp * Budget + HandleCost);
             clock.Now += Budget;
+            frames++;
         }
 
-        Assert.True(lastFrameStart - arrivedAt <= MaxDeferral);
+        Assert.True(frames > 1);
+        Assert.Equal(Enumerable.Range(0, 200).Select(i => $"w{i}"), order);
+    }
+
+    [Fact]
+    public void AWorldPacketThatIsNotReadyHoldsBackEverythingBehindIt()
+    {
+        var clock = new Clock();
+        var scheduler = new PacketScheduler<string>();
+        scheduler.Enqueue("a", PacketLane.World, clock.Now);
+        scheduler.Enqueue("wait", PacketLane.World, clock.Now);
+        scheduler.Enqueue("b", PacketLane.World, clock.Now);
+        bool open = false;
+        var handled = new List<string>();
+
+        scheduler.Drain(handled.Add, Frame(clock), (item, _) => open || item != "wait");
+        Assert.Equal(["a"], handled);
+
+        open = true;
+        scheduler.Drain(handled.Add, Frame(clock), (item, _) => open || item != "wait");
+        Assert.Equal(["a", "wait", "b"], handled);
     }
 
     [Fact]

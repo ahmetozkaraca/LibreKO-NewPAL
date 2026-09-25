@@ -63,7 +63,7 @@ public partial class World
 
     private void OnRentalList(List<RentalItem> list)
     {
-        foreach (var c in _rentList.GetChildren()) c.QueueFree();
+        foreach (var c in _rentList.Kids()) c.QueueFree();
         if (list.Count == 0)
         {
             var e = HudStyle.Label(13); e.Text = "Nothing to rent.";

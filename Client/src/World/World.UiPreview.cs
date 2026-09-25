@@ -1430,7 +1430,7 @@ public partial class World
 
     private static Control DetachPreviewControl(Control control)
     {
-        foreach (Node child in control.GetChildren())
+        foreach (Node child in control.Kids())
         {
             if (child is not HudLayout layout) continue;
             control.RemoveChild(layout);

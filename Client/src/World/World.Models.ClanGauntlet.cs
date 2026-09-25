@@ -26,7 +26,7 @@ public partial class World
         var skel = FindFirst<Skeleton3D>(body);
         if (skel == null) return;
 
-        foreach (var old in skel.GetChildren())
+        foreach (var old in skel.Kids())
             if (old is BoneAttachment3D ba && ba.Name.ToString() == ClanGauntletNode)
             { skel.RemoveChild(ba); ba.QueueFree(); }
 
@@ -43,8 +43,7 @@ public partial class World
         PrepareScene(scene, mesh);
         attach.AddChild(mesh);
 
-        var glow = Fx.Spawn(ClanGauntletFx, attach, g.Pos, oneShot: false);
-        if (glow != null) CullAttachedFx(glow);
+        Fx.Spawn(ClanGauntletFx, attach, g.Pos, oneShot: false);
     }
 
     private string? ClanGauntletPath(int race, int clanGrade, out ClanGauntlet gauntlet)

@@ -12,6 +12,7 @@ public class MovementBroadcastService(
     IWorldVisibilityService worldVisibilityService,
     IZoneTransitionService zoneTransitionService,
     MovementFanout movementFanout,
+    WorldEventFanout worldEvents,
     InterestPolicy interestPolicy,
     IOptions<GameServerSettings> settings,
     ILogger<MovementBroadcastService> logger) : BackgroundService
@@ -40,7 +41,11 @@ public class MovementBroadcastService(
         }
     }
 
-    public void FlushMovers() => movementFanout.FlushPlayers();
+    public void FlushMovers()
+    {
+        movementFanout.FlushPlayers();
+        worldEvents.Flush();
+    }
 
     public void RefreshVisiblePlayers()
     {
@@ -48,11 +53,11 @@ public class MovementBroadcastService(
             return;
 
         var now = interestPolicy.Now;
-        foreach (var viewer in sessionManager.GetAll())
+        Parallel.ForEach(sessionManager.Snapshot(), viewer =>
         {
             if (RegionManager.IsInWorld(viewer) && !viewer.IsWarping && viewer.Interest.Visible.RefreshDue(now))
                 worldVisibilityService.RefreshVisiblePlayers(viewer);
-        }
+        });
     }
 
     public async Task SettleAsync()

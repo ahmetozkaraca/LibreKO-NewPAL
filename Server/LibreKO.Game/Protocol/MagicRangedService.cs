@@ -9,7 +9,8 @@ namespace LibreKO.Game.Protocol;
 public class MagicRangedService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
-    ICombatLifecycleService combatLifecycleService)
+    ICombatLifecycleService combatLifecycleService,
+    WorldEventFanout worldEvents)
 {
     public async Task ExecuteAsync(
         UserSession caster, MagicData magic, int skillId, int targetId, int[] data, MagicCharge charge)
@@ -62,7 +63,7 @@ public class MagicRangedService(
 
             if (npcTarget == null || !npcTarget.IsAlive || npcTarget.ZoneId != caster.ZoneId)
             {
-                await EchoAsync(caster, skillId, targetId, data, 0);
+                Echo(caster, skillId, targetId, data, 0);
                 return;
             }
 
@@ -92,21 +93,13 @@ public class MagicRangedService(
                 await combatLifecycleService.HandleNpcDeathAsync(npcTarget, caster);
         }
 
-        await EchoAsync(caster, skillId, targetId, data, finalDamage);
+        Echo(caster, skillId, targetId, data, finalDamage);
     }
 
-    private async Task EchoAsync(UserSession caster, int skillId, int targetId, int[] data, int finalDamage)
+    private void Echo(UserSession caster, int skillId, int targetId, int[] data, int finalDamage)
     {
         data[3] = (short)(finalDamage == 0 ? -100 : 0);
-        await sessionManager.Regions.SendToRegion(
-            caster,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                targetId,
-                data),
-            excludeSender: false);
+        worldEvents.Magic(caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, targetId, data);
     }
 
     private static int CalculateRangedDamage(

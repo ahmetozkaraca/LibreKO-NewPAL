@@ -5,22 +5,22 @@ namespace LibreKO;
 
 public static class Fx
 {
-    private const int PoolPerKey = 12;
-    private const int PoolTotal = 320;
+    private const int PoolLimit = 512;
     private const float WarmDistance = 3f;
     private const float WarmScale = 0.001f;
     private const float GlowAlphaGain = 2.0f;
     private const float GlowRgbGain = 1.5f;
     private const int OpaqueAlphaFloor = 250;
-    private const int FxSiblingWinnerPriority = 1;
     private const int SrcBlendSrcAlpha = 2;
+    private const string NodePrefix = "fx_";
 
     private static readonly Dictionary<string, FxDefinition?> Definitions = new();
     private static readonly Dictionary<string, FxShapeDef?> Shapes = new();
     private static readonly Dictionary<string, Texture2D?> Textures = new();
     private static readonly Dictionary<ulong, Texture2D> GlowCache = new();
     private static readonly Dictionary<ulong, Texture2D> SrcColorCache = new();
-    private static readonly FxPool<FxPoolKey, FxInstance> Pool = new(PoolPerKey, PoolTotal);
+    private static readonly Stack<FxInstance> Pool = new();
+    private static readonly Dictionary<string, StringName> NodeNames = new();
     private static Dictionary<int, string>? _idNames;
     internal static bool ShuttingDown { get; private set; }
 
@@ -29,10 +29,10 @@ public static class Fx
         ShuttingDown = true;
         FxRegistry.Clear();
         FxSystem.Stop();
-        foreach (var pooled in Pool.Drain())
+        while (Pool.TryPop(out var pooled))
             if (GodotObject.IsInstanceValid(pooled)) pooled.Free();
-        if (root == null) return;
-        StopFxUnder(root);
+        if (root != null) StopFxUnder(root);
+        FxRenderer.Clear();
     }
 
     public static float AuthoredVelocity(string name) => Definition(name)?.Velocity ?? 0f;
@@ -44,7 +44,7 @@ public static class Fx
         Place(name, parent, pos, oneShot, sizeScale, forceAdditive, FxGrade.Full, budgeted: false);
 
     internal static FxInstance? Place(string name, Node parent, Vector3 pos, bool oneShot, float sizeScale,
-        bool forceAdditive, FxGrade grade, bool budgeted)
+        bool forceAdditive, FxGrade grade, bool budgeted, FxAudience audience = FxAudience.Self)
     {
         if (ShuttingDown || grade == FxGrade.Skip) return null;
         var watch = Diag.Watch();
@@ -55,12 +55,14 @@ public static class Fx
             return null;
         }
         FxSystem.Ensure();
-        bool lite = grade == FxGrade.Lite;
-        var root = Take(name, def, new FxPoolKey(def, sizeScale, forceAdditive, lite));
-        root.Launch(pos, oneShot ? def.OneShotLife(lite) : def.Life, oneShot, budgeted);
+        var root = Take();
+        if (!NodeNames.TryGetValue(name, out var nodeName)) NodeNames[name] = nodeName = NodePrefix + name;
+        root.Name = nodeName;
+        root.Launch(def, pos, oneShot ? def.OneShotLife(grade) : def.Life, oneShot, budgeted, grade, sizeScale,
+            forceAdditive, audience);
         parent.AddChild(root);
         Diag.Slow($"fx spawn {name}", watch);
-        return FxRegistry.Track(root, name, "baked");
+        return FxRegistry.Track(root, name, "baked", def.Bounds(sizeScale));
     }
 
     public static void Recycle(Node3D node)
@@ -78,7 +80,6 @@ public static class Fx
     {
         if (root.Parked || root.IsQueuedForDeletion()) return;
         FxRegistry.Untrack(root);
-        root.DropAnchor();
         if (!root.Poolable || ShuttingDown)
         {
             root.QueueFree();
@@ -86,7 +87,8 @@ public static class Fx
         }
         root.GetParent()?.RemoveChild(root);
         root.Parked = true;
-        if (Pool.Return(root.Key, root) is { } evicted) evicted.Free();
+        if (Pool.Count < PoolLimit) Pool.Push(root);
+        else root.QueueFree();
     }
 
     public static void Warm(IEnumerable<string> names, Node3D camera)
@@ -101,87 +103,31 @@ public static class Fx
         };
         camera.AddChild(holder);
         foreach (var name in names)
-        {
-            if (Definition(name) is not { } def) continue;
-            var root = Take(name, def, new FxPoolKey(def, 1f, false, false));
-            root.Launch(Vector3.Zero, def.Life, poolable: true, budgeted: false);
-            holder.AddChild(root);
-            root.Reveal();
-            FxSystem.Warm(root);
-        }
+            if (Place(name, holder, Vector3.Zero, oneShot: false, 1f, false, FxGrade.Full, budgeted: false) is { } root)
+            {
+                root.Poolable = true;
+                FxSystem.Warm(root);
+            }
         FxSystem.Warm(holder);
     }
 
-    private static FxInstance Take(string name, FxDefinition def, FxPoolKey key) =>
-        Pool.TryTake(key, out var pooled) && GodotObject.IsInstanceValid(pooled) ? pooled : Build(name, def, key);
-
-    private static FxInstance Build(string name, FxDefinition def, FxPoolKey key)
+    private static FxInstance Take()
     {
-        var root = new FxInstance { Name = $"fx_{name}", AuthoredVelocity = def.Velocity, Key = key };
-        foreach (var part in def.Parts)
-        {
-            if (key.Lite && part.LiteSkips) continue;
-            bool additive = part.Additive || key.Additive;
-            Node3D? node = null;
-            try
-            {
-                node = part.Kind switch
-                {
-                    FxPartKind.Particles => FxParticles.Build(part, key.Scale, additive, key.Lite),
-                    FxPartKind.Billboard or FxPartKind.Ground => FxBillboard.Build(part, key.Scale, additive),
-                    FxPartKind.Mesh => FxMesh.Build(part, key.Scale, additive),
-                    _ => null,
-                };
-            }
-            catch (System.Exception e) { GD.PushWarning($"[fx] part build failed in '{name}': {e.Message}"); }
-            if (node != null) root.AddPart(node);
-        }
-        return root;
+        while (Pool.TryPop(out var pooled))
+            if (GodotObject.IsInstanceValid(pooled) && !pooled.IsQueuedForDeletion()) return pooled;
+        return new FxInstance();
     }
 
     private static void StopFxUnder(Node node)
     {
-        if (node is GpuParticles3D particles)
-            particles.Emitting = false;
-        if ((node is FxInstance or FxWeaponGlow || node.Name.ToString().StartsWith("fx_"))
+        if ((node is FxInstance or FxWeaponGlow || node.Name.ToString().StartsWith(NodePrefix))
             && GodotObject.IsInstanceValid(node))
         {
             node.QueueFree();
             return;
         }
-        foreach (var child in node.GetChildren())
+        foreach (var child in node.Kids())
             StopFxUnder(child);
-    }
-
-    internal static void ApplyRenderFlags(StandardMaterial3D mat, FxPartDef def)
-    {
-        mat.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
-        // Measured: DepthDrawModeEnum.Always punches a black hole through the world — FX_CONTINUATION_HANDOFF §4r.
-        mat.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Disabled;
-        mat.RenderPriority = def.WritesDepth ? FxSiblingWinnerPriority : 0;
-        mat.NoDepthTest = def.NoDepthTest;
-        mat.CullMode = def.DoubleSided
-            ? BaseMaterial3D.CullModeEnum.Disabled
-            : BaseMaterial3D.CullModeEnum.Back;
-    }
-
-    internal static StandardMaterial3D MakeMaterial(FxPartDef def, bool additive, Texture2D? tex)
-    {
-        bool blendAdd = additive || def.SrcColorOverInv;
-        var mat = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            BlendMode = blendAdd ? BaseMaterial3D.BlendModeEnum.Add : BaseMaterial3D.BlendModeEnum.Mix,
-            DisableFog = blendAdd,
-            VertexColorUseAsAlbedo = true,
-            BillboardMode = BaseMaterial3D.BillboardModeEnum.Disabled,
-            BillboardKeepScale = true,
-            TextureFilter = BaseMaterial3D.TextureFilterEnum.Linear,
-            AlbedoColor = Colors.White,
-        };
-        ApplyRenderFlags(mat, def);
-        if (tex != null) mat.AlbedoTexture = TextureForBlend(tex, blendAdd, def.SrcBlend, def.DestBlend);
-        return mat;
     }
 
     internal static Texture2D GlowAlpha(Texture2D src)

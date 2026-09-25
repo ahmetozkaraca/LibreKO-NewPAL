@@ -237,11 +237,16 @@ public class Packet(byte opcode)
     public int GetLength() => (int)_stream.Length;
     public byte[] GetBytes()
     {
-        var len = (int)_stream.Length;
-        var result = new byte[1 + len];
-        result[0] = opcode;
-        _stream.GetBuffer().AsSpan(0, len).CopyTo(result.AsSpan(1));
+        var result = new byte[1 + (int)_stream.Length];
+        CopyBytesTo(result);
         return result;
+    }
+
+    public void CopyBytesTo(Span<byte> destination)
+    {
+        var len = (int)_stream.Length;
+        destination[0] = opcode;
+        _stream.GetBuffer().AsSpan(0, len).CopyTo(destination[1..]);
     }
     public void ResetOffset() => _readOffset = 0;
     public int RemainingBytes => (int)_stream.Length - _readOffset;

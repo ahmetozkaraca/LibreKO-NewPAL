@@ -52,7 +52,7 @@ public partial class World
 
     private void OnItemCombineList(List<ItemCombineRecipe> list)
     {
-        foreach (var c in _itemCombineList.GetChildren()) c.QueueFree();
+        foreach (var c in _itemCombineList.Kids()) c.QueueFree();
         foreach (var r in list)
         {
             var row = new PanelContainer();

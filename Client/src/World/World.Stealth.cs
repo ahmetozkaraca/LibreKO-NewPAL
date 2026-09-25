@@ -134,7 +134,7 @@ public partial class World
         if (node != null)
         {
             var timer = GetTree().CreateTimer(1.2);
-            timer.Timeout += () => { if (GodotObject.IsInstanceValid(node)) node.QueueFree(); };
+            timer.Timeout += () => { if (GodotObject.IsInstanceValid(node)) Fx.Recycle(node); };
         }
     }
 
@@ -156,7 +156,7 @@ public partial class World
 
     private static IEnumerable<Node> StealthDescendants(Node root)
     {
-        foreach (var child in root.GetChildren())
+        foreach (var child in root.Kids())
         {
             yield return child;
             foreach (var d in StealthDescendants(child))

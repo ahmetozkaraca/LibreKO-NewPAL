@@ -270,7 +270,7 @@ public partial class World
 
     private void RebuildLetterList()
     {
-        foreach (var c in _shoppingmallList.GetChildren()) c.QueueFree();
+        foreach (var c in _shoppingmallList.Kids()) c.QueueFree();
         if (_shoppingmallLetters.Count == 0)
         {
             var empty = HudStyle.Label(13);
@@ -576,8 +576,8 @@ public partial class World
 
     private void RefreshPusView()
     {
-        foreach (var node in _pusItemList.GetChildren()) node.QueueFree();
-        foreach (var node in _pusBasketList.GetChildren()) node.QueueFree();
+        foreach (var node in _pusItemList.Kids()) node.QueueFree();
+        foreach (var node in _pusBasketList.Kids()) node.QueueFree();
 
         var rows = _pusCatalog.Where(i => i.Category == _pusSelectedCategory).ToList();
         if (rows.Count == 0)
@@ -683,7 +683,7 @@ public partial class World
         _pusCategories.Clear();
         _pusCategories.AddRange(categories);
         _pusSelectedCategory = _pusCategories.FirstOrDefault().Id;
-        foreach (var node in _pusCategoryTabs.GetChildren())
+        foreach (var node in _pusCategoryTabs.Kids())
             node.QueueFree();
         foreach (var category in _pusCategories)
         {

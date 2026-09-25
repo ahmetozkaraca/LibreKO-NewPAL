@@ -18,11 +18,11 @@ public partial class World
         if (skel == null) return;
         _weaponIndex ??= LoadWeaponIndex();
         if (_weaponIndex.Count == 0) return;
-        foreach (var old in skel.GetChildren())
+        foreach (var old in skel.Kids())
             if (old is BoneAttachment3D ba
                 && ba.Name.ToString().StartsWith(WeaponNodePrefix, System.StringComparison.Ordinal))
             { skel.RemoveChild(ba); ba.QueueFree(); }
-        foreach (var old in body.GetChildren())
+        foreach (var old in body.Kids())
             if (old is WeaponTrail wt) { body.RemoveChild(wt); wt.QueueFree(); }
 
         foreach (int slot in WeaponGearSlots)

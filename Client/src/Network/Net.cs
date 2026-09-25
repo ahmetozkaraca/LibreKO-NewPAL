@@ -110,7 +110,11 @@ public partial class Net : Node
     {
         I = this;
         Config.Load();
+        OnCrowdSettingsChanged();
+        CrowdSettings.Changed += OnCrowdSettingsChanged;
     }
+
+    public override void _ExitTree() => CrowdSettings.Changed -= OnCrowdSettingsChanged;
 
     public void BeginGameLogin(string host, int port, string account, string password)
     {
@@ -202,6 +206,7 @@ public partial class Net : Node
                 ErrorEvent?.Invoke(_conn.LastError ?? "connection failed");
         }
         DrainInbox();
+        AnnounceVisibleCap();
 
         SchedulePing(delta);
         ReconnectTick(delta);
@@ -401,14 +406,11 @@ public partial class Net : Node
             case GameOpcodes.GS_COLLECTION_RACE:   HandleCollectionRace(p); break;
             case GameOpcodes.GS_LOTTERY:           HandleLottery(p); break;
             case GameOpcodes.GS_MOVE_BATCH:        HandleMoveBatch(p); break;
+            case GameOpcodes.GS_EFFECT_BATCH:      HandleEffectBatch(p); break;
         }
     }
 
-    private static void SkipBytes(Packet p, int n)
-    {
-        int take = Math.Min(n, p.RemainingBytes);
-        if (take > 0) p.ReadBytes(take);
-    }
+    private static void SkipBytes(Packet p, int n) => p.Skip(n);
 
     private static short UShortToShort(ushort value) => value > short.MaxValue ? short.MaxValue : (short)value;
     private static short IntToShort(int value) => value > short.MaxValue ? short.MaxValue : value < short.MinValue ? short.MinValue : (short)value;

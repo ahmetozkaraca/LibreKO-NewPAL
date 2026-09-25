@@ -181,4 +181,5 @@ public enum GameOpcodes : byte
     GS_COLLECTION_RACE = 0xEF,
     GS_LOTTERY = 0xF0,
     GS_MOVE_BATCH = 0xF2,
+    GS_EFFECT_BATCH = 0xF3,
 }

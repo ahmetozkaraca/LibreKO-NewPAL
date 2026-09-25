@@ -82,3 +82,34 @@ public sealed class Series
         Count++;
     }
 }
+
+public sealed class FrameHistory
+{
+    private readonly float[] _ring;
+    private int _next;
+
+    public FrameHistory(int capacity) => _ring = new float[Math.Max(1, capacity)];
+
+    public int Capacity => _ring.Length;
+    public int Count { get; private set; }
+
+    public void Add(float frameMs)
+    {
+        _ring[_next] = frameMs;
+        _next = (_next + 1) % _ring.Length;
+        if (Count < _ring.Length) Count++;
+    }
+
+    public float CopyOldestFirst(float[] into)
+    {
+        float peak = 0f;
+        int missing = _ring.Length - Count;
+        for (int i = 0; i < _ring.Length && i < into.Length; i++)
+        {
+            float value = i < missing ? 0f : _ring[(_next + i) % _ring.Length];
+            into[i] = value;
+            if (value > peak) peak = value;
+        }
+        return peak;
+    }
+}

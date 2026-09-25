@@ -118,7 +118,7 @@ public partial class World : Node3D
     private void ClearTooltipLines()
     {
         if (_itemTipLines == null) return;
-        foreach (Node child in _itemTipLines.GetChildren())
+        foreach (Node child in _itemTipLines.Kids())
         {
             _itemTipLines.RemoveChild(child);
             child.QueueFree();

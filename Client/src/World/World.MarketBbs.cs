@@ -81,7 +81,7 @@ public partial class World
 
     private void OnMarketAdList(List<MarketAd> ads)
     {
-        foreach (var c in _mbbsList.GetChildren()) c.QueueFree();
+        foreach (var c in _mbbsList.Kids()) c.QueueFree();
         if (ads.Count == 0)
         {
             var e = HudStyle.Label(13); e.Text = "No ads posted.";

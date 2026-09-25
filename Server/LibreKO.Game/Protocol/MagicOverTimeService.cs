@@ -11,7 +11,8 @@ public class MagicOverTimeService(
     IGameDataService gameDataService,
     ICombatLifecycleService combatLifecycleService,
     ICombatNotificationService combatNotificationService,
-    IEventSystemsPacketCoordinator eventSystemsPacketCoordinator)
+    IEventSystemsPacketCoordinator eventSystemsPacketCoordinator,
+    WorldEventFanout worldEvents)
 {
     private const byte OverTimeTickSeconds = 2;
 
@@ -73,45 +74,13 @@ public class MagicOverTimeService(
 
         var isAreaEffect = IsAreaEffect(type3Data, targetId, data);
 
-        if (isAreaEffect && actualTargetIds.Count > 0)
-        {
-            foreach (var actualTargetId in actualTargetIds)
-            {
-                await sessionManager.Regions.SendToRegion(
-                    caster,
-                    MagicProcessPacketWriter.Create(
-                        MagicProcessOpcode.Effecting,
-                        skillId,
-                        (short)caster.CharacterId,
-                        actualTargetId,
-                        data),
-                    excludeSender: false);
-            }
-        }
-
         if (isAreaEffect)
         {
-            await sessionManager.Regions.SendToRegion(
-                caster,
-                MagicProcessPacketWriter.Create(
-                    MagicProcessOpcode.Effecting,
-                    skillId,
-                    (short)caster.CharacterId,
-                    MagicTargetingService.AreaTargetId,
-                    data),
-                excludeSender: false);
+            worldEvents.AreaMagic(caster, skillId, actualTargetIds, data);
             return;
         }
 
-        await sessionManager.Regions.SendToRegion(
-            caster,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                targetId,
-                data),
-            excludeSender: false);
+        worldEvents.Magic(caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, targetId, data);
     }
 
     private void ResolveOverTimeTargets(

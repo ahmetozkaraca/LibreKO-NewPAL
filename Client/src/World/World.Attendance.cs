@@ -335,8 +335,8 @@ public partial class World
 
     private void RebuildAttendance()
     {
-        foreach (var child in _attendanceGrid.GetChildren()) child.QueueFree();
-        foreach (var child in _attendanceBonusRow.GetChildren()) child.QueueFree();
+        foreach (var child in _attendanceGrid.Kids()) child.QueueFree();
+        foreach (var child in _attendanceBonusRow.Kids()) child.QueueFree();
 
         int attended = 0;
         for (int i = 0; i < Net.AttendanceDailySlots; i++)

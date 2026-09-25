@@ -11,12 +11,15 @@ public sealed record BenchPlan(
     int Crowd,
     double WarmupSeconds,
     double RecordSeconds,
-    bool QuitWhenDone)
+    bool QuitWhenDone,
+    GraphicsPreset? Preset = null,
+    float? RenderScale = null,
+    int? FpsCap = null)
 {
     public const int DefaultCrowd = 300;
     public const double DefaultWarmupSeconds = 20;
     public const double DefaultRecordSeconds = 60;
-    public const int MaxCrowd = 1000;
+    public const int MaxCrowd = 2000;
     public const double MaxSeconds = 600;
 
     private const string Prefix = "--bench-";
@@ -26,6 +29,10 @@ public sealed record BenchPlan(
     private const string WarmupKey = "warmup";
     private const string SecondsKey = "seconds";
     private const string QuitKey = "quit";
+    private const string PresetKey = "preset";
+    private const string ScaleKey = "scale";
+    private const string FpsKey = "fps";
+    public const int MaxFpsCap = 1000;
     private const char CredentialSeparator = ':';
 
     public bool AutoLogin => Account.Length > 0 && Password.Length > 0;
@@ -41,6 +48,9 @@ public sealed record BenchPlan(
         int crowd = DefaultCrowd;
         double warmup = DefaultWarmupSeconds, seconds = DefaultRecordSeconds;
         bool quit = false;
+        GraphicsPreset? preset = null;
+        float? scale = null;
+        int? fps = null;
         foreach (string arg in args)
         {
             if (!arg.StartsWith(Prefix, StringComparison.Ordinal)) continue;
@@ -64,10 +74,25 @@ public sealed record BenchPlan(
                 case WarmupKey: warmup = Math.Clamp(ParseDouble(value, warmup), 0, MaxSeconds); break;
                 case SecondsKey: seconds = Math.Clamp(ParseDouble(value, seconds), 1, MaxSeconds); break;
                 case QuitKey: quit = true; break;
+                case PresetKey: preset = ParsePreset(value) ?? preset; break;
+                case ScaleKey:
+                    if (float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float s))
+                        scale = Math.Clamp(s, Config.RenderScaleMin, Config.RenderScaleMax);
+                    break;
+                case FpsKey:
+                    if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int f))
+                        fps = Math.Clamp(f, 0, MaxFpsCap);
+                    break;
             }
         }
-        return any ? new BenchPlan(account, password, character, crowd, warmup, seconds, quit) : null;
+        return any ? new BenchPlan(account, password, character, crowd, warmup, seconds, quit, preset, scale, fps) : null;
     }
+
+    private static GraphicsPreset? ParsePreset(string value) =>
+        Enum.TryParse(value, ignoreCase: true, out GraphicsPreset p) && p != GraphicsPreset.Custom
+            && Enum.IsDefined(p) && !int.TryParse(value, out _)
+            ? p
+            : null;
 
     private static int ParseInt(string value, int fallback) =>
         int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;

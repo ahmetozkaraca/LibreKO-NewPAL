@@ -26,12 +26,19 @@ public partial class Net
             EntityHpEvent?.Invoke(id, hp, maxHp, damage);
     }
 
+    private const int MagicHeaderBytes = 3 * sizeof(int);
+
     private void HandleAttack(Packet p)
     {
         byte attackType = p.ReadByte();
         byte result = p.ReadByte();
         int attackerId = p.ReadInt();
         int targetId = p.ReadInt();
+        RaiseAttack(attackType, result, attackerId, targetId);
+    }
+
+    private void RaiseAttack(int attackType, int result, int attackerId, int targetId)
+    {
         FlushMove(attackerId);
         FlushMove(targetId);
         AttackEvent?.Invoke(attackType, result, attackerId, targetId);
@@ -45,18 +52,25 @@ public partial class Net
             if (p.RemainingBytes >= 1) BuffExpiredEvent?.Invoke(p.ReadByte());
             return;
         }
-        if (p.RemainingBytes < 12)
+
+        var data = _magicData;
+        System.Array.Clear(data);
+        if (p.RemainingBytes < MagicHeaderBytes)
         {
-            MagicEvent?.Invoke(sub, 0, 0, 0, new short[7]);
+            MagicEvent?.Invoke(sub, 0, 0, 0, data);
             return;
         }
 
         int skillId = p.ReadInt();
         int casterId = p.ReadInt();
         int targetId = p.ReadInt();
-        var data = new short[7];
-        for (int i = 0; i < 7 && p.RemainingBytes >= 4; i++)
+        for (int i = 0; i < data.Length && p.RemainingBytes >= sizeof(int); i++)
             data[i] = (short)p.ReadInt();
+        RaiseMagic(sub, skillId, casterId, targetId, data);
+    }
+
+    private void RaiseMagic(int sub, int skillId, int casterId, int targetId, short[] data)
+    {
         FlushMove(casterId);
         FlushMove(targetId);
         MagicEvent?.Invoke(sub, skillId, casterId, targetId, data);

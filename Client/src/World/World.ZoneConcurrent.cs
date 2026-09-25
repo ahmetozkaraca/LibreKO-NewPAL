@@ -88,7 +88,7 @@ public partial class World
 
     private void OnZoneConcurrent(IReadOnlyList<Net.ZoneConcurrentCount> zones)
     {
-        foreach (var c in _zoncRows.GetChildren()) c.QueueFree();
+        foreach (var c in _zoncRows.Kids()) c.QueueFree();
 
         if (zones.Count == 0)
         {

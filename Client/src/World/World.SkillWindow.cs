@@ -49,7 +49,7 @@ public partial class World
     {
         if (_skillsContent == null) return;
 
-        foreach (var child in _skillsContent.GetChildren())
+        foreach (var child in _skillsContent.Kids())
         {
             _skillsContent.RemoveChild(child);
             child.QueueFree();

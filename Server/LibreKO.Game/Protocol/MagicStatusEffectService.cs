@@ -26,6 +26,7 @@ public class MagicStatusEffectService(
     IUserNotificationService userNotificationService,
     IPlayerProgressionService playerProgressionService,
     IStealthService stealthService,
+    WorldEventFanout worldEvents,
     ILogger<MagicStatusEffectService> logger) : IMagicStatusEffectService
 {
     private const int SkillSucceeded = 1;
@@ -88,14 +89,8 @@ public class MagicStatusEffectService(
             return;
         }
 
-        await sessionManager.Regions.SendToRegion(
-            session,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.DurationExpired,
-                skillId,
-                (short)session.CharacterId,
-                (short)session.CharacterId),
-            excludeSender: false);
+        await session.Client.SendPacket(MagicProcessPacketWriter.Create(
+            MagicProcessOpcode.DurationExpired, skillId, session.CharacterId, session.CharacterId));
     }
 
     private static bool IsTransformationClassAllowed(short classId, short allowedClasses)
@@ -113,11 +108,10 @@ public class MagicStatusEffectService(
 
     private async Task AnnounceTransformationEndAsync(UserSession session)
     {
-        await sessionManager.Regions.SendToRegion(
+        worldEvents.Share(
             session,
             MovementPacketWriter.Transformation(
-                session.CharacterId, (byte)StateChangeType.Transformation, NotTransformed),
-            excludeSender: false);
+                session.CharacterId, (byte)StateChangeType.Transformation, NotTransformed));
 
         await session.Client.SendPacket(MagicProcessPacketWriter.CreateCancelTransformation());
     }
@@ -234,15 +228,13 @@ public class MagicStatusEffectService(
         if (statusType > 0 && isDebuff)
             await combatNotificationService.SendPartyStatusUpdateAsync(target, statusType, applied: true);
 
-        await sessionManager.Regions.SendToRegion(
+        worldEvents.Magic(
             caster,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                (short)target.CharacterId,
-                [data[0], SkillSucceeded, data[2], type4Data.Duration, data[4], type4Data.Speed, data[6]]),
-            excludeSender: false);
+            MagicProcessOpcode.Effecting,
+            skillId,
+            caster.CharacterId,
+            target.CharacterId,
+            [data[0], SkillSucceeded, data[2], type4Data.Duration, data[4], type4Data.Speed, data[6]]);
     }
 
     private static bool HoldsBuffOfType(UserSession session, BuffType buffType) =>
@@ -325,15 +317,7 @@ public class MagicStatusEffectService(
             }
         }
 
-        await sessionManager.Regions.SendToRegion(
-            caster,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                targetId,
-                [0, 1]),
-            excludeSender: false);
+        worldEvents.Magic(caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, targetId, [0, 1]);
     }
 
     private async Task ResurrectAsync(
@@ -383,15 +367,8 @@ public class MagicStatusEffectService(
         await combatNotificationService.SendMspChangeAsync(target);
 
         // Broadcast resurrection to region so other players see the player stand up.
-        await sessionManager.Regions.SendToRegion(
-            target,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                (short)target.CharacterId,
-                [0, 1]),
-            excludeSender: false);
+        worldEvents.Magic(
+            target, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, target.CharacterId, [0, 1], changesState: true);
     }
 
     private (bool Revived, long Lost, IReadOnlyList<int> Stones) Revive(UserSession corpse, int stoneItem, int stones)
@@ -519,18 +496,10 @@ public class MagicStatusEffectService(
 
         var statePkt = MovementPacketWriter.Transformation(
             target.CharacterId, (byte)StateChangeType.Transformation, skillId);
-        await sessionManager.Regions.SendToRegion(target, statePkt, excludeSender: false);
-
-        int[] effectingData = [0, 1, 0, type6Data.Duration];
-        await sessionManager.Regions.SendToRegion(
-            target,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                caster.CharacterId,
-                target.CharacterId,
-                effectingData),
-            excludeSender: false);
+        worldEvents.Share(target, statePkt);
+        worldEvents.Magic(
+            target, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, target.CharacterId,
+            [0, 1, 0, type6Data.Duration], changesState: true);
     }
 
     private const byte ZoneDelos = (byte)ZoneId.Delos;
@@ -657,16 +626,18 @@ public class MagicStatusEffectService(
             && (MagicStealthType)active9.StateChange == stealthType);
 
     private Task AnnounceStealthAsync(
-        UserSession caster, UserSession target, int skillId, MagicType9Data type9Data, int[] data) =>
-        sessionManager.Regions.SendToRegion(
+        UserSession caster, UserSession target, int skillId, MagicType9Data type9Data, int[] data)
+    {
+        worldEvents.Magic(
             caster,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                (short)target.CharacterId,
-                [data[0], SkillSucceeded, data[2], type9Data.Duration, data[4], data[5], data[6]]),
-            excludeSender: false);
+            MagicProcessOpcode.Effecting,
+            skillId,
+            caster.CharacterId,
+            target.CharacterId,
+            [data[0], SkillSucceeded, data[2], type9Data.Duration, data[4], data[5], data[6]],
+            changesState: true);
+        return Task.CompletedTask;
+    }
 
     private static Task SendMagicFailAsync(UserSession session, int skillId) =>
         session.Client.SendPacket(MagicProcessPacketWriter.CreateFail(skillId, session.CharacterId));

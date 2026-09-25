@@ -93,54 +93,6 @@ public class FxBookkeepingTests
     }
 
     [Fact]
-    public void PoolHandsBackTheLastReturnedTreeOfTheSameKey()
-    {
-        var pool = new FxPool<string, object>(perKey: 4, total: 16);
-        var first = new object();
-        var second = new object();
-
-        Assert.False(pool.TryTake("a", out _));
-        Assert.Null(pool.Return("a", first));
-        Assert.Null(pool.Return("a", second));
-
-        Assert.False(pool.TryTake("b", out _));
-        Assert.True(pool.TryTake("a", out var taken));
-        Assert.Same(second, taken);
-        Assert.Equal(1, pool.Count);
-    }
-
-    [Fact]
-    public void PoolRefusesTreesBeyondItsPerKeyLimit()
-    {
-        var pool = new FxPool<string, object>(perKey: 1, total: 16);
-        var kept = new object();
-        var extra = new object();
-
-        Assert.Null(pool.Return("a", kept));
-        Assert.Same(extra, pool.Return("a", extra));
-        Assert.Equal(1, pool.Count);
-    }
-
-    [Fact]
-    public void PoolEvictsTheLeastRecentlyUsedKeyWhenFull()
-    {
-        var pool = new FxPool<string, object>(perKey: 4, total: 2);
-        var old = new object();
-        var recent = new object();
-        var newest = new object();
-
-        pool.Return("old", old);
-        pool.Return("recent", recent);
-        pool.TryTake("old", out _);
-        pool.Return("old", old);
-
-        Assert.Same(recent, pool.Return("newest", newest));
-        Assert.Equal(2, pool.Count);
-        Assert.Equal(2, pool.Drain().Count);
-        Assert.Equal(0, pool.Count);
-    }
-
-    [Fact]
     public void TickListSkipsRemovedItemsUntilCompacted()
     {
         var list = new FxTickList<Slot>();

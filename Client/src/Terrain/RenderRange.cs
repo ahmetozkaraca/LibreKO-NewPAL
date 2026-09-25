@@ -36,13 +36,13 @@ public static class RenderRange
         return new FogShape(begin, end, curve);
     }
 
-    public static LodRange Lod(float[] starts, int level, float renderDistance)
+    public static LodRange Lod(float[] starts, int level, float renderDistance, float detail = 1f)
     {
-        float begin = starts[level];
+        float begin = starts[level] * detail;
         if (level > 0 && begin >= renderDistance) return new LodRange(false, 0f, 0f, 0f);
-        bool last = level + 1 >= starts.Length || starts[level + 1] >= renderDistance;
+        bool last = level + 1 >= starts.Length || starts[level + 1] * detail >= renderDistance;
         return last
             ? new LodRange(true, begin, renderDistance, Hysteresis)
-            : new LodRange(true, begin, starts[level + 1], 0f);
+            : new LodRange(true, begin, starts[level + 1] * detail, 0f);
     }
 }

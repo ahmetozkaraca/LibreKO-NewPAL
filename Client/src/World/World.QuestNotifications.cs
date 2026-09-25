@@ -42,7 +42,7 @@ public partial class World
             ? $"Quests available ({_questNotificationIndex + 1} of {_questNotifications.Count})"
             : QuestMarkup.Plain(view.Title, self);
         var body = _questNotificationWindow.Body;
-        foreach (var child in body.GetChildren()) { body.RemoveChild(child); child.QueueFree(); }
+        foreach (var child in body.Kids()) { body.RemoveChild(child); child.QueueFree(); }
         if (paged) body.AddChild(QuestNotificationPager(view, self));
         body.AddChild(UiTheme.Text(QuestNotificationCaption(view), 12, UiTheme.Gold));
         body.AddChild(QuestParagraph(view.Dialogue, UiTheme.TextHi));

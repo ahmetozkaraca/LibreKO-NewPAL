@@ -123,7 +123,7 @@ public static class ItemShine
     {
         if (n is FxInstance or FxWeaponGlow) yield break;
         if (n is MeshInstance3D mi && mi.Mesh != null) yield return mi;
-        foreach (var c in n.GetChildren())
+        foreach (var c in n.Kids())
             foreach (var m in Meshes(c))
                 yield return m;
     }
@@ -156,7 +156,7 @@ public static class ItemShine
 
     public static void Clear(MeshInstance3D mesh)
     {
-        foreach (var child in mesh.GetChildren())
+        foreach (var child in mesh.Kids())
             if (child is ItemShineDriver d)
             {
                 d.Restore(mesh);
@@ -168,7 +168,7 @@ public static class ItemShine
 
     private static ItemShineDriver? Prepare(MeshInstance3D mesh, int level, int partIndex)
     {
-        foreach (var child in mesh.GetChildren())
+        foreach (var child in mesh.Kids())
             if (child is ItemShineDriver existing)
             {
                 if (existing.SourceMesh == mesh.Mesh && existing.Level == level && existing.PartIndex == partIndex)

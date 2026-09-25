@@ -310,7 +310,7 @@ public partial class World
 
         if (!info.InClan)
         {
-            foreach (var c in _clanMemberList.GetChildren()) c.QueueFree();
+            foreach (var c in _clanMemberList.Kids()) c.QueueFree();
             Net.I.SendClanList();
             return;
         }
@@ -334,7 +334,7 @@ public partial class World
     private void OnClanMembers(List<ClanMember> members)
     {
         if (_clanTab != ClanTab.Members) return;
-        foreach (var c in _clanMemberList.GetChildren()) c.QueueFree();
+        foreach (var c in _clanMemberList.Kids()) c.QueueFree();
         if (members.Count == 0)
         {
             _clanMemberCountLbl.Text = "";
@@ -428,7 +428,7 @@ public partial class World
 
         _clanMemberCountLbl.Text = "";
         _clanDonateRow.Visible = tab == ClanTab.Donations;
-        foreach (var c in _clanMemberList.GetChildren()) c.QueueFree();
+        foreach (var c in _clanMemberList.Kids()) c.QueueFree();
         _clanMemberList.AddChild(UiTheme.Text("Loading…", 12, UiTheme.TextDim));
 
         switch (tab)
@@ -444,7 +444,7 @@ public partial class World
         if (!_myClan.InClan) { RenderBrowseDonations(list); return; }
         if (_clanTab != ClanTab.Donations) return;
 
-        foreach (var c in _clanMemberList.GetChildren()) c.QueueFree();
+        foreach (var c in _clanMemberList.Kids()) c.QueueFree();
         _clanMemberCountLbl.Text = "national points given to the clan";
         if (list.Count == 0)
         {
@@ -472,7 +472,7 @@ public partial class World
 
     private void RenderBrowseDonations(List<(string Name, int Loyalty)> list)
     {
-        foreach (var c in _clanBrowseList.GetChildren()) c.QueueFree();
+        foreach (var c in _clanBrowseList.Kids()) c.QueueFree();
         _clanBrowseList.AddChild(UiTheme.Text("Clan donations", 13, UiTheme.Gold));
         if (list.Count == 0)
         {
@@ -495,7 +495,7 @@ public partial class World
         if (!_myClan.InClan) { RenderBrowseTop(top); return; }
         if (_clanTab != ClanTab.TopClans) return;
 
-        foreach (var c in _clanMemberList.GetChildren()) c.QueueFree();
+        foreach (var c in _clanMemberList.Kids()) c.QueueFree();
         _clanMemberCountLbl.Text = "highest ranked clans on the server";
         if (top.Count == 0)
         {
@@ -523,7 +523,7 @@ public partial class World
 
     private void RenderBrowseTop(List<(int Nation, int Rank, string Name)> top)
     {
-        foreach (var c in _clanBrowseList.GetChildren()) c.QueueFree();
+        foreach (var c in _clanBrowseList.Kids()) c.QueueFree();
         _clanBrowseList.AddChild(UiTheme.Text("Top clans", 13, UiTheme.Gold));
         if (top.Count == 0)
         {
@@ -537,7 +537,7 @@ public partial class World
 
     private void OnClanList(List<ClanBrowseEntry> clans)
     {
-        foreach (var c in _clanBrowseList.GetChildren()) c.QueueFree();
+        foreach (var c in _clanBrowseList.Kids()) c.QueueFree();
         if (clans.Count == 0)
         {
             var e = HudStyle.Label(13); e.Text = "No clans found.";

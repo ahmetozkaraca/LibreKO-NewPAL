@@ -20,45 +20,89 @@ public class VisiblePlayerCapTests : GameTestBase
     [Fact]
     public void EveryoneIsShownWhileTheCrowdFitsTheCap()
     {
-        var chosen = VisibleSetSelector.Select([Candidate(1, 50f), Candidate(2, 10f)], new HashSet<int>(), Cap, Hysteresis);
-
-        chosen.Should().BeEquivalentTo([1, 2]);
+        Chosen([Candidate(1, 50f), Candidate(2, 10f)], []).Should().BeEquivalentTo([1, 2]);
     }
 
     [Fact]
     public void TheNearestPlayersFillTheCap()
     {
-        var chosen = VisibleSetSelector.Select(
-            [Candidate(1, 40f), Candidate(2, 10f), Candidate(3, 30f), Candidate(4, 20f)], new HashSet<int>(), Cap, Hysteresis);
+        Chosen([Candidate(1, 40f), Candidate(2, 10f), Candidate(3, 30f), Candidate(4, 20f)], [])
+            .Should().BeEquivalentTo([2, 4]);
+    }
 
-        chosen.Should().BeEquivalentTo([2, 4]);
+    [Fact]
+    public void TheNearestAreFoundInALargeCrowdWithoutSortingIt()
+    {
+        var crowd = Enumerable.Range(1, 500).Select(id => Candidate(id, (id * 7919 % 500) + 1f)).ToArray();
+
+        var chosen = new List<int>();
+        VisibleSetSelector.Select(crowd, _ => false, 20, Hysteresis, 1f, chosen);
+
+        chosen.Select(index => crowd[index].DistanceSquared).Should().BeEquivalentTo(
+            crowd.Select(candidate => candidate.DistanceSquared).Order().Take(20));
     }
 
     [Fact]
     public void AlwaysShownPlayersAreKeptEvenFarAndBeyondTheCap()
     {
-        var chosen = VisibleSetSelector.Select(
-            [Candidate(1, 40f, always: true), Candidate(2, 10f), Candidate(3, 30f, always: true), Candidate(4, 20f)],
-            new HashSet<int>(), Cap, Hysteresis);
-
-        chosen.Should().BeEquivalentTo([1, 3]);
+        Chosen([Candidate(1, 40f, always: true), Candidate(2, 10f), Candidate(3, 30f, always: true), Candidate(4, 20f)], [])
+            .Should().BeEquivalentTo([1, 3]);
     }
 
     [Fact]
     public void AShownPlayerIsOnlyDisplacedByAClearlyNearerOne()
     {
-        var shown = new HashSet<int> { 1, 2 };
+        HashSet<int> shown = [1, 2];
 
-        VisibleSetSelector.Select([Candidate(1, 10f), Candidate(2, 12f), Candidate(3, 11f)], shown, Cap, Hysteresis)
+        Chosen([Candidate(1, 10f), Candidate(2, 12f), Candidate(3, 11f)], shown)
             .Should().BeEquivalentTo([1, 2], "a small shuffle in distance must not flicker the set");
-        VisibleSetSelector.Select([Candidate(1, 10f), Candidate(2, 12f), Candidate(3, 5f)], shown, Cap, Hysteresis)
+        Chosen([Candidate(1, 10f), Candidate(2, 12f), Candidate(3, 5f)], shown)
             .Should().BeEquivalentTo([1, 3]);
     }
 
     [Fact]
-    public async Task TheRegionListMatchesTheCappedSetAndKeepsClanMates()
+    public void AClanMateRanksNearerButIsNoLongerForcedPastTheCap()
     {
-        using var provider = CappedProvider();
+        VisibleCandidate[] crowd = [Candidate(1, 10f), Candidate(2, 12f), new(3, 30f * 30f, Always: false, Boosted: true)];
+
+        Chosen(crowd, []).Should().BeEquivalentTo([1, 2]);
+        Chosen(crowd, [], boost: 4f).Should().BeEquivalentTo([1, 3]);
+    }
+
+    [Fact]
+    public async Task AnAnnouncedCapIsHonouredUpToTheServerLimitAndDropsTheFarthestWithOut()
+    {
+        using var provider = CreateProvider(
+            _ => { },
+            configureSettings: settings =>
+            {
+                settings.Interest.VisiblePlayerCap = 3;
+                settings.Interest.AnnouncedCapLimit = 3;
+            });
+        var world = new Crowd(provider);
+        var viewer = world.Join(1, ViewerX);
+        var nearest = world.Join(2, ViewerX + 5);
+        var second = world.Join(3, ViewerX + 10);
+        var third = world.Join(4, ViewerX + 20);
+        var visibility = provider.GetRequiredService<IWorldVisibilityService>();
+        viewer.Interest.AnnouncedCap = 50;
+        await visibility.SendRegionUserListAsync(viewer);
+        world.RegionListOf(viewer).Should().BeEquivalentTo([nearest.CharacterId, second.CharacterId, third.CharacterId]);
+        world.Forget(viewer);
+
+        viewer.Interest.AnnouncedCap = 1;
+        visibility.RefreshVisiblePlayers(viewer);
+
+        world.InOutOf(viewer).Should().BeEquivalentTo([
+            ((byte)InOutType.Out, second.CharacterId),
+            ((byte)InOutType.Out, third.CharacterId)]);
+        viewer.Interest.Visible.Contains(nearest.CharacterId).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TheRegionListMatchesTheCappedSetAndRanksClanMatesNearer()
+    {
+        using var provider = CappedProvider(clanBoost: 4f);
         var world = new Crowd(provider);
         var viewer = world.Join(1, ViewerX);
         var nearest = world.Join(2, ViewerX + 5);
@@ -72,6 +116,24 @@ public class VisiblePlayerCapTests : GameTestBase
 
         world.RegionListOf(viewer).Should().BeEquivalentTo([nearest.CharacterId, clanMate.CharacterId]);
         viewer.Interest.Visible.Contains(second.CharacterId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GeneralChatReachesNearbyPlayersEvenOutsideTheCappedSet()
+    {
+        using var provider = CappedProvider();
+        var world = new Crowd(provider);
+        var listener = world.Join(1, ViewerX);
+        world.Join(2, ViewerX + 5);
+        world.Join(3, ViewerX + 10);
+        var speaker = world.Join(4, ViewerX + 20);
+        await provider.GetRequiredService<IWorldVisibilityService>().SendRegionUserListAsync(listener);
+        listener.Interest.Visible.Contains(speaker.CharacterId).Should().BeFalse();
+        world.Forget(listener);
+
+        await provider.GetRequiredService<IChatPacketCoordinator>().HandleAsync(speaker, (byte)ChatType.General, "hello");
+
+        world.Received(listener).Should().Contain(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_CHAT);
     }
 
     [Fact]
@@ -166,7 +228,7 @@ public class VisiblePlayerCapTests : GameTestBase
     }
 
     [Fact]
-    public async Task AnInOutBroadcastSettlesDeferredMovesAndOutForgetsThePlayer()
+    public async Task AWarpSettlesAHeldBackMoveAndOutForgetsThePlayer()
     {
         var clock = new ManualClock();
         using var provider = CreateProvider(
@@ -189,10 +251,12 @@ public class VisiblePlayerCapTests : GameTestBase
         clock.Advance(InterestWorld.BroadcastTick);
         InterestWorld.Move(mover, 98f);
         broadcaster.FlushMovers();
-        mover.Interest.Fanout.Deferred.Should().BeTrue();
+        world.Forget(far);
 
         await visibility.BroadcastUserInOutAsync(mover, InOutType.Warp);
-        mover.Interest.Fanout.Deferred.Should().BeFalse();
+        clock.Advance(TimeSpan.FromSeconds(2));
+        broadcaster.FlushMovers();
+        world.MoversSeenBy(far).Should().BeEmpty("the move held back for a far viewer is from before the warp");
 
         await visibility.BroadcastUserInOutAsync(mover, InOutType.Out);
         far.Interest.Visible.Contains(mover.CharacterId).Should().BeFalse();
@@ -227,7 +291,7 @@ public class VisiblePlayerCapTests : GameTestBase
         broadcaster.RefreshVisiblePlayers();
         world.InOutOf(viewer).Should().BeEmpty();
 
-        clock.Advance(TimeSpan.FromMilliseconds(500));
+        clock.Advance(TimeSpan.FromMilliseconds(1000));
         broadcaster.RefreshVisiblePlayers();
         world.InOutOf(viewer).Should().Equal(
             ((byte)InOutType.Out, leaving.CharacterId),
@@ -319,12 +383,20 @@ public class VisiblePlayerCapTests : GameTestBase
     private static VisibleCandidate Candidate(int characterId, float distance, bool always = false)
         => new(characterId, distance * distance, always);
 
-    private static ServiceProvider CappedProvider() => CreateProvider(
+    private static List<int> Chosen(VisibleCandidate[] candidates, HashSet<int> shown, float boost = 1f)
+    {
+        var chosen = new List<int>();
+        VisibleSetSelector.Select(candidates, shown.Contains, Cap, Hysteresis, boost, chosen);
+        return [.. chosen.Select(index => candidates[index].CharacterId)];
+    }
+
+    private static ServiceProvider CappedProvider(float clanBoost = 1f) => CreateProvider(
         _ => { },
         configureSettings: settings =>
         {
             settings.Interest.VisiblePlayerCap = Cap;
             settings.Interest.CapHysteresis = Hysteresis;
+            settings.Interest.ClanRankBoost = clanBoost;
         });
 
     private sealed class Crowd(IServiceProvider provider)

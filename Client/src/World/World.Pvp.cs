@@ -164,6 +164,7 @@ public partial class World
             _pvpSavedName = true;
             e.NameTag.Modulate = PvpRivalCol;
             e.NameTag.Text = $"⚔ {e.Name}";
+            e.Plate?.Refresh();
         }
 
         _pvpHalo = BuildPvpHalo();
@@ -207,6 +208,7 @@ public partial class World
         {
             e.NameTag.Modulate = _pvpSavedNameCol;
             e.NameTag.Text = e.Name;
+            e.Plate?.Refresh();
         }
         _pvpSavedName = false;
         _pvpMarked = false;

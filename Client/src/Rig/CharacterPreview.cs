@@ -57,7 +57,7 @@ public static partial class CharacterPreview
         var list = new List<MeshInstance3D>();
         void Walk(Node x)
         {
-            foreach (var c in x.GetChildren())
+            foreach (var c in x.Kids())
             {
                 if (c is BoneAttachment3D) continue;
                 if (c is MeshInstance3D mi) list.Add(mi);
@@ -312,20 +312,20 @@ public static partial class CharacterPreview
             for (int s = 0; s < mi.Mesh.GetSurfaceCount(); s++)
                 if (mi.GetActiveMaterial(s) is BaseMaterial3D m && m.CullMode != BaseMaterial3D.CullModeEnum.Disabled)
                     m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-        foreach (var c in n.GetChildren()) ForceDoubleSided(c);
+        foreach (var c in n.Kids()) ForceDoubleSided(c);
     }
 
     private static T? FindFirst<T>(Node n) where T : class
     {
         if (n is T t) return t;
-        foreach (var c in n.GetChildren()) { var r = FindFirst<T>(c); if (r != null) return r; }
+        foreach (var c in n.Kids()) { var r = FindFirst<T>(c); if (r != null) return r; }
         return null;
     }
 
     private static List<T> FindAll<T>(Node n) where T : class
     {
         var outp = new List<T>();
-        void Rec(Node x) { if (x is T t) outp.Add(t); foreach (var c in x.GetChildren()) Rec(c); }
+        void Rec(Node x) { if (x is T t) outp.Add(t); foreach (var c in x.Kids()) Rec(c); }
         Rec(n);
         return outp;
     }

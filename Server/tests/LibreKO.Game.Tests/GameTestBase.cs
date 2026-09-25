@@ -91,6 +91,8 @@ public abstract class GameTestBase
         services.AddSingleton<SessionManager>();
         services.AddSingleton<InterestPolicy>();
         services.AddSingleton<MovementFanout>();
+        services.AddSingleton<WorldEventFanout>();
+        services.AddSingleton<ZoneNoticeLimiter>();
         services.AddSingleton<CharacterPacketMapper>();
         services.AddSingleton<ICharacterStatePersister, CharacterStatePersister>();
         services.AddSingleton<IUserSessionCharacterMapper, UserSessionCharacterMapper>();

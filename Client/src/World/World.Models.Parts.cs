@@ -9,6 +9,9 @@ public partial class World
 {
     private const string CharacterPartDir = "characters";
     private const string ArmorPartDir = "items/armor";
+    private const int FacePart = 4;
+    private const int HairPart = 5;
+    private const int BodyPartSlots = 6;
 
     private static readonly int HelmetGearIndex =
         System.Array.IndexOf(InventoryConstants.VisualSlots, InventoryConstants.Head);
@@ -29,15 +32,15 @@ public partial class World
 
         int grafted = 0, missing = 0;
         string? faceStem = FacePartStem(race, face);
-        if (faceStem != null) { if (GraftPart(parts, 4, faceStem, CharacterPartDir)) grafted++; else missing++; }
+        if (faceStem != null) { if (GraftPart(parts, FacePart, faceStem, CharacterPartDir)) grafted++; else missing++; }
 
         bool helmet = !hideHelmet && gear != null
                       && gear.Length > HelmetGearIndex && gear[HelmetGearIndex] > 0;
         if (!helmet && HairPartStem(race, HairCode.StyleOf(hair)) is { } hairStem
-            && GraftPart(parts, 5, hairStem, CharacterPartDir))
+            && GraftPart(parts, HairPart, hairStem, CharacterPartDir))
         {
             grafted++;
-            if (HairCode.TintOf(hair) is { } tint) CharacterPreview.TintHair(parts[5], tint);
+            if (HairCode.TintOf(hair) is { } tint) CharacterPreview.TintHair(parts[HairPart], tint);
         }
 
         if (gear != null)
@@ -63,30 +66,9 @@ public partial class World
     private bool GraftPart(System.Collections.Generic.Dictionary<int, MeshInstance3D> parts, int partNode, string stem, string dir)
     {
         if (!parts.TryGetValue(partNode, out var target)) return false;
-        string resPath = PartPath(dir, stem);
-
-        if (!_partCache.TryGetValue(resPath, out var c))
-        {
-            Mesh? m = null; Skin? sk = null;
-            if (SceneNow(resPath) is { } scene)
-            {
-                var inst = scene.Instantiate<Node3D>();
-                var src = FindFirst<MeshInstance3D>(inst);
-                if (src?.Mesh != null)
-                {
-                    m = src.Mesh; sk = src.Skin;
-                    target.Mesh = m; target.Skin = sk;
-                    ForceDoubleSided(target);
-                }
-                inst.QueueFree();
-            }
-            c = (m, sk);
-            _partCache[resPath] = c;
-        }
-
-        if (c.Mesh == null) return false;
-        target.Mesh = c.Mesh;
-        target.Skin = c.Skin;
+        if (PartMesh(PartPath(dir, stem)) is not { } part) return false;
+        target.Mesh = part.Mesh;
+        target.Skin = part.Skin;
         target.Visible = true;
         target.MaterialOverlay = null;
         return true;

@@ -59,7 +59,7 @@ public partial class World
             var e = kv.Value;
             if (e.IsNpc || e.Dead || kv.Key == _myId) continue;
             if (_self == null) break;
-            float d = e.Body.Position.DistanceTo(_self.Position);
+            float d = e.Pos.DistanceTo(_self.Position);
             if (d < bestD) { bestD = d; bestId = kv.Key; }
         }
         if (bestId < 0) { Chat.Info("No player nearby to challenge."); return; }

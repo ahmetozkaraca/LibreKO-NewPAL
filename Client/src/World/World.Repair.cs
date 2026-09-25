@@ -126,7 +126,7 @@ public partial class World
 
     private void RefreshRepairList()
     {
-        foreach (var c in _repairList.GetChildren()) c.QueueFree();
+        foreach (var c in _repairList.Kids()) c.QueueFree();
         int n = 0;
         long total = 0;
         foreach (int abs in RepairableSlots())

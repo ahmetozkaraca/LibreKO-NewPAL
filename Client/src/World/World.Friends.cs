@@ -132,7 +132,7 @@ public partial class World
 
     private void RefreshFriends()
     {
-        foreach (var c in _friendsList.GetChildren()) c.QueueFree();
+        foreach (var c in _friendsList.Kids()) c.QueueFree();
         int online = 0;
         _friends.Sort((a, b) => b.Status.CompareTo(a.Status));
         foreach (var f in _friends)

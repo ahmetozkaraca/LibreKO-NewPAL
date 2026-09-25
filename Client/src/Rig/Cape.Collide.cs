@@ -49,9 +49,9 @@ public partial class Cape : MeshInstance3D
         Collect(attachment, Transform3D.Identity);
         void Collect(Node parent, Transform3D transform)
         {
-            foreach (var child in parent.GetChildren())
+            foreach (var child in parent.Kids())
             {
-                if (child is FxInstance or FxWeaponGlow or FxMesh or GpuParticles3D or ItemShineDriver
+                if (child is FxInstance or FxWeaponGlow or GpuParticles3D or ItemShineDriver
                     or WeaponTrail or Node3D { TopLevel: true }) continue;
                 var local = child is Node3D nd ? transform * nd.Transform : transform;
                 if (child is MeshInstance3D { Mesh: { } mesh, Visible: true })

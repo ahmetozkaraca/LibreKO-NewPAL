@@ -22,6 +22,7 @@ public class MagicPacketCoordinator(
     IMagicCostService magicCostService,
     IMagicTargetingService magicTargetingService,
     IViolationMonitor violationMonitor,
+    WorldEventFanout worldEvents,
     TimeProvider timeProvider,
     ILogger<MagicPacketCoordinator> logger) : IMagicPacketCoordinator
 {
@@ -85,7 +86,7 @@ public class MagicPacketCoordinator(
                 await HandleEffectingAsync(session, magic, targetId);
                 break;
             case MagicProcessOpcode.Fail:
-                await AbortAsync(session, magic);
+                Abort(session, magic);
                 break;
             case MagicProcessOpcode.Cancel:
             case MagicProcessOpcode.SkillValueUpdate:
@@ -126,15 +127,13 @@ public class MagicPacketCoordinator(
         session.CombatActions.CastBindings[magic.Id] = target.Binding;
         MarkCombatAction(session);
 
-        await sessionManager.Regions.SendToRegion(
+        worldEvents.Magic(
             session,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Casting,
-                magic.Id,
-                session.CharacterId,
-                target.Binding.TargetId,
-                target.Binding.Data),
-            excludeSender: false);
+            MagicProcessOpcode.Casting,
+            magic.Id,
+            session.CharacterId,
+            target.Binding.TargetId,
+            target.Binding.Data);
     }
 
     private async Task HandleFlyingAsync(UserSession session, MagicData magic, int targetId)
@@ -175,15 +174,13 @@ public class MagicPacketCoordinator(
             MarkCombatAction(session);
         }
 
-        await sessionManager.Regions.SendToRegion(
+        worldEvents.Magic(
             session,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Flying,
-                magic.Id,
-                session.CharacterId,
-                binding.TargetId,
-                binding.Data),
-            excludeSender: false);
+            MagicProcessOpcode.Flying,
+            magic.Id,
+            session.CharacterId,
+            binding.TargetId,
+            binding.Data);
     }
 
     private async Task HandleEffectingAsync(UserSession session, MagicData magic, int targetId)
@@ -255,20 +252,19 @@ public class MagicPacketCoordinator(
             session, magic, magic.Id, hit.Binding.TargetId, [.. hit.Binding.Data], MagicCharge.Prepaid);
     }
 
-    private async Task AbortAsync(UserSession session, MagicData magic)
+    private void Abort(UserSession session, MagicData magic)
     {
         session.CombatActions.CastBindings.TryGetValue(magic.Id, out var binding);
         if (!AbandonCast(session, magic.Id))
             return;
 
-        await sessionManager.Regions.SendToRegion(
+        worldEvents.Magic(
             session,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Fail,
-                magic.Id,
-                session.CharacterId,
-                binding?.TargetId ?? NoTarget),
-            excludeSender: true);
+            MagicProcessOpcode.Fail,
+            magic.Id,
+            session.CharacterId,
+            binding?.TargetId ?? NoTarget,
+            includeSubject: false);
     }
 
     private async Task RefuseReleaseAsync(UserSession session, MagicData magic)

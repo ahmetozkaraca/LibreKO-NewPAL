@@ -23,6 +23,12 @@ public sealed class MovementFanout(SessionManager sessionManager, InterestPolicy
         }
 
         var now = policy.Now;
+        if (policy.CapsPlayers)
+        {
+            FlushToViewers(now);
+            return;
+        }
+
         var singles = new SingleMoves();
         foreach (var mover in sessionManager.GetAll())
         {
@@ -40,6 +46,7 @@ public sealed class MovementFanout(SessionManager sessionManager, InterestPolicy
         using var scope = fanout.Enter();
         mover.MovePending = false;
         fanout.Settle();
+        mover.Interest.Publish(new PublishedMove(PlayerMoveOf(mover), settled: true));
         if (!policy.BatchesMovement)
             return;
 
@@ -68,6 +75,71 @@ public sealed class MovementFanout(SessionManager sessionManager, InterestPolicy
             viewer.Interest.Outbox.Flush((fanout: this, viewer, singles), static (state, players, npcs) =>
                 state.fanout.SendBatch(state.viewer, players, npcs, state.singles));
     }
+
+    private void FlushToViewers(long now)
+    {
+        var viewers = sessionManager.Snapshot();
+        foreach (var mover in viewers)
+            PublishPending(mover);
+
+        CatchUpNpcs(now);
+        Parallel.ForEach(viewers, viewer => FanOutTo(viewer, now));
+    }
+
+    private static void PublishPending(UserSession mover)
+    {
+        if (!mover.MovePending)
+            return;
+
+        using var scope = mover.Interest.Fanout.Enter();
+        if (!mover.MovePending)
+            return;
+
+        mover.MovePending = false;
+        if (mover.Hp > 0)
+            mover.Interest.Publish(new PublishedMove(PlayerMoveOf(mover), settled: false));
+    }
+
+    private void FanOutTo(UserSession viewer, long now)
+    {
+        if (!RegionManager.IsInWorld(viewer) || policy.Congested(viewer))
+            return;
+
+        var batches = policy.BatchesMovement && viewer.Interest.AcceptsMoveBatch;
+        viewer.Interest.Visible.Visit(new ViewerPass(policy, viewer, now, batches), DeliverTo);
+        if (batches)
+            viewer.Interest.Outbox.Flush((fanout: this, viewer), static (state, players, npcs) =>
+                state.fanout.SendBatch(state.viewer, players, npcs, singles: null));
+    }
+
+    private static void DeliverTo(in ViewerPass pass, UserSession mover, ref MoveDelivery delivery)
+    {
+        var published = mover.Interest.Published;
+        if (published == null || ReferenceEquals(published, delivery.Sent))
+            return;
+
+        var viewer = pass.Viewer;
+        if (published.Settled || mover.Hp <= 0 || !StealthSight.CanSee(viewer, mover))
+        {
+            delivery.Sent = published;
+            return;
+        }
+
+        var policy = pass.Policy;
+        var interval = published.Stops || !policy.TiersMovement
+            ? InterestPolicy.EveryUpdate
+            : policy.IntervalFor(viewer, mover, pass.Now);
+        if (!InterestPolicy.TryClaim(ref delivery.DueAt, interval, pass.Now))
+            return;
+
+        delivery.Sent = published;
+        if (pass.Batches)
+            viewer.Interest.Outbox.Add(published.Move);
+        else
+            _ = viewer.Client.SendPacket(published.Single);
+    }
+
+    private readonly record struct ViewerPass(InterestPolicy Policy, UserSession Viewer, long Now, bool Batches);
 
     private void BroadcastPendingPlayers()
     {
@@ -115,9 +187,7 @@ public sealed class MovementFanout(SessionManager sessionManager, InterestPolicy
             {
                 var interval = stops
                     ? InterestPolicy.EveryUpdate
-                    : policy.IntervalFor(
-                        Reach.DistanceSquared(viewer.X, viewer.Z, mover.X, mover.Z),
-                        policy.IsFullRate(viewer, mover, now));
+                    : policy.IntervalFor(viewer, mover, now);
                 var claim = fanout.Claim(viewer.CharacterId, interval, now);
                 deferred |= claim == MoveClaim.NotDue;
                 if (claim != MoveClaim.Due)
@@ -194,13 +264,15 @@ public sealed class MovementFanout(SessionManager sessionManager, InterestPolicy
         UserSession viewer,
         List<MoveBatchPacketWriter.PlayerMove> players,
         List<MoveBatchPacketWriter.NpcMove> npcs,
-        SingleMoves singles)
+        SingleMoves? singles)
     {
         players.RemoveAll(_playerGone);
         npcs.RemoveAll(_npcGone);
         if (players.Count + npcs.Count == 1)
         {
-            _ = viewer.Client.SendPacket(players.Count == 1 ? singles.For(players[0]) : singles.For(npcs[0]));
+            _ = viewer.Client.SendPacket(players.Count == 1
+                ? singles?.For(players[0]) ?? MoveBatchPacketWriter.Single(players[0])
+                : singles?.For(npcs[0]) ?? MoveBatchPacketWriter.Single(npcs[0]));
             return;
         }
 

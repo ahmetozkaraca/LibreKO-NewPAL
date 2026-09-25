@@ -1,24 +1,48 @@
-﻿namespace LibreKO.Network;
+﻿using System.Diagnostics;
+
+namespace LibreKO.Network;
 
 public partial class Net
 {
     private const byte ClientSettingsSubCapabilities = 4;
-    private const int PlayerMoveEntryBytes =
-        sizeof(int) + sizeof(ushort) + sizeof(ushort) + sizeof(ushort) + sizeof(short) + sizeof(byte);
-    private const int NpcMoveEntryBytes =
-        sizeof(byte) + sizeof(int) + sizeof(short) + sizeof(short) + sizeof(short) + sizeof(ushort);
+    private const byte ClientSettingsSubVisibleCap = 5;
+    private const double VisibleCapAnnounceMs = 1000.0;
+
+    private readonly VisibleCapAnnouncer _visibleCap =
+        new(Stopwatch.GetTimestamp, ToTicks(VisibleCapAnnounceMs));
 
     private void HandleMoveBatch(Packet p)
     {
-        MoveBatchReader.ForEachEntry(p, PlayerMoveEntryBytes, HandleMove);
-        MoveBatchReader.ForEachEntry(p, NpcMoveEntryBytes, HandleNpcMove);
+        if (p.Decoded is MoveBatchFrame frame)
+        {
+            for (int i = 0; i < frame.Count; i++)
+                RaiseMove(frame.IdAt(i), frame.MoveAt(i));
+            return;
+        }
+
+        MoveBatchReader.ForEachEntry(p, MoveWire.PlayerEntryBytes, HandleMove);
+        MoveBatchReader.ForEachEntry(p, MoveWire.NpcEntryBytes, HandleNpcMove);
     }
 
-    public void SendMoveBatchSupport()
+    public void SendClientCapabilities()
     {
         var p = new Packet(GameOpcodes.GS_CLIENT_SETTINGS);
         p.WriteByte(ClientSettingsSubCapabilities);
-        p.WriteUInt((uint)ClientCapabilities.MoveBatch);
+        p.WriteUInt((uint)(ClientCapabilities.MoveBatch | ClientCapabilities.EffectBatch));
+        _conn.Send(p);
+        _visibleCap.Restart();
+        AnnounceVisibleCap();
+    }
+
+    private void OnCrowdSettingsChanged() => _visibleCap.Want(CrowdSettings.MaxVisiblePlayers);
+
+    private void AnnounceVisibleCap()
+    {
+        if (MyCharId == 0 || !_conn.Connected || !_visibleCap.TryTake(out int cap)) return;
+
+        var p = new Packet(GameOpcodes.GS_CLIENT_SETTINGS);
+        p.WriteByte(ClientSettingsSubVisibleCap);
+        p.WriteUShort((ushort)cap);
         _conn.Send(p);
     }
 }

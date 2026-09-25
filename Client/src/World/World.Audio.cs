@@ -6,6 +6,8 @@ namespace LibreKO;
 public partial class World
 {
     private const float FootstepEntityDist = 22f;
+    private const float StrikeEntityDist = 40f;
+    private const int AnimEventEntities = 12;
     private const int SoundSlots = 2;
 
     private readonly Dictionary<Node3D, AudioStreamPlayer3D> _fxAmbient = new();
@@ -14,6 +16,8 @@ public partial class World
     private double _selfStepPos;
     private int _selfStepPhase;
     private int _strikeTargetSelf = -1;
+    private readonly NearestSet<Ent> _animEventNear = new(AnimEventEntities);
+    private ulong _animEventFrame;
 
     private void BuildAudio()
     {
@@ -78,7 +82,7 @@ public partial class World
     private void PlayEntitySound(Ent e, int soundId)
     {
         if (soundId == 0 || !GodotObject.IsInstanceValid(e.Body)) return;
-        Audio.Play(soundId, e.Body.GlobalPosition);
+        Audio.Play(soundId, e.Pos);
     }
 
     private static int Pick(int a, int b) => b != 0 && GD.Randf() < 0.5f ? b : a != 0 ? a : b;
@@ -114,9 +118,9 @@ public partial class World
         else if (_ents.TryGetValue(actorId, out var a)) a.StrikeTarget = targetId;
     }
 
-    private void MiningStrike(Node3D body)
+    private void MiningStrike(Transform3D body)
     {
-        Vector3 at = body.GlobalPosition - body.GlobalTransform.Basis.Z * MiningStrikeReach;
+        Vector3 at = body.Origin - body.Basis.Z * MiningStrikeReach;
         if (FxGroundHeight(at.X, at.Z) is { } groundY) at.Y = groundY;
         if (Fx.NameForId(MiningStrikeFx) is { } name)
             Fx.Spawn(name, this, at, oneShot: true);
@@ -129,8 +133,8 @@ public partial class World
         if (_strikeTargetSelf < 0) return;
         if (!_ents.TryGetValue(_strikeTargetSelf, out var v)) return;
         if (!GodotObject.IsInstanceValid(v.Body) || v.Dead) return;
-        SpawnHitImpact(v, v.Body.GlobalPosition - _self.GlobalPosition, SelfWeaponItem());
-        AudioWeaponImpact(_self.GlobalPosition, v.Body.GlobalPosition);
+        SpawnHitImpact(v, v.Pos - _self.GlobalPosition, SelfWeaponItem());
+        AudioWeaponImpact(_self.GlobalPosition, v.Pos);
     }
 
     private void EntityStrike(Ent attacker)
@@ -139,8 +143,8 @@ public partial class World
         if (!_ents.TryGetValue(attacker.StrikeTarget, out var v)) return;
         if (!GodotObject.IsInstanceValid(v.Body) || v.Dead) return;
         int weapon = HeldWeapon(attacker.Gear);
-        SpawnHitImpact(v, (v.Body.GlobalPosition - attacker.Body.GlobalPosition).Normalized(), weapon);
-        AudioWeaponImpact(attacker.Body.GlobalPosition, v.Body.GlobalPosition);
+        SpawnHitImpact(v, (v.Pos - attacker.Pos).Normalized(), weapon);
+        AudioWeaponImpact(attacker.Pos, v.Pos);
     }
 
     private const float ImpactSoundPullback = 6.0f;
@@ -203,18 +207,37 @@ public partial class World
             clip = null;
             return default;
         }
-        double pos = anim.CurrentAnimationPosition;
-        if (track.Plays != plays || !string.Equals(track.Playing, clip, System.StringComparison.Ordinal))
+        return AnimEventCrossings(track.Clips, track.Playing, track.Plays, anim.CurrentAnimationPosition,
+                                  ref clip, ref plays, ref prev);
+    }
+
+    private static AnimBeats CrowdEventCrossings(Ent e, double now)
+    {
+        var model = e.CrowdModel!;
+        var assigned = e.Motion.Assigned;
+        if (assigned.Key < 0)
         {
-            clip = track.Playing;
-            plays = track.Plays;
+            e.StepClip = null;
+            return default;
+        }
+        return AnimEventCrossings(model.Clips, model.Names[assigned.Key], e.Motion.Plays, e.Motion.Position(now),
+                                  ref e.StepClip, ref e.StepPlays, ref e.StepPos);
+    }
+
+    private static AnimBeats AnimEventCrossings(AnimClips clips, string playing, int playCount, double pos,
+                                                ref string? clip, ref int plays, ref double prev)
+    {
+        if (playCount != plays || !string.Equals(playing, clip, System.StringComparison.Ordinal))
+        {
+            clip = playing;
+            plays = playCount;
             prev = pos;
             return default;
         }
 
         double last = prev;
         prev = pos;
-        if (!track.Clips.ByName.TryGetValue(track.Playing, out var meta)) return default;
+        if (!clips.ByName.TryGetValue(playing, out var meta)) return default;
 
         int swings = 0, strikes = 0;
         for (int slot = 0; slot < SoundSlots; slot++)
@@ -234,7 +257,7 @@ public partial class World
 
         if (_gathering && !_gatherFishing)
         {
-            for (int i = 0; i < beats.Strikes; i++) MiningStrike(_self);
+            for (int i = 0; i < beats.Strikes; i++) MiningStrike(_self.GlobalTransform);
             return;
         }
 
@@ -266,20 +289,35 @@ public partial class World
         return (phase % 3) switch { 0 => s.Run1, 1 => s.Run2, _ => s.Run3 };
     }
 
-    private static bool NeedsAnimEvents(Ent e, double now, Vector3 selfPos) =>
-        e.Anim != null && !e.AnimPaused
-        && ((e.Gathering && !e.GatherFishing) || EntityStriking(e, now)
-            || (EntityMoving(e) && e.Pos.DistanceSquaredTo(selfPos) <= FootstepEntityDist * FootstepEntityDist));
+    private bool NeedsAnimEvents(Ent e, double now, Vector3 selfPos)
+    {
+        if (_animEventFrame != _entityFrame)
+        {
+            _animEventFrame = _entityFrame;
+            _animEventNear.Commit();
+        }
+        if (e.Anim != null ? e.AnimPaused : !InCrowd(e)) return false;
+        bool acting = (e.Gathering && !e.GatherFishing) || EntityStriking(e, now);
+        if (!acting && !EntityMoving(e)) return false;
+        float reach = acting ? StrikeEntityDist : FootstepEntityDist;
+        float distance2 = e.Pos.DistanceSquaredTo(selfPos);
+        if (distance2 > reach * reach) return false;
+        _animEventNear.Offer(e, distance2);
+        return _animEventNear.Contains(e);
+    }
 
     private void AudioEntityStepTick(Ent e, double now)
     {
         if (!GodotObject.IsInstanceValid(e.Body)) return;
-        var beats = AnimEventCrossings(e.Anim, ref e.StepClip, ref e.StepPlays, ref e.StepPos);
+        var beats = e.Anim != null
+            ? AnimEventCrossings(e.Anim, ref e.StepClip, ref e.StepPlays, ref e.StepPos)
+            : CrowdEventCrossings(e, now);
         if (beats.None) return;
 
         if (e.Gathering && !e.GatherFishing)
         {
-            for (int i = 0; i < beats.Strikes; i++) MiningStrike(e.Body);
+            var at = new Transform3D(Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(e.Yaw), 0f)), e.Pos);
+            for (int i = 0; i < beats.Strikes; i++) MiningStrike(at);
             return;
         }
 

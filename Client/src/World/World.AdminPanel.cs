@@ -372,7 +372,7 @@ public partial class World
             $"   ·   {CharacterClassCatalog.TierName(_admState.Class)}" +
             $"   ·   {Nations.Name(_admState.Nation)}";
 
-        foreach (Node child in _admClassList.GetChildren()) child.QueueFree();
+        foreach (Node child in _admClassList.Kids()) child.QueueFree();
 
         if (_admState.ClassOptions is not { Length: > 0 })
         {

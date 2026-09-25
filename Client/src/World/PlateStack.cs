@@ -4,76 +4,40 @@ namespace LibreKO;
 
 public sealed class PlateStack
 {
-    private readonly Label3D _name;
-    private readonly Node _parent;
-
-    private Label3D? _title;
-    private Label3D? _clan;
-    private bool _visible;
+    private readonly Plate? _plate;
 
     public PlateStack(Label3D name)
     {
-        _name = name;
-        _parent = name.GetParent();
-        _visible = name.Visible;
+        _plate = (name as PlateLabel)?.Plate;
+        if (_plate != null) PlateBatch.SyncName(_plate);
     }
-
-    public Label3D Name => _name;
 
     public void SetTitle(string text)
     {
-        _title = Set(_title, text, NamePlate.MakeTitle);
-        Layout();
+        if (_plate == null) return;
+        PlateBatch.SyncName(_plate);
+        PlateBatch.SetTitle(_plate, text);
     }
 
     public void SetClan(string text)
     {
-        _clan = Set(_clan, text, NamePlate.MakeClan);
-        Layout();
+        if (_plate == null) return;
+        PlateBatch.SyncName(_plate);
+        PlateBatch.SetClan(_plate, text);
     }
 
-    public void SetVisible(bool visible)
+    public void Refresh()
     {
-        if (_visible == visible) return;
-        _visible = visible;
-        _name.Visible = visible;
-        if (_title != null) _title.Visible = visible;
-        if (_clan != null) _clan.Visible = visible;
+        if (_plate != null) PlateBatch.SyncName(_plate);
     }
 
-    private Label3D? Set(Label3D? label, string text, System.Func<string, float, Label3D> make)
+    public void SetHp(float fraction)
     {
-        if (text.Length == 0)
-        {
-            if (label != null && GodotObject.IsInstanceValid(label)) label.QueueFree();
-            label = null;
-        }
-        else if (label == null || !GodotObject.IsInstanceValid(label))
-        {
-            label = make(text, _name.Position.Y);
-            label.Position = _name.Position;
-            label.Visible = _visible;
-            _parent.AddChild(label);
-        }
-        else
-        {
-            label.Text = text;
-        }
-
-        return label;
+        if (_plate != null) _plate.Hp = Mathf.Clamp(fraction, 0f, 1f);
     }
 
-    private void Layout()
+    public void Drive(Vector3 origin, float alpha, bool showName, bool showHp)
     {
-        int line = 1;
-        foreach (var label in new[] { _title, _clan })
-        {
-            if (label == null || !GodotObject.IsInstanceValid(label)) continue;
-            int priority = NamePlate.StackPriority + line * 2;
-            label.Offset = new Vector2(0f, line * NamePlate.LinePx);
-            label.RenderPriority = priority;
-            label.OutlineRenderPriority = priority - 1;
-            line++;
-        }
+        if (_plate != null) PlateBatch.Drive(_plate, origin, alpha, showName, showHp);
     }
 }

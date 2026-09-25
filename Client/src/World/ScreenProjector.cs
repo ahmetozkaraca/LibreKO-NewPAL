@@ -12,6 +12,9 @@ public readonly struct ScreenProjector
     private readonly Vector3 _eye;
     private readonly Vector3 _forward;
     private readonly float _near;
+    private readonly Vector4 _clipX;
+    private readonly Vector4 _clipY;
+    private readonly Vector4 _clipW;
 
     public ScreenProjector(Transform3D cameraTransform, Transform3D cameraGlobal, Projection projection,
         Vector2 viewport, float near)
@@ -22,20 +25,27 @@ public readonly struct ScreenProjector
         _eye = cameraGlobal.Origin;
         _forward = -cameraGlobal.Basis.Z.Normalized();
         _near = near;
+        var combined = projection * new Projection(_toView);
+        _clipX = new Vector4(combined.X.X, combined.Y.X, combined.Z.X, combined.W.X);
+        _clipY = new Vector4(combined.X.Y, combined.Y.Y, combined.Z.Y, combined.W.Y);
+        _clipW = new Vector4(combined.X.W, combined.Y.W, combined.Z.W, combined.W.W);
     }
 
     public Vector3 Eye => _eye;
 
-    public bool IsBehind(Vector3 world) => _forward.Dot(world - _eye) < _near;
+    public float Depth(Vector3 world) => _forward.Dot(world - _eye);
+
+    public bool IsBehind(Vector3 world) => Depth(world) < _near;
 
     public Vector2 Project(Vector3 world)
     {
-        var view = _toView * world;
-        var clip = _projection * new Vector4(view.X, view.Y, view.Z, 1f);
+        float w = Row(_clipW, world);
         return new Vector2(
-            (clip.X / clip.W * NdcHalf + NdcHalf) * _viewport.X,
-            (-clip.Y / clip.W * NdcHalf + NdcHalf) * _viewport.Y);
+            (Row(_clipX, world) / w * NdcHalf + NdcHalf) * _viewport.X,
+            (-Row(_clipY, world) / w * NdcHalf + NdcHalf) * _viewport.Y);
     }
+
+    private static float Row(Vector4 row, Vector3 p) => row.X * p.X + row.Y * p.Y + row.Z * p.Z + row.W;
 
     public bool MayCover(Vector3 center, float radius, Vector2 point, float margin)
     {

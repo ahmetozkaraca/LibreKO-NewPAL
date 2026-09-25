@@ -42,7 +42,7 @@ public partial class Cape : MeshInstance3D
             Candidates.Add(new ClothCandidate(distanceSq, eligible, cape._simulating, cape._highDetail));
         }
         if (_chosen.Length < Candidates.Count) _chosen = new bool[Candidates.Count];
-        CapeBudget.Choose(Candidates, _chosen, Ranked);
+        CapeBudget.Choose(Candidates, CrowdSettings.SimulatedCapes, _chosen, Ranked);
         for (int i = 0; i < Candidates.Count; i++)
             if (IsInstanceValid(Live[i]) && !Live[i].IsQueuedForDeletion()) Live[i].SetSimulated(_chosen[i]);
     }

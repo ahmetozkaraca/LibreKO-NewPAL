@@ -20,7 +20,7 @@ public partial class World
         EnsureQuestTargetWindow();
         _questTargetWindow!.Title = target.QuestTitle.Length > 0 ? target.QuestTitle : target.Target;
 
-        foreach (var child in _questTargetText!.GetChildren()) { _questTargetText.RemoveChild(child); child.QueueFree(); }
+        foreach (var child in _questTargetText!.Kids()) { _questTargetText.RemoveChild(child); child.QueueFree(); }
         var name = target.About.Length > 0 ? target.About.Split('\n', 2)[0] : target.Target;
         var lore = target.About.Contains('\n') ? target.About.Split('\n', 2)[1] : "";
         var heading = UiTheme.Text(name, 15, UiTheme.GoldBright);
@@ -84,7 +84,7 @@ public partial class World
         }
 
         var body = _questReceiptWindow.Body;
-        foreach (var child in body.GetChildren()) { body.RemoveChild(child); child.QueueFree(); }
+        foreach (var child in body.Kids()) { body.RemoveChild(child); child.QueueFree(); }
         body.AddThemeConstantOverride("separation", 8);
         body.AddChild(UiTheme.Text(
             _questStrings.TryGetValue(receipt.QuestId, out var strings) ? strings.Title : "Quest complete",

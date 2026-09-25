@@ -104,6 +104,27 @@ public class PacketTests
     }
 
     [Fact]
+    public void SkippingStopsAtTheEndWithoutCopying()
+    {
+        var p = new Packet(GameOpcodes.GS_ATTACK);
+        p.WriteInt(1);
+        p.WriteInt(2);
+
+        p.Skip(sizeof(int));
+        Assert.Equal(2, p.ReadInt());
+        p.Skip(sizeof(int));
+        Assert.Equal(0, p.RemainingBytes);
+    }
+
+    [Fact]
+    public void AFramedSendCarriesHeaderLengthBodyAndTail()
+    {
+        var frame = FramedConn.Frame([7, 8, 9]);
+
+        Assert.Equal(new byte[] { 0xAA, 0x55, 3, 0, 7, 8, 9, 0x55, 0xAA }, frame);
+    }
+
+    [Fact]
     public void ReadingPastTheEndThrows()
     {
         var p = new Packet(GameOpcodes.GS_ATTACK);

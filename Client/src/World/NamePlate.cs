@@ -18,12 +18,12 @@ public static class NamePlate
     public const float MapObjectRange = 80f;
     private const float MapObjectFade = 15f;
 
-    private static readonly float Pixels =
+    public static readonly float Pixels =
         ReferenceHalfFovTan / (ReferenceViewportHeight * 0.5f);
 
     public static Label3D MapObject(string name)
     {
-        var label = Make(name, 0f);
+        var label = Standalone(name, 0f);
         label.VisibilityRangeEnd = MapObjectRange;
         label.VisibilityRangeEndMargin = MapObjectFade;
         label.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
@@ -31,26 +31,21 @@ public static class NamePlate
     }
 
     public const int SmallFontPx = 10;
-    public static float LinePx => 13f * Config.NamePlateScale;
+    public static float LinePx => Mathf.Round(13f * Config.NamePlateScale);
     public const int StackPriority = 4;
 
     public static readonly Color TitleColor = Color.Color8(236, 217, 166);
     public static readonly Color ClanColor = Color.Color8(226, 62, 52);
 
-    public static Label3D MakeTitle(string title, float y) => Small(title, y, TitleColor);
-
-    public static Label3D MakeClan(string clan, float y) => Small(clan, y, ClanColor);
-
-    private static Label3D Small(string text, float y, Color color)
+    public static Label3D Make(string name, float y) => new PlateLabel
     {
-        var label = Make(text, y);
-        label.FontSize = Scaled(SmallFontPx);
-        label.SetMeta(BaseMeta, SmallFontPx);
-        label.Modulate = color;
-        return label;
-    }
+        Text = name,
+        Position = new Vector3(0, y, 0),
+        Modulate = Colors.White,
+        Visible = false,
+    };
 
-    public static Label3D Make(string name, float y)
+    private static Label3D Standalone(string name, float y)
     {
         var label = new Label3D
         {
@@ -70,10 +65,11 @@ public static class NamePlate
         return label;
     }
 
-    private static int Scaled(int basePx) => Mathf.RoundToInt(basePx * Config.NamePlateScale);
+    public static int Scaled(int basePx) => Mathf.RoundToInt(basePx * Config.NamePlateScale);
 
     public static void Rescale()
     {
+        PlateBatch.Rescale();
         if (Engine.GetMainLoop() is not SceneTree tree)
             return;
         foreach (var node in tree.GetNodesInGroup(Group))

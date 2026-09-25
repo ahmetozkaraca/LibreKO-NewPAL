@@ -71,6 +71,9 @@ public partial class SceneryBuilder : Node3D
 
     public bool DistanceCulling = true;
     public float ViewDistance = Config.ViewDistance;
+    public float Detail = Config.ObjectDetail;
+
+    private float Reach => ViewDistance * Detail;
 
     public static Transform3D PlacementTransform(Terrain terrain, Vector3 koPos, Quaternion koRot, Vector3 scale)
     {
@@ -323,17 +326,18 @@ public partial class SceneryBuilder : Node3D
     private void Cull(GeometryInstance3D node, float baseDistance, float pad)
     {
         if (!DistanceCulling) return;
-        node.VisibilityRangeEnd = baseDistance * ViewDistance + pad;
+        node.VisibilityRangeEnd = baseDistance * Reach + pad;
         node.VisibilityRangeEndMargin = RenderRange.Hysteresis;
         node.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
         _culled.Add(new Culled(node, baseDistance, pad));
     }
 
-    public void ApplyViewDistance(float viewDistance)
+    public void ApplyViewDistance(float viewDistance, float detail)
     {
         ViewDistance = viewDistance;
+        Detail = detail;
         foreach (var c in _culled)
-            if (IsInstanceValid(c.Node)) c.Node.VisibilityRangeEnd = c.BaseDistance * viewDistance + c.Pad;
+            if (IsInstanceValid(c.Node)) c.Node.VisibilityRangeEnd = c.BaseDistance * Reach + c.Pad;
         ApplyDither();
     }
 
@@ -342,7 +346,7 @@ public partial class SceneryBuilder : Node3D
         foreach (var a in _animated)
         {
             if (!IsInstanceValid(a.Player)) continue;
-            float range = a.BaseDistance * ViewDistance + a.Pad + RenderRange.Hysteresis;
+            float range = a.BaseDistance * Reach + a.Pad + RenderRange.Hysteresis;
             bool near = a.Origin.DistanceSquaredTo(camera) <= range * range;
             if (a.Player.Active != near) a.Player.Active = near;
         }
@@ -413,7 +417,7 @@ public partial class SceneryBuilder : Node3D
 
     private void SetDither(BaseMaterial3D material)
     {
-        float start = SmallCullDist * ViewDistance;
+        float start = SmallCullDist * Reach;
         material.DistanceFadeMaxDistance = start;
         material.DistanceFadeMinDistance = start + DitherBand;
     }
@@ -427,7 +431,7 @@ public partial class SceneryBuilder : Node3D
     private void ConfigureMaterials(Node node)
     {
         if (node is MeshInstance3D { Mesh: { } mesh }) ConfigureMaterials(mesh);
-        foreach (Node child in node.GetChildren())
+        foreach (Node child in node.Kids())
             ConfigureMaterials(child);
     }
 
@@ -506,7 +510,7 @@ public partial class SceneryBuilder : Node3D
                 if (!mi.Position.IsEqualApprox(Vector3.Zero))
                     pivotedMesh = true;
             }
-            foreach (Node child in current.GetChildren())
+            foreach (Node child in current.Kids())
                 Visit(child);
         }
         Visit(node);
@@ -524,10 +528,10 @@ public partial class SceneryBuilder : Node3D
                 var box = xform * mesh.GetAabb();
                 total = total?.Merge(box) ?? box;
             }
-            foreach (Node child in node.GetChildren())
+            foreach (Node child in node.Kids())
                 Visit(child, xform);
         }
-        foreach (Node child in root.GetChildren())
+        foreach (Node child in root.Kids())
             Visit(child, Transform3D.Identity);
         return total ?? new Aabb();
     }
@@ -535,7 +539,7 @@ public partial class SceneryBuilder : Node3D
     private static T? FindFirst<T>(Node node) where T : class
     {
         if (node is T match) return match;
-        foreach (Node child in node.GetChildren())
+        foreach (Node child in node.Kids())
             if (FindFirst<T>(child) is { } found) return found;
         return null;
     }
@@ -546,7 +550,7 @@ public partial class SceneryBuilder : Node3D
         void Walk(Node n)
         {
             if (n is T t) list.Add(t);
-            foreach (Node c in n.GetChildren()) Walk(c);
+            foreach (Node c in n.Kids()) Walk(c);
         }
         Walk(node);
         return list;
@@ -555,7 +559,7 @@ public partial class SceneryBuilder : Node3D
     private static Mesh? FindFirstMesh(Node node)
     {
         if (node is MeshInstance3D { Mesh: { } mesh }) return mesh;
-        foreach (Node child in node.GetChildren())
+        foreach (Node child in node.Kids())
             if (FindFirstMesh(child) is { } found) return found;
         return null;
     }

@@ -9,6 +9,7 @@ public partial class Terrain : Node3D
     private const int ChunkBatch = 16;
 
     public float RenderDistance = RenderRange.Terrain(Config.ViewDistance);
+    public float Detail = Config.TerrainDetail;
 
     private sealed class Baked
     {
@@ -196,7 +197,7 @@ public partial class Terrain : Node3D
     {
         for (int level = 0; level < nodes.Lods.Length; level++)
         {
-            var range = RenderRange.Lod(nodes.Starts, level, RenderDistance);
+            var range = RenderRange.Lod(nodes.Starts, level, RenderDistance, Detail);
             var mi = nodes.Lods[level];
             mi.Visible = range.Visible;
             mi.VisibilityRangeBegin = range.Begin;
@@ -208,6 +209,7 @@ public partial class Terrain : Node3D
     public void ApplyViewDistance()
     {
         RenderDistance = RenderRange.Terrain(Config.ViewDistance);
+        Detail = Config.TerrainDetail;
         foreach (var chunk in _chunks)
             ApplyRanges(chunk);
     }

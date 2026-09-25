@@ -36,18 +36,22 @@ public sealed class PacketCipher
 
     public byte[] Encrypt(byte[] data)
     {
+        var result = data.ToArray();
+        EncryptInPlace(result);
+        return result;
+    }
+
+    public void EncryptInPlace(Span<byte> data)
+    {
         var length = data.Length;
-        var result = new byte[length];
         var lKey = (byte)((length * 157) & 0xFF);
         var rKey = 2157;
 
         for (var i = 0; i < length; i++)
         {
             var rsk = (byte)((rKey >> 8) & 0xFF);
-            result[i] = (byte)(((data[i] ^ rsk) ^ _keyBytes[i % 8]) ^ lKey);
+            data[i] = (byte)(((data[i] ^ rsk) ^ _keyBytes[i % 8]) ^ lKey);
             unchecked { rKey *= 2171; }
         }
-
-        return result;
     }
 }

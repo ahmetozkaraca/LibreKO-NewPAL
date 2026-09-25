@@ -36,6 +36,7 @@ public class CombatLifecycleService(
     ISavedMagicService savedMagicService,
     IStealthService stealthService,
     IEnumerable<INpcKillObserver> npcKillObservers,
+    WorldEventFanout worldEvents,
     ILogger<CombatLifecycleService> logger) : ICombatLifecycleService
 {
     private readonly INpcKillObserver[] _npcKillObservers = npcKillObservers.ToArray();
@@ -263,7 +264,7 @@ public class CombatLifecycleService(
 
         var deadPacket = DeathPacketWriter.PlayerDeath(
             victim.CharacterId, killer?.CharacterId ?? NoKillerId);
-        await sessionManager.Regions.SendToRegion(victim, deadPacket, excludeSender: false);
+        worldEvents.Share(victim, deadPacket, other: killer);
 
         await combatRewardService.AwardPlayerKillAsync(victim, killer);
 

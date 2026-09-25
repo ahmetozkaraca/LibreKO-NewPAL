@@ -127,7 +127,7 @@ public partial class ItemSearchPanel : VBoxContainer
 
     public void Refresh()
     {
-        foreach (Node child in _results.GetChildren()) child.QueueFree();
+        foreach (Node child in _results.Kids()) child.QueueFree();
         _hideTooltip?.Invoke();
 
         int levelIndex = _level.Selected - 1;

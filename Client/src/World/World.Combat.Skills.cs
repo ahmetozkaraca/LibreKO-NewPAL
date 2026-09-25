@@ -115,7 +115,7 @@ public partial class World
     {
         if (!_ents.TryGetValue(id, out var e)) return false;
         float reach = SkillCastRange(s) + e.Radius + 1f;
-        return e.Body.GlobalPosition.DistanceTo(_self.GlobalPosition) <= reach;
+        return e.Pos.DistanceTo(_self.GlobalPosition) <= reach;
     }
 
     private float SkillCastRange(SkillData.Skill s)

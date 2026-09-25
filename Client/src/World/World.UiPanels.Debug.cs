@@ -399,13 +399,13 @@ public partial class World
         if (alive) CountParts(fx.Node);
         void CountParts(Node n)
         {
-            foreach (var child in n.GetChildren())
+            foreach (var child in n.Kids())
             {
                 switch (child)
                 {
                     case GpuParticles3D: particles++; break;
                     case FxBillboard: boards++; break;
-                    case FxMesh or MeshInstance3D: meshes++; break;
+                    case MeshInstance3D: meshes++; break;
                     case Light3D: lamps++; break;
                     default: others++; break;
                 }

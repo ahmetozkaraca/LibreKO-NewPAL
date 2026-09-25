@@ -79,9 +79,12 @@ public class EntityLodTests
     }
 
     [Fact]
-    public void OffScreenEntitiesStepSlowerThanThrottledOnes()
+    public void FarEntitiesOffScreenStopInsteadOfStepping()
     {
-        Assert.True(EntityLod.StepFor(AnimationRate.OffScreen) > EntityLod.StepFor(AnimationRate.Throttled));
+        float far = EntityLod.AnimFullRange + 20f;
+
+        Assert.Equal(AnimationRate.OffScreen, EntityLod.RateFor(far * far, false, 160f, AnimationRate.Throttled));
+        Assert.Equal(AnimationRate.Throttled, EntityLod.RateFor(far * far, true, 160f, AnimationRate.OffScreen));
     }
 
     [Fact]
