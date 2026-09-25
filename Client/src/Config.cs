@@ -157,6 +157,14 @@ public static class Config
     public static float UiVolume { get; private set; } = 0.7f;
     public static float VoiceVolume { get; private set; } = 0.9f;
 
+    public static bool HotbarLocked { get; private set; } = false;
+    public static bool HotbarVertical { get; private set; } = false;
+    public static int HotbarExtraBars { get; private set; } = 0;
+    private static readonly int[] _hotbarExtraPages = { 1, 2 };
+
+    public static int HotbarExtraPage(int extraBar) =>
+        extraBar >= 0 && extraBar < _hotbarExtraPages.Length ? _hotbarExtraPages[extraBar] : 0;
+
     public static int TooltipHeight { get; private set; } = 11;
     public static bool TooltipBold { get; private set; } = false;
     public static bool TooltipBack { get; private set; } = false;
@@ -182,6 +190,7 @@ public static class Config
     private const string CrowdSection = "crowd";
     private const string NameplateSection = "nameplates";
     private const string HudSection = "hud";
+    private const string HotbarSection = "hotbar";
 
     private static T ReadEnum<T>(ConfigFile cfg, string section, string key, T fallback)
         where T : struct, System.Enum
@@ -336,6 +345,13 @@ public static class Config
         SfxVolume = Vol(cfg, "sfx", SfxVolume);
         UiVolume = Vol(cfg, "ui", UiVolume);
         VoiceVolume = Vol(cfg, "voice", VoiceVolume);
+        HotbarLocked = cfg.GetValue(HotbarSection, "locked", HotbarLocked).AsBool();
+        HotbarVertical = cfg.GetValue(HotbarSection, "vertical", HotbarVertical).AsBool();
+        HotbarExtraBars = Mathf.Clamp(cfg.GetValue(HotbarSection, "extra_bars", HotbarExtraBars).AsInt32(),
+                                      0, HotbarLayout.MaxBars - 1);
+        for (int i = 0; i < _hotbarExtraPages.Length; i++)
+            _hotbarExtraPages[i] = Mathf.Clamp(cfg.GetValue(HotbarSection, $"extra_page_{i}", _hotbarExtraPages[i]).AsInt32(),
+                                               0, HotbarLayout.Pages - 1);
         TooltipHeight = Mathf.Max(1, cfg.GetValue("fontstate", "tooltipheight", TooltipHeight).AsInt32());
         TooltipBold = cfg.GetValue("fontstate", "tooltipbold", TooltipBold).AsBool();
         TooltipBack = cfg.GetValue("fontstate", "tooltipback", TooltipBack).AsBool();
@@ -488,6 +504,11 @@ public static class Config
         cfg.SetValue(NameplateSection, "npcs", g.Crowd.ShowNpcNames);
         cfg.SetValue(NameplateSection, "monsters", g.Crowd.ShowMonsterNames);
         cfg.SetValue(HudSection, "perf_overlay", (int)PerfOverlay);
+        cfg.SetValue(HotbarSection, "locked", HotbarLocked);
+        cfg.SetValue(HotbarSection, "vertical", HotbarVertical);
+        cfg.SetValue(HotbarSection, "extra_bars", HotbarExtraBars);
+        for (int i = 0; i < _hotbarExtraPages.Length; i++)
+            cfg.SetValue(HotbarSection, $"extra_page_{i}", _hotbarExtraPages[i]);
         cfg.SetValue("controls", "move_stick", MoveStickSensitivity);
         cfg.SetValue("controls", "look_stick", LookStickSensitivity);
         cfg.SetValue("controls", "cam_turn_speed", CamTurnSpeed);
@@ -670,6 +691,21 @@ public static class Config
     }
 
     public static void CyclePerfOverlay() => SetPerfOverlay(PerfOverlays.Next(PerfOverlay));
+
+    public static void SetHotbarLayout(bool locked, bool vertical, int extraBars)
+    {
+        HotbarLocked = locked;
+        HotbarVertical = vertical;
+        HotbarExtraBars = Mathf.Clamp(extraBars, 0, HotbarLayout.MaxBars - 1);
+        Save();
+    }
+
+    public static void SetHotbarExtraPage(int extraBar, int page)
+    {
+        if (extraBar < 0 || extraBar >= _hotbarExtraPages.Length) return;
+        _hotbarExtraPages[extraBar] = Mathf.Clamp(page, 0, HotbarLayout.Pages - 1);
+        Save();
+    }
 
     public static void SetControls(float camTurnSpeed, bool camEdgePan, float camEdgePanSpeed)
     {

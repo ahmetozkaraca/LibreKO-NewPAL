@@ -415,7 +415,7 @@ public partial class TouchSlotButton : TouchTapButton
     public override void _DropData(Vector2 atPosition, Variant data)
     {
         var d = data.AsGodotDictionary();
-        int from = d.ContainsKey("barFrom") ? d["barFrom"].AsInt32() : -1;
+        int from = d.ContainsKey("barAbs") ? d["barAbs"].AsInt32() : -1;
         OnDrop?.Invoke(SlotInPage, d["id"].AsInt32(), from);
     }
 }
