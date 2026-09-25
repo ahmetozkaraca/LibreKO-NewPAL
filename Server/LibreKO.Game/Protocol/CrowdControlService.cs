@@ -24,6 +24,7 @@ public sealed class CrowdControlService(
     IWorldMovementService worldMovementService,
     IContentCatalogSource catalogSource,
     IOptions<GameServerSettings> settings,
+    WorldEventFanout worldEvents,
     TimeProvider time) : ICrowdControlService
 {
     private const short NeutralPercent = 100;
@@ -117,15 +118,13 @@ public sealed class CrowdControlService(
                 npc, NpcSpawnPacketWriter.Move(npc.UniqueId, npc.GetPosX, npc.GetPosZ, npc.GetPosY, Standing));
         }
 
-        await sessionManager.Regions.SendToRegion(
+        worldEvents.Magic(
             caster,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                targetId,
-                [data[0], SkillSucceeded, data[2], duration, data[4], row.Speed, data[6]]),
-            excludeSender: false);
+            MagicProcessOpcode.Effecting,
+            skillId,
+            caster.CharacterId,
+            targetId,
+            [data[0], SkillSucceeded, data[2], duration, data[4], row.Speed, data[6]]);
         return true;
     }
 

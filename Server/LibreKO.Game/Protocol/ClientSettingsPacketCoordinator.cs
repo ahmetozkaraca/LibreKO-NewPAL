@@ -2,6 +2,7 @@
 using LibreKO.Common.Enums;
 using LibreKO.Common.Gameplay;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Logging;
@@ -15,12 +16,16 @@ public interface IClientSettingsPacketCoordinator
 
 public class ClientSettingsPacketCoordinator(
     SessionManager sessionManager,
+    InterestPolicy interestPolicy,
     ILogger<ClientSettingsPacketCoordinator> logger) : IClientSettingsPacketCoordinator
 {
     public const byte SubGetLanguage = 1;
     public const byte SubSetLanguage = 2;
     public const byte SubDisabledFeatures = 3;
     public const byte SubCapabilities = 4;
+    public const byte SubVisibleCap = 5;
+
+    private const int FewestVisiblePlayers = 1;
 
     public async Task HandleAsync(IClient client, Packet packet)
     {
@@ -41,14 +46,28 @@ public class ClientSettingsPacketCoordinator(
 
             case SubCapabilities:
                 if (packet.RemainingBytes >= sizeof(uint))
-                    session.Interest.AcceptsMoveBatch =
-                        ((ClientCapabilities)packet.ReadUInt()).HasFlag(ClientCapabilities.MoveBatch);
+                {
+                    var capabilities = (ClientCapabilities)packet.ReadUInt();
+                    session.Interest.AcceptsMoveBatch = capabilities.HasFlag(ClientCapabilities.MoveBatch);
+                    session.Interest.AcceptsEffectBatch = capabilities.HasFlag(ClientCapabilities.EffectBatch);
+                }
+                return;
+
+            case SubVisibleCap:
+                if (packet.RemainingBytes >= sizeof(ushort))
+                    AnnounceVisibleCap(session, packet.ReadUShort());
                 return;
 
             default:
                 logger.LogDebug("Unknown GS_CLIENT_SETTINGS sub-opcode {Sub} from {Name}", sub, session.Name);
                 return;
         }
+    }
+
+    private void AnnounceVisibleCap(UserSession session, ushort requested)
+    {
+        session.Interest.AnnouncedCap = Math.Clamp((int)requested, FewestVisiblePlayers, InterestSettings.MaxVisiblePlayerCap);
+        session.Interest.Visible.RefreshBy(interestPolicy.Now);
     }
 
     private async Task SetLanguageAsync(IClient client, UserSession session, Packet packet)

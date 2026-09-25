@@ -7,6 +7,9 @@ using LibreKO.Game.World;
 using NSubstitute;
 using Xunit;
 
+using LibreKO.Game.Configuration;
+using Microsoft.Extensions.Options;
+
 namespace LibreKO.Game.Tests;
 
 public class MagicSecondTypeTests
@@ -72,8 +75,10 @@ public class MagicSecondTypeTests
         gameData.MagicType4Table.Returns(new Dictionary<int, MagicType4Data> { [SkillId] = new() { Id = SkillId } });
         gameData.MagicType6Table.Returns(new Dictionary<int, MagicType6Data> { [SkillId] = new() { Id = SkillId } });
 
+        var sessions = new SessionManager();
+        var policy = new InterestPolicy(Options.Create(new GameServerSettings()), TimeProvider.System);
         var execution = new MagicExecutionService(
-            new SessionManager(),
+            new WorldEventFanout(sessions, policy),
             gameData,
             combat,
             status,

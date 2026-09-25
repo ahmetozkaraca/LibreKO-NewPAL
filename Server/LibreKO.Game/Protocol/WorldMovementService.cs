@@ -47,6 +47,7 @@ public class WorldMovementService(
     IMovementValidator movementValidator,
     IViolationMonitor violations,
     IOptions<GameServerSettings> settings,
+    WorldEventFanout worldEvents,
     TimeProvider time,
     ILogger<WorldMovementService> logger) : IWorldMovementService
 {
@@ -131,11 +132,10 @@ public class WorldMovementService(
             await stealthService.RevealAsync(session, InvisibilityType.DispelOnMove);
 
         if (move.StoodUp)
-            await sessionManager.Regions.SendToRegion(
+            worldEvents.Share(
                 session,
                 MovementPacketWriter.StateChange(
-                    session.CharacterId, (byte)StateChangeType.Pose, (byte)UserPoseState.Standing),
-                excludeSender: false);
+                    session.CharacterId, (byte)StateChangeType.Pose, (byte)UserPoseState.Standing));
 
         session.MovePending = true;
 
@@ -273,16 +273,17 @@ public class WorldMovementService(
                 (ushort)Math.Clamp(leadZ, 0f, ushort.MaxValue));
     }
 
-    public async Task HandleRotateAsync(IClient client, Packet packet)
+    public Task HandleRotateAsync(IClient client, Packet packet)
     {
         var session = sessionManager.GetByClientId(client.Id);
         if (session == null || packet.RemainingBytes < 2)
-            return;
+            return Task.CompletedTask;
 
         session.Direction = packet.ReadShort();
 
-        var result = MovementPacketWriter.Rotate(session.CharacterId, session.Direction);
-        await sessionManager.Regions.SendToRegion(session, result);
+        worldEvents.Share(
+            session, MovementPacketWriter.Rotate(session.CharacterId, session.Direction), includeSubject: false, droppable: true);
+        return Task.CompletedTask;
     }
 
     public async Task HandleStateChangeAsync(IClient client, Packet packet)
@@ -311,8 +312,7 @@ public class WorldMovementService(
         else
             session.InCombatStance = value == (byte)CombatStanceState.Ready;
 
-        var result = MovementPacketWriter.StateChange(session.CharacterId, type, value);
-        await sessionManager.Regions.SendToRegion(session, result, excludeSender: false);
+        worldEvents.Share(session, MovementPacketWriter.StateChange(session.CharacterId, type, value));
     }
 
     private enum StateChangeOrigin : byte

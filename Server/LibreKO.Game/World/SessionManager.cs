@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using LibreKO.Common.Infrastructure.Network;
 
 namespace LibreKO.Game.World;
@@ -54,6 +54,8 @@ public class SessionManager
     public int OnlineCount => _sessionsByCharacterId.Count;
 
     public IEnumerable<UserSession> GetAll() => _sessionsByCharacterId.Values;
+
+    public UserSession[] Snapshot() => [.. _sessionsByCharacterId.Values];
 
     public NpcInstance[] GetActiveAiNpcsSnapshot()
     {

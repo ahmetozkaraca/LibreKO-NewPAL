@@ -10,7 +10,8 @@ namespace LibreKO.Game.Protocol;
 public class MagicAreaService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
-    ICombatLifecycleService combatLifecycleService)
+    ICombatLifecycleService combatLifecycleService,
+    WorldEventFanout worldEvents)
 {
     public async Task ExecuteAsync(
         UserSession caster, MagicData magic, int skillId, int targetId, int[] data, MagicCharge charge)
@@ -53,15 +54,7 @@ public class MagicAreaService(
                 await combatLifecycleService.HandleNpcDeathAsync(npc, caster);
         }
 
-        await sessionManager.Regions.SendToRegion(
-            caster,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                targetId,
-                data),
-            excludeSender: false);
+        worldEvents.Magic(caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, targetId, data);
     }
 
     private List<NpcInstance> GatherTargets(

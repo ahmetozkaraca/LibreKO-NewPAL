@@ -14,6 +14,7 @@ public class MagicMeleeService(
     IGameDataService gameDataService,
     ICombatLifecycleService combatLifecycleService,
     IOptions<GameServerSettings> settings,
+    WorldEventFanout worldEvents,
     Microsoft.Extensions.Logging.ILogger<MagicMeleeService> logger)
 {
 
@@ -81,15 +82,7 @@ public class MagicMeleeService(
         }
 
         data[3] = (short)(finalDamage == 0 ? -100 : 0);
-        await sessionManager.Regions.SendToRegion(
-            caster,
-            MagicProcessPacketWriter.Create(
-                MagicProcessOpcode.Effecting,
-                skillId,
-                (short)caster.CharacterId,
-                targetId,
-                data),
-            excludeSender: false);
+        worldEvents.Magic(caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, targetId, data);
     }
 
     private async Task<int> StrikeAreaAsync(UserSession caster, MagicType1Data type1Data, int[] data)

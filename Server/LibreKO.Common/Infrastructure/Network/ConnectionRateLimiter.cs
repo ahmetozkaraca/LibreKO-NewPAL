@@ -7,7 +7,7 @@ public readonly record struct TokenRate(double Capacity, double RefillPerSecond)
 public sealed class ConnectionRateLimiter<TKey>(TokenRate total, Func<TKey, TokenRate> rateOf, TimeProvider time)
     where TKey : notnull
 {
-    private const double TokenCost = 1;
+    private const double TokenCost = TokenBucket.TokenCost;
 
     private readonly ConcurrentDictionary<Guid, Buckets> _connections = new();
 
@@ -44,21 +44,33 @@ public sealed class ConnectionRateLimiter<TKey>(TokenRate total, Func<TKey, Toke
             return true;
         }
     }
+}
 
-    private sealed class TokenBucket(TokenRate rate, long createdAt)
+public sealed class TokenBucket(TokenRate rate, long createdAt)
+{
+    public const double TokenCost = 1;
+
+    private long _refilledAt = createdAt;
+
+    public double Tokens = rate.Capacity;
+
+    public void Refill(long now, TimeProvider time)
     {
-        private long _refilledAt = createdAt;
+        var seconds = time.GetElapsedTime(_refilledAt, now).TotalSeconds;
+        if (seconds <= 0)
+            return;
 
-        public double Tokens = rate.Capacity;
+        Tokens = Math.Min(rate.Capacity, Tokens + seconds * rate.RefillPerSecond);
+        _refilledAt = now;
+    }
 
-        public void Refill(long now, TimeProvider time)
-        {
-            var seconds = time.GetElapsedTime(_refilledAt, now).TotalSeconds;
-            if (seconds <= 0)
-                return;
+    public bool TryTake(long now, TimeProvider time)
+    {
+        Refill(now, time);
+        if (Tokens < TokenCost)
+            return false;
 
-            Tokens = Math.Min(rate.Capacity, Tokens + seconds * rate.RefillPerSecond);
-            _refilledAt = now;
-        }
+        Tokens -= TokenCost;
+        return true;
     }
 }

@@ -18,6 +18,7 @@ public class PacketInboxTests
     private sealed class Game
     {
         public long Now;
+        public long ApplyCost;
         public readonly List<string> Log = new();
         public readonly PacketInbox Inbox;
 
@@ -50,7 +51,11 @@ public class PacketInboxTests
             }
         }
 
-        private void Apply(int id, EntityMove move) => Log.Add($"move {id} {move.X}");
+        private void Apply(int id, EntityMove move)
+        {
+            Now += ApplyCost;
+            Log.Add($"move {id} {move.X}");
+        }
 
         public void Receive(Packet packet) => Inbox.Enqueue(packet, Self);
 
@@ -218,13 +223,38 @@ public class PacketInboxTests
             game.Now += Budget;
             game.Receive(Bare(GameOpcodes.GS_HP_CHANGE));
             int before = game.Log.Count;
+            long frameStart = game.Now;
             game.Frame();
             Assert.Equal(nameof(GameOpcodes.GS_HP_CHANGE), game.Log[before]);
+            Assert.True(game.Now - frameStart <= FrameBudget.MaxCatchUp * Budget + 2 * HandleCost);
             frames++;
         }
 
         Assert.True(frames > 1);
-        Assert.True(game.Now <= MaxDeferral + Budget + HandleCost * 120);
+    }
+
+    [Fact]
+    public void AMoveUnorderedPacketWaitsForEarlierMovesWithoutOverrunningTheFrame()
+    {
+        var game = new Game { ApplyCost = HandleCost };
+        for (int i = 0; i < 40; i++) game.Inbox.Move(Monster + i, new EntityMove(i, 0f, 0f, 0f, true));
+        game.Receive(Bare(GameOpcodes.GS_CORPSE));
+
+        long frameStart = game.Now;
+        game.Frame();
+        Assert.DoesNotContain(nameof(GameOpcodes.GS_CORPSE), game.Log);
+        Assert.True(game.Now - frameStart <= FrameBudget.MaxCatchUp * Budget + HandleCost);
+
+        while (!game.Log.Contains(nameof(GameOpcodes.GS_CORPSE)))
+        {
+            game.Now += Budget;
+            frameStart = game.Now;
+            game.Frame();
+            Assert.True(game.Now - frameStart <= FrameBudget.MaxCatchUp * Budget + 2 * HandleCost);
+        }
+
+        Assert.Equal(41, game.Log.Count);
+        Assert.Equal(nameof(GameOpcodes.GS_CORPSE), game.Log[^1]);
     }
 
     [Fact]
@@ -240,7 +270,7 @@ public class PacketInboxTests
         Assert.All(packets.Skip(firstFrame), p => Assert.True(p.GetLength() > 0));
 
         game.Now += MaxDeferral;
-        game.Frame();
+        while (game.Log.Count < packets.Count) game.Frame();
 
         Assert.Equal(Enumerable.Range(0, 8).Select(i => $"in {Monster + i}"), game.Log);
         Assert.All(packets, p => Assert.Equal(0, p.GetLength()));

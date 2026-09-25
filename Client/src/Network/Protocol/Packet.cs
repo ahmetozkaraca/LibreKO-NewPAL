@@ -18,6 +18,8 @@ public class Packet(byte opcode)
     private int _readOffset = 0;
     private bool _pooled;
 
+    public IDecodedPacket? Decoded { get; set; }
+
     public Packet(LoginOpcodes opcode) : this((byte)opcode) { }
     public Packet(GameOpcodes opcode) : this((byte)opcode) { }
 
@@ -33,6 +35,8 @@ public class Packet(byte opcode)
 
     public void Release()
     {
+        Decoded?.Release();
+        Decoded = null;
         if (!_pooled) return;
         var buffer = _buffer;
         _pooled = false;
@@ -96,6 +100,8 @@ public class Packet(byte opcode)
     }
 
     public string ReadUtf8String() => Encoding.UTF8.GetString(Take(ReadUShort()));
+
+    public void Skip(int count) => _readOffset += Math.Min(Math.Max(count, 0), RemainingBytes);
 
     public byte[] ReadBytes(int count)
     {

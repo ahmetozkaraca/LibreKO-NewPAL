@@ -7,6 +7,7 @@ public sealed class InterestState
 {
     private readonly ConcurrentDictionary<int, long> _attackers = new();
     private TargetMark? _target;
+    private PublishedMove? _published;
 
     public MoveFanoutState<MoveBatchPacketWriter.PlayerMove> Fanout { get; } = new();
 
@@ -15,6 +16,16 @@ public sealed class InterestState
     public MoveOutbox Outbox { get; } = new();
 
     public bool AcceptsMoveBatch { get; set; }
+
+    public bool AcceptsEffectBatch { get; set; }
+
+    public int AnnouncedCap { get; set; }
+
+    public EffectOutbox Effects { get; } = new();
+
+    public PublishedMove? Published => Volatile.Read(ref _published);
+
+    public void Publish(PublishedMove move) => Volatile.Write(ref _published, move);
 
     public void NoteTarget(int targetId, long now) => Volatile.Write(ref _target, new TargetMark(targetId, now));
 

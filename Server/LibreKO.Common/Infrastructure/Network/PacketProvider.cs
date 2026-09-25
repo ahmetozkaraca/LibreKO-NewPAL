@@ -1,4 +1,5 @@
-﻿using System.Buffers.Binary;
+﻿using System.Buffers;
+using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 
@@ -8,6 +9,7 @@ public static class PacketProvider
 {
     private const short CRYPTO_OPCODE = 0x1EFC;
     private const int FrameLengthSize = sizeof(short);
+    private const int ServerCryptoHeaderLength = 5;
     private static readonly int FramePayloadOffset = Packet.Header.Length + FrameLengthSize;
     private static readonly int FrameOverhead = FramePayloadOffset + Packet.Tail.Length;
 
@@ -62,6 +64,26 @@ public static class PacketProvider
         var data = packet.GetBytes();
         data = asClient ? BuildClientPacket(data, sequenceId) : BuildServerPacket(data, sequenceId);
         return Frame(packetCipher.Encrypt(data), []);
+    }
+
+    public static void WriteFrame(IBufferWriter<byte> writer, Packet packet, PacketCipher? packetCipher, uint sequenceId)
+    {
+        if (packetCipher == null)
+        {
+            writer.Write(packet.GetFrame());
+            return;
+        }
+
+        var length = ServerCryptoHeaderLength + 1 + packet.GetLength();
+        var frame = writer.GetSpan(FrameOverhead + length)[..(FrameOverhead + length)];
+        Packet.Header.CopyTo(frame);
+        BinaryPrimitives.WriteInt16LittleEndian(frame[Packet.Header.Length..], (short)length);
+        var payload = frame.Slice(FramePayloadOffset, length);
+        WriteServerCryptoHeader(payload, sequenceId);
+        packet.CopyBytesTo(payload[ServerCryptoHeaderLength..]);
+        packetCipher.EncryptInPlace(payload);
+        Packet.Tail.CopyTo(frame[(FramePayloadOffset + length)..]);
+        writer.Advance(frame.Length);
     }
 
     internal static byte[] Frame(ReadOnlySpan<byte> head, ReadOnlySpan<byte> body)
@@ -132,12 +154,17 @@ public static class PacketProvider
 
     private static byte[] BuildServerPacket(byte[] data, uint sequenceId)
     {
-        var result = new byte[5 + data.Length];
-        BinaryPrimitives.WriteInt16LittleEndian(result.AsSpan(0, 2), CRYPTO_OPCODE);
-        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(2, 2), (ushort)sequenceId);
-        result[4] = 0;
-        data.CopyTo(result.AsSpan(5));
+        var result = new byte[ServerCryptoHeaderLength + data.Length];
+        WriteServerCryptoHeader(result, sequenceId);
+        data.CopyTo(result.AsSpan(ServerCryptoHeaderLength));
         return result;
+    }
+
+    private static void WriteServerCryptoHeader(Span<byte> destination, uint sequenceId)
+    {
+        BinaryPrimitives.WriteInt16LittleEndian(destination, CRYPTO_OPCODE);
+        BinaryPrimitives.WriteUInt16LittleEndian(destination[sizeof(short)..], (ushort)sequenceId);
+        destination[ServerCryptoHeaderLength - 1] = 0;
     }
 
     private static byte[] BuildClientPacket(byte[] data, uint sequenceId)

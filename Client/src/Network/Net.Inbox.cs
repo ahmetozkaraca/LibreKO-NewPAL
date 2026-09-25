@@ -7,11 +7,11 @@ namespace LibreKO.Network;
 public partial class Net
 {
     private const double PacketBudgetMs = 2.5;
-    private const double PacketMaxDeferralMs = 250.0;
+    private const double PacketCatchUpMs = 250.0;
     private const double MillisecondsPerSecond = 1000.0;
 
     private static readonly long PacketBudgetTicks = ToTicks(PacketBudgetMs);
-    private static readonly long PacketMaxDeferralTicks = ToTicks(PacketMaxDeferralMs);
+    private static readonly long PacketCatchUpTicks = ToTicks(PacketCatchUpMs);
 
     private readonly HashSet<int> _deadNpcs = new();
     private PacketInbox? _inboxInstance;
@@ -24,7 +24,7 @@ public partial class Net
     }
 
     private PacketInbox Inbox => _inboxInstance ??= new PacketInbox(
-        HandleSafely, ApplyMove, Stopwatch.GetTimestamp, PacketBudgetTicks, PacketMaxDeferralTicks);
+        HandleSafely, ApplyMove, Stopwatch.GetTimestamp, PacketBudgetTicks, PacketCatchUpTicks);
 
     private static long ToTicks(double milliseconds) =>
         (long)(milliseconds * Stopwatch.Frequency / MillisecondsPerSecond);
@@ -42,8 +42,7 @@ public partial class Net
         catch (Exception e) { Diag.Report($"packet 0x{p.GetOpcode():X2}", e); }
     }
 
-    private void RaiseMove(int id, float x, float z, float y, float speed, bool travelling) =>
-        Inbox.Move(id, new EntityMove(x, z, y, speed, travelling));
+    private void RaiseMove(int id, EntityMove move) => Inbox.Move(id, move);
 
     private void FlushMove(int id) => Inbox.Flush(id);
 

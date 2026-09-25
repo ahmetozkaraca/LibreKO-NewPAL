@@ -244,6 +244,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<SessionManager>();
         services.AddSingleton<InterestPolicy>();
         services.AddSingleton<MovementFanout>();
+        services.AddSingleton<WorldEventFanout>();
+        services.AddSingleton<ZoneNoticeLimiter>();
 
         // NPC AI
         services.AddSingleton<INpcAiBehaviorService, NpcAiBehaviorService>();

@@ -126,8 +126,8 @@ public class ItemEquipmentEffectService(
             MagicProcessPacketWriter.Create(
                 MagicProcessOpcode.Effecting,
                 skillId,
-                (short)session.CharacterId,
-                (short)session.CharacterId,
+                session.CharacterId,
+                session.CharacterId,
                 [type4Data.Duration]),
             excludeSender: false);
     }
@@ -170,8 +170,8 @@ public class ItemEquipmentEffectService(
                 MagicProcessPacketWriter.Create(
                     MagicProcessOpcode.DurationExpired,
                     skillId,
-                    (short)session.CharacterId,
-                    (short)session.CharacterId),
+                    session.CharacterId,
+                    session.CharacterId),
                 excludeSender: false);
         }
     }
