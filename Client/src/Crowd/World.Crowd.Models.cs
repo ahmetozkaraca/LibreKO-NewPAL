@@ -14,6 +14,9 @@ public partial class World
     private const float NameLift = 0.35f;
     private const int WeaponGlowGeneric = 5;
     private const float CrowdBlendScissor = 0.5f;
+    private const int BakesAdoptedPerFrame = 1;
+    private const int NoGlow = 0;
+    private const int NoShine = 0;
 
     private static readonly StringName AlbedoTextureParam = new("albedo_texture");
     private static readonly StringName AlbedoColorParam = new("albedo_color");
@@ -30,6 +33,8 @@ public partial class World
     private static readonly StringName RigidBoneParam = new("rigid_bone");
     private static readonly StringName RigidOffsetParam = new("rigid_offset");
 
+    private static readonly uint PlainLook = CrowdPacking.Param(Colors.White, NoShine, NoGlow);
+
     private static readonly string[] WeaponGlowElements = { "fire", "ice", "lighting", "poison" };
 
     private readonly record struct CrowdPart(Mesh Mesh, Skin? Skin, Transform3D Base, int Bone);
@@ -45,13 +50,17 @@ public partial class World
         public required Aabb Bounds { get; init; }
         public required float TopY { get; init; }
         public required RigSource Source { get; init; }
+        public required bool Player { get; init; }
+        public uint BakeKey;
         public readonly Dictionary<string, ClipSpec> Specs = new(StringComparer.Ordinal);
         public readonly List<string> Names = new();
         public readonly List<int> BakedClip = new();
         public readonly Dictionary<Skin, ImageTexture> Binds = new();
         public ImageTexture? SkinlessBinds;
-        public Task<(BakedModel Model, Image Pose, int RowsPerBlock)>? Baking;
+        public Task<(BakedModel? Model, Image? Pose, int RowsPerBlock)>? Baking;
+        public bool Sampling;
         public BakedModel? Baked;
+        public int[]? WeaponBoneTable;
         public ImageTexture? Pose;
         public int RowsPerBlock;
         public bool Failed;
@@ -60,6 +69,9 @@ public partial class World
 
         public FramePick Pick(ClipSpec spec, double time) =>
             spec.Key < 0 || Baked == null ? default : Baked.Pick(BakedClip[spec.Key], time, spec.Length, spec.Loops);
+
+        public int WeaponBone(WeaponHand hand) =>
+            Baked == null ? WeaponBones.NoBone : (WeaponBoneTable ??= WeaponBones.Table(Baked.BoneNames, Baked.Parents))[(int)hand];
     }
 
     private readonly record struct WeaponMesh(Mesh Mesh, Transform3D Local);
@@ -70,22 +82,22 @@ public partial class World
     private readonly Dictionary<int, CrowdBucketKey> _crowdBucketKeys = new();
     private readonly List<(int Bucket, uint Param)> _lookScratch = new();
 
-    private CrowdModel? CrowdModelFor(string scenePath, PackedScene scene)
+    private CrowdModel? CrowdModelFor(string scenePath, PackedScene scene, bool npc)
     {
         if (CrowdModels.TryGetValue(scenePath, out var known)) return known;
-        var model = BuildCrowdModel(scenePath, scene);
+        var model = BuildCrowdModel(scenePath, scene, player: !npc);
         CrowdModels[scenePath] = model;
         if (model != null) StartBake(model);
         return model;
     }
 
-    private static CrowdModel? BuildCrowdModel(string scenePath, PackedScene scene)
+    private static CrowdModel? BuildCrowdModel(string scenePath, PackedScene scene, bool player)
     {
         var inst = scene.Instantiate<Node3D>();
         try
         {
             PrepareScene(scene, inst);
-            if (FindFirst<AnimationPlayer>(inst) is not { } anim || FindFirst<Skeleton3D>(inst) is not { } skeleton)
+            if (inst.FindFirst<AnimationPlayer>() is not { } anim || inst.FindFirst<Skeleton3D>() is not { } skeleton)
                 return null;
             if (!anim.HasAnimationLibrary(DefaultLibrary)) return null;
             var library = anim.GetAnimationLibrary(DefaultLibrary);
@@ -95,7 +107,7 @@ public partial class World
             var parts = new Dictionary<int, CrowdPart>();
             Aabb? bounds = null;
             int next = 0;
-            foreach (var mi in FindAll<MeshInstance3D>(inst))
+            foreach (var mi in inst.FindAll<MeshInstance3D>())
             {
                 if (mi.Mesh == null) continue;
                 int index = PartNodeIndex(mi.Name);
@@ -122,6 +134,7 @@ public partial class World
                 Bounds = bounds ?? new Aabb(),
                 TopY = ModelTopY(inst),
                 Source = CrowdBaker.Extract(skeleton, library, names),
+                Player = player,
             };
             foreach (string name in library.GetAnimationList())
             {
@@ -172,48 +185,65 @@ public partial class World
 
     private static void StartBake(CrowdModel model)
     {
-        var source = model.Source;
         string path = model.Path;
+        uint key = model.BakeKey = CrowdBaker.CacheKey(path, model.Source);
         model.Baking = Task.Run(() =>
         {
-            uint key = CrowdBaker.CacheKey(path, source);
             var baked = CrowdBaker.LoadCached(path, key);
-            if (baked == null)
-            {
-                baked = CrowdBaker.Bake(source);
-                CrowdBaker.SaveCached(path, key, baked);
-            }
+            if (baked == null) return ((BakedModel?)null, (Image?)null, 0);
             var (pose, rows) = CrowdBaker.PoseImage(baked);
-            return (baked, pose, rows);
+            return ((BakedModel?)baked, (Image?)pose, rows);
         });
     }
 
-    private static void PollCrowdBakes()
+    private static void StartSampling(CrowdModel model)
     {
+        var source = CrowdBaker.Detached(model.Source);
+        string path = model.Path;
+        uint key = model.BakeKey;
+        model.Sampling = true;
+        model.Baking = Task.Run(() =>
+        {
+            var baked = CrowdBaker.Bake(source);
+            CrowdBaker.SaveCached(path, key, baked);
+            var (pose, rows) = CrowdBaker.PoseImage(baked);
+            return ((BakedModel?)baked, (Image?)pose, rows);
+        });
+    }
+
+    private void PollCrowdBakes()
+    {
+        int adopted = 0;
         foreach (var model in CrowdModels.Values)
         {
+            if (adopted >= BakesAdoptedPerFrame) return;
             if (model?.Baking is not { IsCompleted: true } task) continue;
             model.Baking = null;
-            if (task.IsCompletedSuccessfully)
-            {
-                var (baked, pose, rows) = task.Result;
-                model.Baked = baked;
-                model.Pose = ImageTexture.CreateFromImage(pose);
-                model.RowsPerBlock = rows;
-                return;
-            }
-            else
+            if (!task.IsCompletedSuccessfully)
             {
                 model.Failed = true;
                 GD.PushWarning($"[crowd] bake failed for {model.Path}: {task.Exception?.GetBaseException().Message}");
+                continue;
             }
+            var (baked, pose, rows) = task.Result;
+            if (baked == null || pose == null)
+            {
+                if (model.Sampling) model.Failed = true;
+                else StartSampling(model);
+                continue;
+            }
+            model.Baked = baked;
+            model.Pose = ImageTexture.CreateFromImage(pose);
+            model.RowsPerBlock = rows;
+            QueueRigWarm(model.Path, flinch: model.Player);
+            adopted++;
         }
     }
 
     private void CollectCrowdLook(Ent e, List<(int Bucket, uint Param)> into)
     {
         var model = e.CrowdModel!;
-        uint plain = CrowdPacking.Param(Colors.White, 0, 0);
+        uint plain = PlainLook;
         if (e.IsNpc)
         {
             foreach (var part in model.Parts.Values) into.Add((CrowdBucket(model, part), plain));
@@ -232,7 +262,7 @@ public partial class World
     private (CrowdPart? Part, uint Param) CrowdPartLook(Ent e, int index, CrowdPart fallback)
     {
         if (!_partsLoaded) { _partsIndex = LoadPartsIndex(); _partsLoaded = true; }
-        uint plain = CrowdPacking.Param(Colors.White, 0, 0);
+        uint plain = PlainLook;
         if (_partsIndex == null) return (fallback, plain);
         bool helmet = !e.HelmetHidden && e.Gear.Length > HelmetGearIndex && e.Gear[HelmetGearIndex] > 0;
         if (index == FacePart && FacePartStem(e.Race, e.Face) is { } face
@@ -241,14 +271,14 @@ public partial class World
         if (index == HairPart && !helmet && HairPartStem(e.Race, HairCode.StyleOf(e.Hair)) is { } hair
             && PartMesh(PartPath(CharacterPartDir, hair)) is { } hairMesh)
             return (fallback with { Mesh = hairMesh.Mesh, Skin = hairMesh.Skin },
-                    CrowdPacking.Param(HairCode.TintOf(e.Hair) ?? Colors.White, 0, 0));
+                    CrowdPacking.Param(HairCode.TintOf(e.Hair) ?? Colors.White, NoShine, NoGlow));
         foreach (var (gi, pn) in ArmorSlotToPart)
         {
             if (pn != index || gi >= e.Gear.Length || e.Gear[gi] <= 0) continue;
             if (e.HelmetHidden && gi == HelmetGearIndex) continue;
             if (ArmorPartStem(e.Gear[gi], e.Race) is { } stem && PartMesh(PartPath(ArmorPartDir, stem)) is { } armor)
                 return (fallback with { Mesh = armor.Mesh, Skin = armor.Skin },
-                        CrowdPacking.Param(Colors.White, ItemShine.LevelFor(e.Gear[gi]), 0));
+                        CrowdPacking.Param(Colors.White, ItemShine.LevelFor(e.Gear[gi]), NoGlow));
         }
         return (fallback, plain);
     }
@@ -261,8 +291,7 @@ public partial class World
         foreach (int slot in WeaponGearSlots)
         {
             if (WeaponScenePath(e.Gear, slot, out var w) is not { } path || WeaponMeshes(path) is not { } meshes) continue;
-            int bone = WeaponBones.For(model.Baked.BoneNames, model.Baked.Parents,
-                                       right: slot == InventoryConstants.VisRightHand, e.Gear[slot]);
+            int bone = model.WeaponBone(WeaponBones.HandOf(slot == InventoryConstants.VisRightHand, e.Gear[slot]));
             if (bone < 0) continue;
             var grip = new Transform3D(new Basis(w.Quat).Scaled(w.Scale), w.Pos);
             uint param = CrowdPacking.Param(Colors.White, ItemShine.LevelFor(e.Gear[slot]), WeaponGlowKind(e.Gear[slot]));
@@ -276,7 +305,7 @@ public partial class World
         if (WeaponElement(itemId, targetEffect: false) is { } element)
             return Array.IndexOf(WeaponGlowElements, element) + 1;
         if (!_glowLoaded) { LoadWeaponGlow(); _glowLoaded = true; }
-        return TryResolveWeaponGlow(itemId, out _, out _) ? WeaponGlowGeneric : 0;
+        return TryResolveWeaponGlow(itemId, out _, out _) ? WeaponGlowGeneric : NoGlow;
     }
 
     private WeaponMesh[]? WeaponMeshes(string path)
@@ -286,7 +315,7 @@ public partial class World
         var inst = scene.Instantiate<Node3D>();
         PrepareScene(scene, inst);
         var meshes = new List<WeaponMesh>();
-        foreach (var mi in FindAll<MeshInstance3D>(inst))
+        foreach (var mi in inst.FindAll<MeshInstance3D>())
             if (mi.Mesh != null) meshes.Add(new WeaponMesh(mi.Mesh, RelativeTo(mi, inst)));
         inst.Free();
         var result = meshes.ToArray();
@@ -374,11 +403,11 @@ public partial class World
             if (SceneNow(resPath) is { } scene)
             {
                 var inst = scene.Instantiate<Node3D>();
-                var src = FindFirst<MeshInstance3D>(inst);
+                var src = inst.FindFirst<MeshInstance3D>();
                 if (src?.Mesh != null)
                 {
                     m = src.Mesh; sk = src.Skin;
-                    ForceDoubleSided(src);
+                    src.ForceDoubleSided();
                 }
                 inst.Free();
             }

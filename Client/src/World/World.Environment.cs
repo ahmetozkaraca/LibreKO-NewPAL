@@ -8,6 +8,7 @@ namespace LibreKO;
 public partial class World
 {
     private Terrain? _terrain;
+    private TerrainGrid? _grid;
     private Water? _water;
     private sealed class ObjInfo(SceneryBuilder.Item slot)
     {
@@ -43,6 +44,7 @@ public partial class World
         public Vector3 Origin;
         public bool SunShafts;
         public float ShaftFade = -1f;
+        public bool Awake;
     }
     private readonly List<FxInfo> _mapFx = new();
     private readonly Dictionary<Node3D, int> _mapFxIndex = new();
@@ -51,33 +53,28 @@ public partial class World
     private double _mapHudAccum;
     private const double MapHudInterval = 1.0 / 12.0;
     private static float MapFxCullDist => Config.FxDistance;
-    private const float MapFxAlwaysRadius = 6f;
-    private static float MapFxSleepDist => Config.FxDistance + 30f;
-    private const float MapFxFrustumMargin = 40f;
-    private const float MapFxFrustumSleepMargin = 70f;
     private const double FxCullInterval = 0.2;
     private const int MapFxWakeBudget = 3;
     private readonly List<(float D2, int Index)> _fxWakeQueue = new();
-    private readonly Plane[] _frustum = new Plane[FrustumPlanes];
-    private const int FrustumPlanes = 6;
+    private readonly FrustumPlanes _frustum = new();
     private const string SunShaftFxMarker = "sunshain";
-    private const float SunShaftMinShine = 0.02f;
     private Sky _sky = null!;
     private RichTextLabel _clockLabel = null!;
+    private const int ClockLayer = 64;
+    private const int ClockFontSize = 14;
+    private const int ClockOutline = 4;
+    private const string ClockDayColor = "#ffe08a";
+    private const string ClockNightColor = "#9fb8e6";
+    private const string ClockWeatherColor = "#ccd6e6";
     private int _lastClockMin = -1;
     private Weather _lastClockWeather = (Weather)(-1);
-    private const float DayCycleSeconds = 4f * 3600f;
-    private float _dayFrac = 0.30f;
-    private const int WireWeatherRain = 2;
-    private const int WireWeatherSnow = 3;
-    private const int WireWeatherLeaves = 4;
-    private const int WireWeatherLeafRain = 5;
+    private float _dayFrac = DayClock.Noon;
 
     private Weather _weather = Weather.Sunny;
 
     private void BuildClockHud()
     {
-        var layer = new CanvasLayer { Layer = 64 };
+        var layer = new CanvasLayer { Layer = ClockLayer };
         AddChild(layer);
         _clockLabel = new RichTextLabel
         {
@@ -86,9 +83,9 @@ public partial class World
             CustomMinimumSize = new Vector2(MiniMap.SquareSize, HudAnchor.ClockHeight),
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        _clockLabel.AddThemeFontSizeOverride("normal_font_size", 14);
+        _clockLabel.AddThemeFontSizeOverride("normal_font_size", ClockFontSize);
         _clockLabel.AddThemeColorOverride("font_outline_color", Colors.Black);
-        _clockLabel.AddThemeConstantOverride("outline_size", 4);
+        _clockLabel.AddThemeConstantOverride("outline_size", ClockOutline);
         _clockLabel.AddThemeStyleboxOverride("normal", new StyleBoxEmpty());
         layer.AddChild(_clockLabel);
         HudPlacement.Clock.ApplyTo(_clockLabel);
@@ -98,14 +95,14 @@ public partial class World
     private void UpdateClock(float frac, Weather w)
     {
         if (_clockLabel == null) return;
-        int tm = ((int)(frac * 1440f) % 1440 + 1440) % 1440;
+        int tm = DayClock.MinuteOfDay(frac);
         if (tm == _lastClockMin && w == _lastClockWeather) return;
         _lastClockMin = tm; _lastClockWeather = w;
-        bool day = frac >= 0.25f && frac < 0.75f;
-        string tc = day ? "#ffe08a" : "#9fb8e6";
-        string ww = w switch { Weather.Rainy => "Rain", Weather.Snow => "Snow", Weather.Windy => "Windy", _ => "Clear" };
-        _clockLabel.Text = $"[right][color={tc}]{tm / 60:00}:{tm % 60:00}[/color]  [color=#ccd6e6]{ww}[/color][/right]";
-        SetExpBarClock($"{tm / 60:00}:{tm % 60:00}   {ww}");
+        string tc = DayClock.IsDay(frac) ? ClockDayColor : ClockNightColor;
+        string ww = DayClock.WeatherText(w);
+        string time = DayClock.TimeText(tm);
+        _clockLabel.Text = $"[right][color={tc}]{time}[/color]  [color={ClockWeatherColor}]{ww}[/color][/right]";
+        SetExpBarClock($"{time}   {ww}");
     }
 
     private void BuildEnvironment()
@@ -117,7 +114,7 @@ public partial class World
         Net.I.TimeEvent += OnServerTime;
         Net.I.WeatherEvent += OnServerWeather;
 
-        _dayFrac = 0.5f;
+        _dayFrac = DayClock.Noon;
         _weather = Weather.Sunny;
         if (Net.I.LastTime is { } t)
             OnServerTime(t.Hour, t.Minute);
@@ -125,26 +122,15 @@ public partial class World
             OnServerWeather(w.Type, w.Amount);
     }
 
-    private void OnServerWeather(int type, int amount) => _weather = type switch
-    {
-        WireWeatherRain or WireWeatherLeafRain => Weather.Rainy,
-        WireWeatherSnow => Weather.Snow,
-        WireWeatherLeaves => Weather.Windy,
-        _ => Weather.Sunny,
-    };
+    private void OnServerWeather(int type, int amount) => _weather = DayClock.FromWire(type);
 
-    private void OnServerTime(int hour, int minute)
-    {
-        float frac = (hour * 60 + minute) / 1440f;
-        _dayFrac = frac;
-    }
+    private void OnServerTime(int hour, int minute) => _dayFrac = DayClock.FromServer(hour, minute);
 
-    private void UpdateSky(double delta)
+    private void UpdateSky(double delta, Vector3 eye)
     {
-        _dayFrac += (float)delta / DayCycleSeconds;
-        _dayFrac -= Mathf.Floor(_dayFrac);
+        _dayFrac = DayClock.Advance(_dayFrac, delta);
         var weather = _weather;
-        _sky.Tick(_dayFrac, weather, _self?.Position ?? Vector3.Zero);
+        _sky.Tick(_dayFrac, weather, _self?.Position ?? Vector3.Zero, eye);
         UpdateClock(_dayFrac, weather);
         Audio.Ambience(weather switch
         {
@@ -175,19 +161,14 @@ public partial class World
         }
     }
 
-    private Node3D? _fxDebug;
-
     private Vector3 GroundPos(float koX, float koZ, float serverY) =>
         GroundPos(koX, koZ, serverY, CapsuleHalf);
 
     private Vector3 GroundPos(float koX, float koZ, float serverY, float lift)
     {
-        float y = serverY;
-        if (_terrain != null && _terrain.SampleHeight(koX, koZ, out float gy))
-            y = gy;
-        return _terrain != null
-            ? _terrain.KoToWorld(koX, y + lift, koZ)
-            : Coord.ToGodot(koX, y + lift, koZ);
+        if (_grid == null) return Coord.ToGodot(koX, serverY + lift, koZ);
+        float y = _grid.SampleHeight(koX, koZ, out float gy) ? gy : serverY;
+        return _grid.KoToWorld(koX, y + lift, koZ);
     }
 
     private const float StepUp = 0.7f;
@@ -201,9 +182,9 @@ public partial class World
     private Vector3 EntityGroundPos(float koX, float koZ, float serverY, float lift)
     {
         var onTerrain = GroundPos(koX, koZ, serverY, lift);
-        if (_terrain == null || !MayHaveObjectFloor(koX, koZ)) return onTerrain;
+        if (_grid == null || !MayHaveObjectFloor(koX, koZ)) return onTerrain;
         float terrainFeetY = onTerrain.Y - lift;
-        float anchorY = Mathf.Max(terrainFeetY, _terrain.KoToWorld(koX, serverY, koZ).Y);
+        float anchorY = Mathf.Max(terrainFeetY, _grid.KoToWorld(koX, serverY, koZ).Y);
         var probe = _entityFloorProbe ??= RayProbe.Attach(this, WorldCollisionLayer, null);
         if (!probe.Cast(new Vector3(onTerrain.X, anchorY + EntityFloorProbeUp, onTerrain.Z),
                 new Vector3(onTerrain.X, terrainFeetY - EntityFloorProbeDown, onTerrain.Z), out var point, out var normal)
@@ -224,18 +205,14 @@ public partial class World
 
     private Vector3 GroundNormalAt(Vector3 world)
     {
-        if (_terrain == null) return Vector3.Up;
+        if (_grid == null) return Vector3.Up;
         float d = GroundNormalProbe;
         float hx = HeightNear(world + new Vector3(d, 0, 0)) - HeightNear(world - new Vector3(d, 0, 0));
         float hz = HeightNear(world + new Vector3(0, 0, d)) - HeightNear(world - new Vector3(0, 0, d));
         return new Vector3(-hx, 2f * d, -hz).Normalized();
     }
 
-    private float HeightNear(Vector3 world)
-    {
-        var (kx, kz) = WorldToKo(world);
-        return _terrain != null && _terrain.SampleHeight(kx, kz, out float y) ? _terrain.KoToWorld(kx, y, kz).Y : world.Y;
-    }
+    private float HeightNear(Vector3 world) => _grid != null && _grid.GroundY(world, out float y) ? y : world.Y;
 
     private float ObjectFloorY(Vector3 atGodot, float feetY)
     {
@@ -251,11 +228,10 @@ public partial class World
         return point.Y;
     }
 
-    private bool CapsuleOverlaps()
+    private bool CapsuleOverlaps(Vector3 at)
     {
         if (_selfBody == null || _selfCapsule == null || NoClip) return false;
-        var t = _selfBody.GlobalTransform;
-        t.Origin += t.Basis * new Vector3(0, _selfCapsuleOffsetY, 0);
+        var t = new Transform3D(Basis.Identity, at + new Vector3(0, _selfCapsuleOffsetY, 0));
         if (_selfOverlapProbe == null)
         {
             _selfOverlapProbe = new ShapeCast3D
@@ -446,17 +422,26 @@ public partial class World
 
     private void CullMapFx() => CullMapFx(MapFxWakeBudget);
 
+    private void MapFxCullTick(double delta)
+    {
+        _fxCullAccum += delta;
+        if (_fxCullAccum < FxCullInterval) return;
+        _fxCullAccum = 0;
+        CullMapFx();
+    }
+
     private void CullMapFx(int wakeBudget)
     {
         if (_camera == null) return;
-        var cp = _camera.GlobalPosition;
+        var cameraTransform = _camera.GlobalTransform;
+        var cp = cameraTransform.Origin;
         _scenery?.SweepAnimations(cp);
         if (_mapFx.Count == 0) return;
-        float far2 = MapFxCullDist * MapFxCullDist;
-        float near2 = MapFxAlwaysRadius * MapFxAlwaysRadius;
-        float sleepFar2 = MapFxSleepDist * MapFxSleepDist;
-        int planeCount = CopyFrustum();
+        var ranges = MapFxRules.Ranges.For(MapFxCullDist);
+        _frustum.Update(_camera.GetCameraProjection(), cameraTransform);
         float shine = _sky?.SunShine ?? 1f;
+        bool ambientOn = Config.FxAmbient;
+        var picked = _pickedFx?.Node;
         _fxWakeQueue.Clear();
         for (int i = 0; i < _mapFx.Count; i++)
         {
@@ -465,21 +450,16 @@ public partial class World
             if (!GodotObject.IsInstanceValid(node)) continue;
             var pos = info.Origin;
             float d2 = cp.DistanceSquaredTo(pos);
-            bool awake = node.Visible;
-            float margin = awake ? MapFxFrustumSleepMargin : MapFxFrustumMargin;
-            bool inFrustum = true;
-            for (int j = 0; j < planeCount; j++)
-                if (_frustum[j].DistanceTo(pos) > margin) { inFrustum = false; break; }
-            float far = awake ? sleepFar2 : far2;
-            bool show = Config.FxAmbient
-                && ((d2 <= far && (d2 <= near2 || inFrustum)) || node == _pickedFx?.Node);
+            bool awake = info.Awake;
+            bool inFrustum = _frustum.Contains(pos, MapFxRules.Margin(awake));
+            bool show = MapFxRules.Show(ranges, d2, inFrustum, awake, ambientOn, node == picked);
             if (info.SunShafts)
             {
-                show &= shine > SunShaftMinShine;
+                show &= MapFxRules.ShaftsVisible(shine);
                 if (show && !Mathf.IsEqualApprox(shine, info.ShaftFade))
                 {
                     info.ShaftFade = shine;
-                    if (info.Node is FxInstance shaft) shaft.Fade = shine;
+                    if (node is FxInstance shaft) shaft.Fade = shine;
                 }
             }
             if (show == awake) continue;
@@ -488,30 +468,22 @@ public partial class World
                 _fxWakeQueue.Add((d2, i));
                 continue;
             }
-            node.Visible = false;
-            node.ProcessMode = ProcessModeEnum.Disabled;
-            SetFxAmbience(node, false);
+            SetMapFxAwake(info, false);
         }
         if (_fxWakeQueue.Count == 0) return;
-        _fxWakeQueue.Sort((a, b) => a.D2.CompareTo(b.D2));
+        _fxWakeQueue.Sort(MapFxRules.NearestFirst.Instance);
         int wake = Mathf.Min(wakeBudget, _fxWakeQueue.Count);
         for (int k = 0; k < wake; k++)
-        {
-            var node = _mapFx[_fxWakeQueue[k].Index].Node;
-            node.Visible = true;
-            node.ProcessMode = ProcessModeEnum.Inherit;
-            SetFxAmbience(node, true);
-        }
-        if (Diag.SlowLog) GD.Print($"[slow] mapfx woke {wake} of {_fxWakeQueue.Count}");
+            SetMapFxAwake(_mapFx[_fxWakeQueue[k].Index], true);
         _fxWakeQueue.Clear();
     }
 
-    private int CopyFrustum()
+    private void SetMapFxAwake(FxInfo info, bool awake)
     {
-        var planes = _camera.GetFrustum();
-        int count = Mathf.Min(planes.Count, FrustumPlanes);
-        for (int i = 0; i < count; i++) _frustum[i] = planes[i];
-        return count;
+        info.Awake = awake;
+        info.Node.Visible = awake;
+        info.Node.ProcessMode = awake ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+        SetFxAmbience(info.Node, awake);
     }
 
     private const float ObjectCullFade = RenderRange.Hysteresis;

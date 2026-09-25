@@ -14,7 +14,15 @@ public partial class World
     private const int BreathProbeMaxKind = 200;
     private static readonly int[] BreathProbeWeights = { 0, 1000 };
     private static readonly int[] LocomotionSlots = { 0, 1, 2, 3 };
+    private static readonly string[] LocomotionStates = { IdleState, WalkState, RunState, WalkReverseState };
     private static readonly StringName DefaultLibrary = new("");
+    private const float ModelTurnDegrees = 180f;
+    private const string IdleState = "idle";
+    private const string WalkState = "walk";
+    private const string RunState = "run";
+    private const string WalkReverseState = "walk_reverse";
+    private const string SitState = "sit";
+    private const int NoSlot = -1;
 
     internal static readonly string[] PreviewIdleClips = { "basic", "breath", "base", "stand", "wait", "idle" };
 
@@ -62,7 +70,7 @@ public partial class World
         if (scale <= 0f) scale = 1f;
         var visual = new Node3D { Name = ModelNodeName, Scale = new Vector3(scale, scale, scale) };
         var inst = scene.Instantiate<Node3D>();
-        inst.RotationDegrees = new Vector3(0, 180, 0);
+        inst.RotationDegrees = new Vector3(0, ModelTurnDegrees, 0);
         visual.AddChild(inst);
         PrepareScene(scene, inst);
 
@@ -75,7 +83,7 @@ public partial class World
     private static void PrepareScene(PackedScene scene, Node instance)
     {
         if (PreparedScenes.TryGetValue(scene, out _)) return;
-        ForceDoubleSided(instance);
+        instance.ForceDoubleSided();
         PreparedScenes.Add(scene, scene.ResourcePath);
     }
 
@@ -343,17 +351,18 @@ public partial class World
     }
 
     private static string[] ClipsFor(string state) =>
-        state == "run" ? RunClips
-        : state == "walk" ? WalkClips
-        : state == "walk_reverse" ? WalkReverseClips
-        : state == "sit" ? SitClips
+        state == RunState ? RunClips
+        : state == WalkState ? WalkClips
+        : state == WalkReverseState ? WalkReverseClips
+        : state == SitState ? SitClips
         : IdleClips;
 
     private static void PlayClip(Ent e, string state, double now)
     {
-        bool stance = !e.IsNpc && state == "idle" && (e.CombatStance || now < e.CombatStanceUntil);
+        if (e.Clip == state) return;
+        bool stance = !e.IsNpc && state == IdleState && (e.CombatStance || now < e.CombatStanceUntil);
         string[]? idle = stance ? StanceIdleClips(e.Gear) : null;
-        int idleSlot = stance ? StanceIdleSlot(e.Gear) : -1;
+        int idleSlot = stance ? StanceIdleSlot(e.Gear) : NoSlot;
         if (e.Anim != null) PlayClipOn(new PlayerDeck(e.Anim), ref e.Clip, state, idle, idleSlot);
         else if (CrowdDeckOf(e, now) is { } deck) PlayClipOn(deck, ref e.Clip, state, idle, idleSlot);
     }
@@ -369,7 +378,7 @@ public partial class World
         where T : IClipDeck
     {
         if (clip == state) return;
-        string[] requested = state == "idle" && idleOverride != null ? idleOverride : ClipsFor(state);
+        string[] requested = state == IdleState && idleOverride != null ? idleOverride : ClipsFor(state);
         string? name = null;
         if (idleOverride != null)
         {
@@ -393,12 +402,9 @@ public partial class World
         return null;
     }
 
-    private static int LocomotionSlot(string state) => state switch
+    private static int LocomotionSlot(string state)
     {
-        "idle" => 0,
-        "walk" => 1,
-        "run" => 2,
-        "walk_reverse" => 3,
-        _ => -1,
-    };
+        int at = Array.IndexOf(LocomotionStates, state);
+        return at < 0 ? NoSlot : LocomotionSlots[at];
+    }
 }

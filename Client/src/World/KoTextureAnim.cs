@@ -7,12 +7,15 @@ namespace LibreKO;
 public static class KoTextureAnim
 {
     private const string Marker = "_a";
+    private const string PngExtension = ".png";
+    private const string FrameMarker = "_f";
 
     private sealed class Track
     {
         public required StandardMaterial3D Material;
         public required Texture2D[] Frames;
         public required float Fps;
+        public int Shown = -1;
     }
 
     private static readonly List<Track> Tracks = new();
@@ -45,15 +48,15 @@ public static class KoTextureAnim
     {
         if (material.AlbedoTexture is not { } first) return;
         string path = first.ResourcePath;
-        if (!path.EndsWith(".png", StringComparison.Ordinal)) return;
+        if (!path.EndsWith(PngExtension, StringComparison.Ordinal)) return;
 
-        string stem = BaseStem(path[..^4]);
+        string stem = BaseStem(path[..^PngExtension.Length]);
         var frames = new Texture2D[frameCount];
-        if (ResourceLoader.Load($"{stem}.png") is not Texture2D first0) return;
+        if (ResourceLoader.Load($"{stem}{PngExtension}") is not Texture2D first0) return;
         frames[0] = first0;
         for (int i = 1; i < frameCount; i++)
         {
-            if (ResourceLoader.Load($"{stem}_f{i}.png") is not Texture2D tex) return;
+            if (ResourceLoader.Load($"{stem}{FrameMarker}{i}{PngExtension}") is not Texture2D tex) return;
             frames[i] = tex;
         }
         Tracks.Add(new Track { Material = material, Frames = frames, Fps = fps });
@@ -61,11 +64,12 @@ public static class KoTextureAnim
 
     private static string BaseStem(string stem)
     {
-        int marker = stem.LastIndexOf("_f", StringComparison.Ordinal);
+        int marker = stem.LastIndexOf(FrameMarker, StringComparison.Ordinal);
         if (marker < 0) return stem;
-        for (int i = marker + 2; i < stem.Length; i++)
+        int digits = marker + FrameMarker.Length;
+        for (int i = digits; i < stem.Length; i++)
             if (!char.IsAsciiDigit(stem[i])) return stem;
-        return marker + 2 < stem.Length ? stem[..marker] : stem;
+        return digits < stem.Length ? stem[..marker] : stem;
     }
 
     public static string Describe()
@@ -86,10 +90,10 @@ public static class KoTextureAnim
         _time += delta;
         foreach (var track in Tracks)
         {
-            if (!GodotObject.IsInstanceValid(track.Material)) continue;
-            var tex = track.Frames[(int)(_time * track.Fps) % track.Frames.Length];
-            if (track.Material.AlbedoTexture != tex)
-                track.Material.AlbedoTexture = tex;
+            int frame = (int)(_time * track.Fps) % track.Frames.Length;
+            if (frame == track.Shown || !GodotObject.IsInstanceValid(track.Material)) continue;
+            track.Shown = frame;
+            track.Material.AlbedoTexture = track.Frames[frame];
         }
     }
 }

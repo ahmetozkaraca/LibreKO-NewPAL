@@ -4,10 +4,10 @@ namespace LibreKO.Network;
 
 public static class Lzf
 {
-    private const int MaxLit = 1 << 5;    // 32
-    private const int MaxOff = 1 << 13;   // 8192
-    private const int MaxRef = (1 << 8) + (1 << 3); // 264
-    private const int HashTableSize = 1 << 16; // 65536
+    private const int MaxLit = 1 << 5;
+    private const int MaxOff = 1 << 13;
+    private const int MaxRef = (1 << 8) + (1 << 3);
+    private const int HashTableSize = 1 << 16;
 
     public static int Compress(byte[] input, int inputLength, byte[] output, int outputLength)
     {
@@ -30,7 +30,7 @@ public static class Lzf
             return 0;
 
         int inputIndex = 0;
-        int outputIndex = 1; // Reserve the first byte for the initial literal run length.
+        int outputIndex = 1;
         int lit = 0;
 
         int hval = (input[0] << 8) | input[1];
@@ -59,7 +59,7 @@ public static class Lzf
                 if (lit > 0)
                     output[outputIndex - lit - 1] = (byte)(lit - 1);
                 else
-                    outputIndex--; // Undo the empty literal run.
+                    outputIndex--;
 
                 while (len < maxLen && input[reference + len] == input[inputIndex + len])
                     len++;
@@ -85,7 +85,7 @@ public static class Lzf
                 if (outputIndex >= outputLength)
                     return 0;
 
-                outputIndex++; // Start the next literal run.
+                outputIndex++;
                 inputIndex += len + 1;
 
                 if (inputIndex < inputLength - 2)
@@ -150,7 +150,7 @@ public static class Lzf
         {
             int ctrl = input[inputIndex++];
 
-            if (ctrl < (1 << 5)) // Literal run
+            if (ctrl < MaxLit)
             {
                 ctrl++;
                 if (outputIndex + ctrl > outputLength) return 0;
@@ -160,7 +160,7 @@ public static class Lzf
                 inputIndex += ctrl;
                 outputIndex += ctrl;
             }
-            else // Backreference
+            else
             {
                 int len = ctrl >> 5;
                 int reference = outputIndex - ((ctrl & 0x1f) << 8) - 1;
@@ -179,7 +179,6 @@ public static class Lzf
                 if (outputIndex + len > outputLength) return 0;
                 if (reference < 0) return 0;
 
-                // Copy byte-by-byte (may overlap)
                 for (int i = 0; i < len; i++)
                     output[outputIndex++] = output[reference++];
             }

@@ -19,10 +19,13 @@ public sealed class UniformGate
         _jump = jump;
     }
 
-    public void BeginFrame(double now)
+    public bool Due => _due;
+
+    public void BeginFrame(double now, bool urgent = false)
     {
-        _due = now - _lastTick >= _interval;
-        if (_due) _lastTick = now;
+        bool elapsed = now - _lastTick >= _interval;
+        if (elapsed) _lastTick = now;
+        _due = elapsed || urgent;
     }
 
     public bool Offer(int slot, Vector4 value, float epsilon)

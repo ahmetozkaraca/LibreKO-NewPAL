@@ -31,7 +31,7 @@ public partial class Net
 
     private void DrainInbox()
     {
-        while (_conn.Incoming.TryDequeue(out var p))
+        while (_conn.TryReceive(out var p))
             Inbox.Enqueue(p, MyCharId);
         Inbox.Drain();
     }

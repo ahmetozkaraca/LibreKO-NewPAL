@@ -3,11 +3,11 @@ using Godot;
 
 namespace LibreKO;
 
-public partial class FxLampLight : OmniLight3D
+public partial class FxLampLight : OmniLight3D, IFxCapped
 {
-    public static float BaseEnergy = 4.0f;
-    public static float RangeScale = 0.9f;
-
+    private const float BaseEnergy = 4.0f;
+    private const float RangeScale = 0.9f;
+    private const string LightName = "LampLight";
     private const float LampRange = 20f;
     private const float LampAttenuation = 1.0f;
     private const float LampSpecular = 0.25f;
@@ -32,15 +32,20 @@ public partial class FxLampLight : OmniLight3D
 
     private static readonly List<FxLampLight> Live = new();
     private static readonly float[] Flicker = new float[FlickerGroups];
-    private static float[] _distances = System.Array.Empty<float>();
-    private static bool[] _chosen = System.Array.Empty<bool>();
-    private static double _nextPick;
+    private static readonly FxCapList Cap = new();
 
     private Node3D _fx = null!;
     private Vector3 _at;
     private int _group;
     private bool _lit;
+    private bool _fxVisible;
     private float _lastEnergy = float.NaN;
+    private int _capSlot = -1;
+
+    int IFxCapped.CapSlot { get => _capSlot; set => _capSlot = value; }
+    Vector3 IFxCapped.CapPosition => _at;
+    bool IFxCapped.CapForced => false;
+    bool IFxCapped.CapExcluded => !_fxVisible || !IsInstanceValid(_fx);
 
     public static bool Attach(Node3D fx, string fxName)
     {
@@ -49,7 +54,7 @@ public partial class FxLampLight : OmniLight3D
         float scaleComp = 1f / Mathf.Max(fx.Scale.X, MinScale);
         fx.AddChild(new FxLampLight
         {
-            Name = "LampLight",
+            Name = LightName,
             LightColor = warm,
             LightEnergy = BaseEnergy,
             OmniAttenuation = LampAttenuation,
@@ -69,20 +74,39 @@ public partial class FxLampLight : OmniLight3D
     public override void _EnterTree()
     {
         _at = GlobalPosition;
+        _fxVisible = _fx.IsVisibleInTree();
         Live.Add(this);
-        _nextPick = 0;
+        Cap.Add(this);
     }
 
-    public override void _ExitTree() => Live.Remove(this);
+    public override void _ExitTree()
+    {
+        Live.Remove(this);
+        Cap.Remove(this);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationVisibilityChanged && IsInstanceValid(_fx)) _fxVisible = _fx.IsVisibleInTree();
+    }
+
+    void IFxCapped.SetCapAllowed(bool allowed)
+    {
+        if (_lit == allowed) return;
+        _lit = allowed;
+        Visible = allowed;
+    }
+
+    internal static void Select(Vector3 eye)
+    {
+        if (Live.Count == 0) return;
+        float reach = FadeBegin + FadeLength;
+        Cap.Select(eye, LitLimit, reach);
+    }
 
     internal static void TickAll(double now)
     {
         if (Live.Count == 0) return;
-        if (now >= _nextPick)
-        {
-            _nextPick = now + FxSystem.DetailInterval;
-            Pick();
-        }
         float t = (float)now;
         for (int g = 0; g < FlickerGroups; g++)
         {
@@ -98,32 +122,6 @@ public partial class FxLampLight : OmniLight3D
             if (energy == lamp._lastEnergy) continue;
             lamp._lastEnergy = energy;
             lamp.LightEnergy = energy;
-        }
-    }
-
-    private static void Pick()
-    {
-        if (_distances.Length < Live.Count)
-        {
-            _distances = new float[Live.Count * 2];
-            _chosen = new bool[Live.Count * 2];
-        }
-        for (int i = 0; i < Live.Count; i++)
-        {
-            var lamp = Live[i];
-            _distances[i] = FxSystem.HasCamera && IsInstanceValid(lamp._fx) && lamp._fx.IsVisibleInTree()
-                ? lamp._at.DistanceSquaredTo(FxSystem.CameraPosition)
-                : float.PositiveInfinity;
-        }
-        float reach = FadeBegin + FadeLength;
-        var chosen = _chosen.AsSpan(0, Live.Count);
-        FxNearest.Select(_distances.AsSpan(0, Live.Count), LitLimit, reach * reach, chosen);
-        for (int i = 0; i < Live.Count; i++)
-        {
-            var lamp = Live[i];
-            if (lamp._lit == chosen[i]) continue;
-            lamp._lit = chosen[i];
-            lamp.Visible = lamp._lit;
         }
     }
 }

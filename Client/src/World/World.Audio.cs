@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -23,6 +24,7 @@ public partial class World
     {
         SoundCatalog.EnsureLoaded();
         Audio.SetListener(_camera);
+        PreloadCommonSounds();
         StartZoneBgm();
     }
 
@@ -35,19 +37,27 @@ public partial class World
             id = karus ? bgm.KaAmbient : bgm.ElAmbient;
             if (id == 0) id = karus ? bgm.KaBattle : bgm.ElBattle;
         }
-        if (id == 0)
-        {
-            GD.Print($"[sound] zone {_zone} has no BGM entry — using the town theme");
-            id = Sfx.BgmTown;
-        }
+        if (id == 0) id = Sfx.BgmTown;
         Audio.Bgm(id);
+    }
+
+    private void PreloadCommonSounds()
+    {
+        Audio.Preload(Sfx.UiButton);
+        Audio.Preload(Sfx.CheckboxClick);
+        if (SoundCatalog.Steps(_selfRace) is not { } steps) return;
+        Audio.Preload(steps.Walk1);
+        Audio.Preload(steps.Walk2);
+        Audio.Preload(steps.Run1);
+        Audio.Preload(steps.Run2);
+        Audio.Preload(steps.Run3);
     }
 
     private void AudioItemMove(int itemId, int from, int to)
     {
         if (from >= GridStart && to >= GridStart) { Audio.PlayUi(Sfx.UiButton); return; }
         var def = ItemData.Get(itemId);
-        Audio.PlayUi(def?.Slot is 3 or 4 ? Sfx.ItemWeapon : Sfx.ItemArmor);
+        Audio.PlayUi(def != null && Inventory.IsTwoHandedSlotType(def.Slot) ? Sfx.ItemWeapon : Sfx.ItemArmor);
     }
 
     private void AudioFxAt(int fxId, int entityId)

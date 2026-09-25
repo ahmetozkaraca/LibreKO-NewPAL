@@ -29,6 +29,9 @@ public static class FxGrades
         _ => 0f,
     };
 
+    public static int Drawn(int amount, FxGrade grade) =>
+        Mathf.Clamp(Mathf.CeilToInt(amount * Density(grade)), 1, Mathf.Max(1, amount));
+
     public static FxQuality Setting(FxAudience audience) => audience switch
     {
         FxAudience.Self => CrowdSettings.SelfFx,

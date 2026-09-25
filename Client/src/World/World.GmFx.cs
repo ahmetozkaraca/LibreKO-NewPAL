@@ -26,17 +26,18 @@ public partial class World
 
     internal static void SetGmAura(Node3D body, bool enabled)
     {
-        const string name = "gm_aura";
-        var current = body.GetNodeOrNull<Node3D>(name);
+        FxInstance? current = null;
+        foreach (var child in body.Kids())
+            if (child is FxInstance { Group: FxGroup.GmAura } aura) current = aura;
         if (current != null)
         {
             if (enabled) return;
             Fx.Recycle(current);
         }
         if (!enabled || Fx.NameForId(GmAuraFxId) is not { } fxName) return;
-        if (Fx.Spawn(fxName, body, Vector3.Zero) is not FxInstance aura) return;
-        aura.Name = name;
-        aura.MarkPersistent();
-        aura.Pin(body, FindFirst<Skeleton3D>(body) ?? body, Vector3.Zero, Vector3.Back);
+        if (Fx.Spawn(fxName, body, Vector3.Zero) is not FxInstance spawned) return;
+        spawned.Group = FxGroup.GmAura;
+        spawned.MarkPersistent();
+        spawned.Pin(body, body.FindFirst<Skeleton3D>() ?? body, Vector3.Zero, Vector3.Back);
     }
 }

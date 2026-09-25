@@ -113,12 +113,18 @@ public partial class World
             Vector2 ToPx(float x, float z) => origin + new Vector2(x * scale, side - z * scale);
 
             _packer.Clear();
-            foreach (var b in blips)
+            for (int i = 0; i < blips.Count; i++)
+            {
+                var b = blips[i];
                 if (!b.Hollow)
                     _packer.AddDisc(ToPx(b.X, b.Z), (b.Radius + BlipGrow) * BlipScale, b.Color, BlipOutline);
-            foreach (var b in blips)
+            }
+            for (int i = 0; i < blips.Count; i++)
+            {
+                var b = blips[i];
                 if (b.Hollow)
                     _packer.AddRing(ToPx(b.X, b.Z), (b.Radius + BlipGrow) * BlipScale + RingGap, b.Color, RingWidth);
+            }
             _layer.Show(_packer);
             _arrow.Point(ToPx(koX, koZ), heading);
         }

@@ -22,10 +22,14 @@ public partial class Audio : Node
     public static Audio? I { get; private set; }
 
     private readonly Dictionary<string, AudioStream> _streams = new();
+    private readonly LoadingCache<AudioStream> _oneShots = new();
+    private readonly List<string> _settled = new();
     private readonly SoundAdmission _admission = new();
     private readonly VoiceSlots _slots3 = new();
     private readonly List<AudioStream?> _streams3 = new();
     private readonly VoiceSlots _slots2 = new();
+    private readonly List<AudioStream?> _streams2 = new();
+    private readonly List<StringName?> _buses2 = new();
     private readonly Dictionary<AudioStream, double> _lengths = new();
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly List<AudioStreamPlayer3D> _pool3 = new();
@@ -87,20 +91,26 @@ public partial class Audio : Node
         if (I == null || !Config.AudioEnabled) return;
         if (!SoundCatalog.TryGet(soundId, out var e)) return;
         if (e.Type == SoundCatalog.Kind.Stream) { Bgm(soundId); return; }
-        if (e.Type == SoundCatalog.Kind.TwoD) { I.Play2DInternal(soundId, e, BusSfx); return; }
+        if (e.Type == SoundCatalog.Kind.TwoD) { I.Play2DInternal(soundId, e, Buses.Sfx); return; }
         I.Play3DInternal(soundId, e, pos);
     }
 
     public static void PlayUi(int soundId)
     {
         if (I == null || !Config.AudioEnabled) return;
-        if (SoundCatalog.TryGet(soundId, out var e)) I.Play2DInternal(soundId, e, BusUi);
+        if (SoundCatalog.TryGet(soundId, out var e)) I.Play2DInternal(soundId, e, Buses.Ui);
     }
 
     public static void PlayVoice(int soundId)
     {
         if (I == null || !Config.AudioEnabled) return;
-        if (SoundCatalog.TryGet(soundId, out var e)) I.Play2DInternal(soundId, e, BusVoice);
+        if (SoundCatalog.TryGet(soundId, out var e)) I.Play2DInternal(soundId, e, Buses.Voice);
+    }
+
+    public static void Preload(int soundId)
+    {
+        if (I == null || !SoundCatalog.TryGet(soundId, out var e) || e.Type == SoundCatalog.Kind.Stream) return;
+        if (I._oneShots.State(e.File, out _) == LoadState.Missing) I.RequestOneShot(e.File);
     }
 
     public static void PlayAt(int soundId, Node3D? node)
@@ -136,7 +146,7 @@ public partial class Audio : Node
         I._ambienceId = soundId;
         if (soundId == 0) { I._ambience.Stop(); return; }
         if (!SoundCatalog.TryGet(soundId, out var e)) { I._ambience.Stop(); return; }
-        var stream = I.Stream(e.File, looping: true);
+        var stream = I.LoopStream(e.File);
         if (stream == null) { I._ambience.Stop(); return; }
         I._ambience.Stream = stream;
         I._ambience.Play();
@@ -146,12 +156,12 @@ public partial class Audio : Node
     {
         if (I == null) return null;
         if (!SoundCatalog.TryGet(soundId, out var e)) return null;
-        var stream = I.Stream(e.File, looping: true);
+        var stream = I.LoopStream(e.File);
         if (stream == null) return null;
         var p = new AudioStreamPlayer3D
         {
             Stream = stream,
-            Bus = BusSfx,
+            Bus = Buses.Sfx,
             MaxDistance = MaxAudible,
             UnitSize = UnitSize,
             AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
@@ -164,6 +174,7 @@ public partial class Audio : Node
     public override void _Process(double delta)
     {
         _admission.BeginFrame();
+        PollOneShots();
         _hasListener = _listener != null && GodotObject.IsInstanceValid(_listener);
         if (_hasListener) _listenerPos = _listener!.GlobalPosition;
         if (_bgmFile.Length == 0 && _fade <= 0f) return;
@@ -187,7 +198,7 @@ public partial class Audio : Node
     private void StartBgm(string file)
     {
         if (file == _bgmFile) return;
-        var stream = Stream(file, looping: true);
+        var stream = LoopStream(file);
         if (stream == null) return;
 
         _bgmFile = file;
@@ -203,10 +214,10 @@ public partial class Audio : Node
     {
         if (_hasListener && _listenerPos.DistanceSquaredTo(pos) > MaxAudible * MaxAudible) return;
         double now = _clock.Elapsed.TotalSeconds;
-        if (!_admission.Admit(soundId, e.Instances, now)) return;
+        var stream = OneShot(e.File);
+        if (stream == null || !_admission.Admit(soundId, e.Instances, now)) return;
         int slot = Take3D(now);
-        var stream = slot < 0 ? null : Stream(e.File, looping: false);
-        if (stream == null) { _admission.Release(soundId); return; }
+        if (slot < 0) { _admission.Release(soundId); return; }
         var p = _pool3[slot];
         if (_streams3[slot] != stream)
         {
@@ -218,16 +229,24 @@ public partial class Audio : Node
         p.Play();
     }
 
-    private void Play2DInternal(int soundId, SoundCatalog.Entry e, string bus)
+    private void Play2DInternal(int soundId, SoundCatalog.Entry e, StringName bus)
     {
         double now = _clock.Elapsed.TotalSeconds;
-        if (!_admission.Admit(soundId, e.Instances, now)) return;
+        var stream = OneShot(e.File);
+        if (stream == null || !_admission.Admit(soundId, e.Instances, now)) return;
         int slot = Take2D(now);
-        var stream = slot < 0 ? null : Stream(e.File, looping: false);
-        if (stream == null) { _admission.Release(soundId); return; }
+        if (slot < 0) { _admission.Release(soundId); return; }
         var p = _pool2[slot];
-        p.Stream = stream;
-        p.Bus = bus;
+        if (_streams2[slot] != stream)
+        {
+            _streams2[slot] = stream;
+            p.Stream = stream;
+        }
+        if (_buses2[slot] != bus)
+        {
+            _buses2[slot] = bus;
+            p.Bus = bus;
+        }
         _slots2.Occupy(slot, soundId, now + LengthOf(stream) + FinishGrace);
         p.Play();
     }
@@ -247,7 +266,7 @@ public partial class Audio : Node
         if (free >= 0 || _pool3.Count >= Pool3D) return free;
         var np = new AudioStreamPlayer3D
         {
-            Bus = BusSfx,
+            Bus = Buses.Sfx,
             MaxDistance = MaxAudible,
             UnitSize = UnitSize,
             AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
@@ -269,30 +288,72 @@ public partial class Audio : Node
         int slot = _slots2.Add();
         np.Finished += () => _admission.Release(_slots2.Free(slot));
         _pool2.Add(np);
+        _streams2.Add(null);
+        _buses2.Add(Buses.Ui);
         return slot;
     }
 
-    private AudioStream? Stream(string file, bool looping)
+    private AudioStream? LoopStream(string file)
     {
-        string key = looping ? file + "#loop" : file;
-        if (_streams.TryGetValue(key, out var cached)) return cached;
+        if (_streams.TryGetValue(file, out var cached)) return cached;
 
         string path = SoundCatalog.Dir + file;
-        AudioStream? s = ResourceLoader.Exists(path) ? ResourceLoader.Load<AudioStream>(path) : null;
-        if (s == null && Godot.FileAccess.FileExists(path)) s = AudioStreamOggVorbis.LoadFromFile(path);
-        if (s == null)
-        {
-            _streams[key] = null!;
-            GD.PushWarning($"[sound] cannot load {path}");
-            return null;
-        }
-        if (looping)
+        var s = LoadNow(path);
+        if (s != null)
         {
             s = (AudioStream)s.Duplicate();
             if (s is AudioStreamOggVorbis ogg) ogg.Loop = true;
         }
-        _streams[key] = s;
+        _streams[file] = s!;
         return s;
+    }
+
+    private AudioStream? OneShot(string file)
+    {
+        var state = _oneShots.State(file, out var ready);
+        if (state == LoadState.Missing) RequestOneShot(file);
+        return ready;
+    }
+
+    private void RequestOneShot(string file)
+    {
+        if (!_oneShots.Begin(file)) return;
+        string path = SoundCatalog.Dir + file;
+        if (ResourceLoader.Exists(path) && ResourceLoader.LoadThreadedRequest(path) == Error.Ok) return;
+        _oneShots.Finish(file, LoadNow(path));
+    }
+
+    private void PollOneShots()
+    {
+        if (_oneShots.Loading.Count == 0) return;
+        _settled.Clear();
+        foreach (var file in _oneShots.Loading)
+            if (ResourceLoader.LoadThreadedGetStatus(SoundCatalog.Dir + file) != ResourceLoader.ThreadLoadStatus.InProgress)
+                _settled.Add(file);
+        foreach (var file in _settled)
+        {
+            string path = SoundCatalog.Dir + file;
+            var stream = ResourceLoader.LoadThreadedGetStatus(path) == ResourceLoader.ThreadLoadStatus.Loaded
+                ? ResourceLoader.LoadThreadedGet(path) as AudioStream
+                : null;
+            if (stream == null) GD.PushWarning($"[sound] cannot load {path}");
+            _oneShots.Finish(file, stream);
+        }
+    }
+
+    private static AudioStream? LoadNow(string path)
+    {
+        AudioStream? s = ResourceLoader.Exists(path) ? ResourceLoader.Load<AudioStream>(path) : null;
+        if (s == null && Godot.FileAccess.FileExists(path)) s = AudioStreamOggVorbis.LoadFromFile(path);
+        if (s == null) GD.PushWarning($"[sound] cannot load {path}");
+        return s;
+    }
+
+    private static class Buses
+    {
+        public static readonly StringName Sfx = BusSfx;
+        public static readonly StringName Ui = BusUi;
+        public static readonly StringName Voice = BusVoice;
     }
 
     private AudioStreamPlayer NewBgmPlayer(string name)

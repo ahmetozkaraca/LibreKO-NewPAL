@@ -41,8 +41,7 @@ public partial class Net
             case 3: ParseSkillReset(p); break;
             case 4: ResetCostEvent?.Invoke(p.RemainingBytes >= 4 ? p.ReadInt() : 0); break;
             case 5: ClassEligibilityEvent?.Invoke(p.RemainingBytes >= 1 ? p.ReadByte() : 0); break;
-            // Two shapes share sub 6: the job-change panel answers [byte result], the quest promotion
-            // (ScriptCharacterService.ApplyPromotion) sends [short newClass][int charId].
+            // Sub 6 is [byte result] from the job-change panel or [short newClass][int charId] from a quest promotion.
             case 6:
                 if (p.RemainingBytes >= 6)
                 {

@@ -13,7 +13,22 @@ public partial class World
     private const int SkillFxCastPhase = 1;
     private const int SkillFxEffectPhase = 2;
     private const int SkillFxImpactPhase = 3;
+    private const int SkillFxPartSpan = 1000;
+    private const float GroundFxLift = 0.15f;
+    private const double FallbackTravelSeconds = 0.2;
+    private const float MinTravelSeconds = 0.08f;
+    private const float MaxTravelSeconds = 1.5f;
+    private const float LateralEpsilon = 0.0001f;
+    private const float HitBoxMinHeight = 0.2f;
+    private const float HitBoxRadiusShare = 0.7f;
+    private const float HitBoxFloor = 0.2f;
+    private const float HitBoxHeight = 1.6f;
+    private const float HitSpreadShare = 0.55f;
+    private const float HitLowShare = 0.30f;
+    private const float HitHighShare = 0.85f;
+    private const float Half = 0.5f;
     private static readonly string[] ImpactElements = { "fire", "ice", "lighting", "poison" };
+    private static readonly Dictionary<string, string> ElementImpactNames = new();
 
     private readonly FxImpactMerger _impactMerger = new();
     private readonly FxCastGrades _castGrades = new();
@@ -22,7 +37,12 @@ public partial class World
 
     private readonly record struct FxCast(int Caster, int Skill, FxRelation Relation);
 
-    private static string ElementImpactFx(string element) => $"{element}_sword_target0_1";
+    private static string ElementImpactFx(string element)
+    {
+        if (!ElementImpactNames.TryGetValue(element, out var name))
+            ElementImpactNames[element] = name = $"{element}_sword_target0_1";
+        return name;
+    }
 
     private void SpawnHitImpact(Ent victim, Vector3 strikeDir, int weaponItemId)
     {
@@ -34,9 +54,8 @@ public partial class World
             : relation == FxRelation.Ally ? FxAudience.Party
             : AudienceOf(victim);
         var grade = CombatFxGrade(audience, hitPoint, targetFx, merge: true);
-        var impact = Fx.Place(targetFx, this, hitPoint, oneShot: true, 1f, false, grade, budgeted: true, audience);
-        if (impact != null && element.Length > 0)
-            impact.Scale = Vector3.One * ElementImpactScale;
+        float scale = element.Length > 0 ? ElementImpactScale : 1f;
+        Fx.Emit(targetFx, new Transform3D(Basis.Identity.Scaled(Vector3.One * scale), hitPoint), oneShot: true, grade, audience);
     }
 
     private FxRelation StrikeRelation(Ent victim)
@@ -93,7 +112,7 @@ public partial class World
     private FxGrade BudgetGrade(FxAudience audience, Vector3 at)
     {
         bool onScreen = _camera == null || _camera.IsPositionInFrustum(at);
-        float distance = _camera == null ? 0f : _camera.GlobalPosition.DistanceTo(at);
+        float distance = _camera == null ? 0f : FxSystem.CameraPosition.DistanceTo(at);
         return FxSystem.Budget.Decide(audience, distance, onScreen, FxGrades.Setting(audience));
     }
 
@@ -106,8 +125,12 @@ public partial class World
         foreach (var element in ImpactElements) names.Add(ElementImpactFx(element));
         SkillData.EnsureLoaded();
         foreach (var s in SkillData.ForClass(Net.I.LastEnter.Class))
-            foreach (var fx in new[] { s.SelfFx1, s.SelfFx2, s.FlyingFx, s.TargetFx })
-                if (fx != null) names.Add(fx);
+        {
+            if (s.SelfFx1 != null) names.Add(s.SelfFx1);
+            if (s.SelfFx2 != null) names.Add(s.SelfFx2);
+            if (s.FlyingFx != null) names.Add(s.FlyingFx);
+            if (s.TargetFx != null) names.Add(s.TargetFx);
+        }
     }
 
     private static Aabb EntityLocalBox(Ent e)
@@ -116,16 +139,18 @@ public partial class World
         bool first = true;
         var box = new Aabb();
         var inv = EntityXform(e).AffineInverse();
-        foreach (var mi in FindAll<MeshInstance3D>(e.Body))
+        foreach (var mi in e.Body.FindAll<MeshInstance3D>())
         {
             if (mi.Mesh == null || !mi.Visible) continue;
             var b = (inv * mi.GlobalTransform) * mi.GetAabb();
             box = first ? b : box.Merge(b);
             first = false;
         }
-        if (first || box.Size.Y < 0.2f)
-            box = new Aabb(new Vector3(-e.Radius * 0.7f, 0.2f, -e.Radius * 0.7f),
-                           new Vector3(e.Radius * 1.4f, 1.6f, e.Radius * 1.4f));
+        if (first || box.Size.Y < HitBoxMinHeight)
+        {
+            float reach = e.Radius * HitBoxRadiusShare;
+            box = new Aabb(new Vector3(-reach, HitBoxFloor, -reach), new Vector3(reach * 2f, HitBoxHeight, reach * 2f));
+        }
         e.HitFxBox = box;
         return box;
     }
@@ -134,16 +159,17 @@ public partial class World
     {
         var box = EntityLocalBox(e);
         var p = box.Position + new Vector3(
-            box.Size.X * (0.5f + (GD.Randf() - 0.5f) * 0.55f),
-            box.Size.Y * Mathf.Lerp(0.30f, 0.85f, GD.Randf()),
-            box.Size.Z * (0.5f + (GD.Randf() - 0.5f) * 0.55f));
+            box.Size.X * (Half + (GD.Randf() - Half) * HitSpreadShare),
+            box.Size.Y * Mathf.Lerp(HitLowShare, HitHighShare, GD.Randf()),
+            box.Size.Z * (Half + (GD.Randf() - Half) * HitSpreadShare));
         return EntityXform(e) * p;
     }
 
     private void SpawnFxOn(int id, string fxName, float y)
     {
-        if (FxBodyOf(id) is not { } parent) return;
-        Fx.Spawn(fxName, parent, new Vector3(0, y, 0), oneShot: true);
+        if (FxBodyOf(id) is not { } body) return;
+        if (Fx.Emit(fxName, FxFollow.Global(body), oneShot: true, FxGrade.Full, FxAudience.Self) is { } fx)
+            fx.Pin(body, body, new Vector3(0f, y, 0f), Vector3.Back);
     }
 
     private static float ProjectileSpeedFor(string? fxName) =>
@@ -153,41 +179,39 @@ public partial class World
     {
         var from = WorldPosOf(casterId);
         var to = WorldPosOf(targetId);
-        if (from == null || to == null) return 0.2;
-        return Mathf.Clamp(from.Value.DistanceTo(to.Value) / ProjectileSpeedFor(fxName), 0.08f, 1.5f);
+        if (from == null || to == null) return FallbackTravelSeconds;
+        return Mathf.Clamp(from.Value.DistanceTo(to.Value) / ProjectileSpeedFor(fxName), MinTravelSeconds, MaxTravelSeconds);
     }
 
     private void SpawnFxProjectile(FxCast cast, int targetId, string fxName, float lateral = 0f)
     {
+        var lift = new Vector3(0f, ProjectileFxHeight, 0f);
         var from = WorldPosOf(cast.Caster);
         var to = WorldPosOf(targetId);
         if (from == null || to == null)
         {
             int anchorId = targetId == 0 ? cast.Caster : targetId;
             if (FxBodyOf(anchorId) is not { } parent) return;
-            var grade = CastFxGrade(cast, FxFollow.Global(parent).Origin, fxName, merge: false);
-            Fx.Place(fxName, parent, new Vector3(0, ProjectileFxHeight, 0), oneShot: true, 1f, false, grade, budgeted: true,
-                CastAudience(cast));
+            var anchor = FxFollow.Global(parent);
+            var grade = CastFxGrade(cast, anchor.Origin, fxName, merge: false);
+            if (Fx.Emit(fxName, anchor, oneShot: true, grade, CastAudience(cast)) is { } fx)
+                fx.Pin(parent, parent, lift, Vector3.Back);
             return;
         }
 
-        var start = from.Value + new Vector3(0, ProjectileFxHeight, 0);
-        var end = to.Value + new Vector3(0, ProjectileFxHeight, 0);
+        var start = from.Value + lift;
+        var end = to.Value + lift;
         if (lateral != 0f)
         {
             var side = (end - start).Cross(Vector3.Up);
-            if (side.LengthSquared() > 0.0001f) start += side.Normalized() * lateral;
+            if (side.LengthSquared() > LateralEpsilon) start += side.Normalized() * lateral;
         }
         var flightGrade = CastFxGrade(cast, start, fxName, merge: false);
-        if (Fx.Place(fxName, this, start, oneShot: false, 1f, false, flightGrade, budgeted: true, CastAudience(cast))
+        if (Fx.Emit(fxName, new Transform3D(Basis.Identity, start), oneShot: false, flightGrade, CastAudience(cast))
             is not { } flight)
             return;
-        flight.Poolable = true;
-        flight.HomingTarget = _ents.TryGetValue(targetId, out var te) ? te.Body : null;
-        flight.HomingPoint = end;
-        flight.HomingHeight = ProjectileFxHeight;
-        flight.FlightSpeed = ProjectileSpeedFor(fxName);
-        flight.AimAlong(end - start);
+        flight.Fly(_ents.TryGetValue(targetId, out var te) ? te.Body : null, end, ProjectileFxHeight,
+            ProjectileSpeedFor(fxName), end - start);
     }
 
     private bool SpawnFxAtImpact(FxCast cast, int targetId, string fxName, int targetPart, short[] data)
@@ -195,9 +219,7 @@ public partial class World
         if (targetId >= 0 && SkillFxTarget.IsTerrain(targetPart))
         {
             if (FxBodyOf(targetId == 0 ? cast.Caster : targetId) is not { } body) return false;
-            var at = FxFollow.Global(body).Origin + new Vector3(0, 0.15f, 0);
-            Fx.Place(fxName, this, at, oneShot: true, 1f, false, CastFxGrade(cast, at, fxName, merge: true), budgeted: true,
-                CastAudience(cast));
+            EmitGroundFx(cast, fxName, FxFollow.Global(body).Origin);
             return true;
         }
         if (!SkillFxTarget.MatchesPacket(targetPart, targetId)) return false;
@@ -209,13 +231,18 @@ public partial class World
 
         if (data.Length > 2)
         {
-            var pos = GroundPos(data[0], data[2], 0f, 0f) + new Vector3(0, 0.15f, 0);
-            Fx.Place(fxName, this, pos, oneShot: true, 1f, false, CastFxGrade(cast, pos, fxName, merge: true), budgeted: true,
-                CastAudience(cast));
+            EmitGroundFx(cast, fxName, GroundPos(data[0], data[2], 0f, 0f));
             return true;
         }
 
         return false;
+    }
+
+    private void EmitGroundFx(FxCast cast, string fxName, Vector3 ground)
+    {
+        var at = ground + new Vector3(0f, GroundFxLift, 0f);
+        Fx.Emit(fxName, new Transform3D(Basis.Identity, at), oneShot: true, CastFxGrade(cast, at, fxName, merge: true),
+            CastAudience(cast));
     }
 
     private void SpawnOwnedFx(int entityId, int phase, string fxName, int encodedPart, FxCast cast,
@@ -225,32 +252,42 @@ public partial class World
         var grade = CastFxGrade(cast, FxFollow.Global(body).Origin, fxName, merge: oneShot);
         if (grade == FxGrade.Skip) return;
         int value = Mathf.Abs(encodedPart);
-        int first = value % 1000;
-        int second = value / 1000;
+        int first = value % SkillFxPartSpan;
+        int second = value / SkillFxPartSpan;
         var audience = CastAudience(cast);
         SpawnOwnedFxPart(body, entityId, cast.Skill, phase, fxName, first, encodedPart < 0, oneShot, grade, audience);
         if (second > 0)
             SpawnOwnedFxPart(body, entityId, cast.Skill, phase, fxName, second, encodedPart < 0, oneShot, grade, audience);
     }
 
+    private Skeleton3D? FxSkeletonOf(Ent? ent, Node3D body)
+    {
+        if (ent == null) return body.FindFirst<Skeleton3D>();
+        if (InCrowd(ent)) return null;
+        if (ent.Skeleton != null && GodotObject.IsInstanceValid(ent.Skeleton)) return ent.Skeleton;
+        return ent.Rig != null ? body.FindFirst<Skeleton3D>() : null;
+    }
+
     private void SpawnOwnedFxPart(Node3D body, int entityId, int skillId, int phase, string fxName, int part,
         bool worldSentinel, bool oneShot, FxGrade grade, FxAudience audience)
     {
-        var node = Fx.Place(fxName, body, Vector3.Zero, oneShot, 1f, false, grade, budgeted: true, audience);
-        if (node == null) return;
-        var skel = _ents.TryGetValue(entityId, out var ent) ? ent.Skeleton : null;
-        if (skel == null || !GodotObject.IsInstanceValid(skel)) skel = FindFirst<Skeleton3D>(body);
+        if (Fx.Emit(fxName, FxFollow.Global(body), oneShot, grade, audience) is not { } node) return;
+        var ent = _ents.TryGetValue(entityId, out var found) ? found : null;
+        var skel = FxSkeletonOf(ent, body);
         if (skel != null && !worldSentinel && part >= 0 && part < skel.GetBoneCount())
             node.PinBone(skel, part, skel, Vector3.Zero, Vector3.Back);
         else if (skel != null)
             node.Pin(body, skel, Vector3.Zero, Vector3.Back);
         else if (!worldSentinel && ent != null && TryCrowdBoneLocal(ent, part, out var boneAt))
-            node.Position = boneAt;
+            node.Pin(body, body, boneAt, Vector3.Back);
+        else
+            node.Pin(body, body, Vector3.Zero, Vector3.Back);
         if (oneShot) return;
 
         node.BundleLife = node.BundleLife > FxPartDef.Epsilon ? Mathf.Min(node.BundleLife, CastFxMaxLife) : CastFxMaxLife;
         var key = (entityId, skillId, phase);
         if (!_skillFx.TryGetValue(key, out var list)) _skillFx[key] = list = new List<FxInstance>();
+        node.Holder = list;
         list.Add(node);
     }
 
@@ -284,16 +321,20 @@ public partial class World
                 _skillFxScratch.Add(key);
                 continue;
             }
-            list.RemoveAll(node => !GodotObject.IsInstanceValid(node) || node.Parked);
+            for (int i = list.Count - 1; i >= 0; i--)
+                if (!OwnsSkillFx(list, list[i])) list.RemoveAt(i);
             if (list.Count == 0) _skillFxScratch.Add(key);
         }
         foreach (var key in _skillFxScratch) DropSkillFx(key);
     }
 
+    private static bool OwnsSkillFx(List<FxInstance> list, FxInstance node) =>
+        GodotObject.IsInstanceValid(node) && !node.Parked && node.Holder == list;
+
     private void DropSkillFx((int Caster, int Skill, int Phase) key)
     {
         if (!_skillFx.Remove(key, out var list)) return;
         foreach (var node in list)
-            if (GodotObject.IsInstanceValid(node)) Fx.Recycle(node);
+            if (OwnsSkillFx(list, node)) Fx.Recycle(node);
     }
 }

@@ -24,8 +24,6 @@ public partial class World
 
     private void CursorTick(double delta)
     {
-        GameCursor.SetNation(Net.I.LastEnter.Nation);
-
         _cursorHoverAccum += delta;
         if (_cursorHoverAccum >= CursorHoverInterval)
         {

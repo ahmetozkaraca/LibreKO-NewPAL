@@ -27,7 +27,7 @@ public partial class World
         if (skel == null) return;
 
         foreach (var old in skel.Kids())
-            if (old is BoneAttachment3D ba && ba.Name.ToString() == ClanGauntletNode)
+            if (old is BoneAttachment3D ba && AttachmentKindOf(ba) == AttachmentKind.Gauntlet)
             { skel.RemoveChild(ba); ba.QueueFree(); }
 
         if (ClanGauntletPath(race, clanGrade, out var g) is not { } resPath || SceneNow(resPath) is not { } scene)
@@ -35,6 +35,7 @@ public partial class World
         if (g.Joint < 0 || g.Joint >= skel.GetBoneCount()) return;
 
         var attach = new BoneAttachment3D { Name = ClanGauntletNode };
+        MarkAttachment(attach, AttachmentKind.Gauntlet);
         skel.AddChild(attach);
         attach.BoneIdx = g.Joint;
 

@@ -1,0 +1,25 @@
+﻿namespace LibreKO.Crowd;
+
+public enum EntityVisual
+{
+    Node,
+    Crowd,
+    Detailed,
+}
+
+public readonly record struct VisualFacts(
+    EntityVisual Visual, bool ModelReady, bool Parked, bool Transformed, bool HasAnim, float Alpha);
+
+public static class EntityVisualRules
+{
+    public static bool UsesNodes(EntityVisual visual) => visual != EntityVisual.Crowd;
+
+    public static bool TierEligible(in VisualFacts f) =>
+        f.Visual != EntityVisual.Node && f.ModelReady && !f.Parked && !f.Transformed;
+
+    public static bool BakedAnimation(in VisualFacts f) =>
+        f.Visual == EntityVisual.Crowd && f.ModelReady && !f.HasAnim;
+
+    public static bool CrowdPoseShown(in VisualFacts f, float cullAlpha, float distanceSq, float rangeSq) =>
+        BakedAnimation(f) && !f.Parked && f.Alpha >= cullAlpha && distanceSq <= rangeSq;
+}

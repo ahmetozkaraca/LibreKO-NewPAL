@@ -1,5 +1,5 @@
-﻿using System;
-using Godot;
+﻿using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -11,17 +11,6 @@ public partial class World
     private int _castingSkillId;
     private double _castingUntil;
     private float _castAnimScale = 1f;
-
-    [Flags]
-    private enum MoveKeys
-    {
-        None = 0,
-        Forward = 1,
-        Backward = 2,
-        TurnLeft = 4,
-        TurnRight = 8,
-        Walk = Forward | Backward,
-    }
 
     private MoveKeys _movePrevMask;
     private bool _movePressedEdge;
@@ -135,7 +124,7 @@ public partial class World
             pc.EffectTime = now;
             _pendingCasts[i] = pc;
         }
-        StopSkillFx(_myId, skillId, 1);
+        StopSkillFx(_myId, skillId, MagicSub.Casting);
         EndCast(skillId);
         _selfActionUntil = 0;
         _selfClip = null;
@@ -149,7 +138,7 @@ public partial class World
         var s = SkillData.Get(skillId);
         if (s != null)
             CancelSkillCooldown(s);
-        Net.I.SendMagic(4, skillId, _myId);
+        Net.I.SendMagic(MagicSub.Fail, skillId, _myId);
         _selfActionUntil = 0;
         _selfClip = null;
     }

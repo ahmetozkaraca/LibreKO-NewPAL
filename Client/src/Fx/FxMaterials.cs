@@ -25,6 +25,7 @@ internal static class FxMaterials
 
     private static readonly Dictionary<ShaderKey, Shader> Shaders = new();
     private static readonly Dictionary<(FxPartDef Def, bool Additive), ShaderMaterial?> Parts = new();
+    private static readonly Dictionary<(FxPartDef Def, bool Additive, int Drawn), ShaderMaterial?> ParticleParts = new();
     private static readonly Dictionary<(FxPartDef Def, bool Additive, int Surface), ShaderMaterial?> Surfaces = new();
     private static readonly Dictionary<string, Texture2DArray> Sequences = new();
     private static readonly Dictionary<FxShapeDef, ImageTexture> ShapeKeys = new();
@@ -34,15 +35,16 @@ internal static class FxMaterials
     public static ShaderMaterial? Part(FxPartDef def, bool additive)
     {
         if (Parts.TryGetValue((def, additive), out var cached)) return cached;
-        ShaderMaterial? mat = null;
-        if (Fx.FrameTexture(def, 0) is { } first)
-            mat = def.Kind switch
-            {
-                FxPartKind.Billboard or FxPartKind.Ground => Board(def, first, additive),
-                FxPartKind.Particles => Particles(def, first, additive),
-                _ => null,
-            };
+        var mat = FxTextures.Frame(def, 0) is { } first ? Board(def, first, additive) : null;
         Parts[(def, additive)] = mat;
+        return mat;
+    }
+
+    public static ShaderMaterial? Particles(FxPartDef def, bool additive, int drawn)
+    {
+        if (ParticleParts.TryGetValue((def, additive, drawn), out var cached)) return cached;
+        var mat = FxTextures.Frame(def, 0) is { } first ? Particles(def, first, additive, drawn) : null;
+        ParticleParts[(def, additive, drawn)] = mat;
         return mat;
     }
 
@@ -68,7 +70,7 @@ internal static class FxMaterials
         };
         mat.SetShaderParameter("texture_albedo", layers
             ? Sequence(def.Textures, def.FrameCount, first, additive, def.SrcBlend, def.DestBlend)
-            : Fx.TextureForBlend(first, additive, def.SrcBlend, def.DestBlend));
+            : FxTextures.ForBlend(first, additive, def.SrcBlend, def.DestBlend));
         SetTiming(mat, def);
         mat.SetShaderParameter("add_boost", def.AddBoost(additive));
         mat.SetShaderParameter("fade_rgb", additive);
@@ -102,7 +104,7 @@ internal static class FxMaterials
         mat.SetShaderParameter("texture_fps", def.TexFps);
     }
 
-    private static ShaderMaterial Particles(FxPartDef def, Texture2D first, bool additive)
+    private static ShaderMaterial Particles(FxPartDef def, Texture2D first, bool additive, int drawn)
     {
         bool add = additive || def.SrcColorOverInv;
         bool layers = def.FrameCount > 1;
@@ -115,7 +117,7 @@ internal static class FxMaterials
         };
         mat.SetShaderParameter("texture_albedo", layers
             ? Sequence(def.Textures, def.FrameCount, first, add, def.SrcBlend, def.DestBlend)
-            : Fx.TextureForBlend(first, add, def.SrcBlend, def.DestBlend));
+            : FxTextures.ForBlend(first, add, def.SrcBlend, def.DestBlend));
         if (ramp != null)
         {
             mat.SetShaderParameter("color_ramp", ramp);
@@ -126,6 +128,7 @@ internal static class FxMaterials
         mat.SetShaderParameter("emit_end", emitEnd > FxPartDef.Epsilon ? emitEnd : 0f);
         mat.SetShaderParameter("cycle", def.ParticleLife);
         mat.SetShaderParameter("amount", (float)def.ParticleAmount);
+        mat.SetShaderParameter("drawn", (float)drawn);
         mat.SetShaderParameter("explosiveness", def.Explosiveness);
         mat.SetShaderParameter("one_shot", def.SingleBurst);
         float lifeMax = Mathf.Max(FxPartDef.MinParticleLife, def.LifeMax);
@@ -135,7 +138,7 @@ internal static class FxMaterials
         mat.SetShaderParameter("emitter_origin", def.InitPos + (def.Gather ? def.GatherPoint : Vector3.Zero));
         mat.SetShaderParameter("emitter_vel", def.InitVel);
         mat.SetShaderParameter("emitter_accel", def.Accel);
-        if (def.EmitterRef != null && def.EmitCentre is { } centre && Fx.Shape(def.EmitterRef) is { } shape
+        if (def.EmitterRef != null && def.EmitCentre is { } centre && FxLibrary.Shape(def.EmitterRef) is { } shape
             && shape.WholeFrame > 0f)
         {
             mat.SetShaderParameter("emitter_fps", def.EmitterFps);
@@ -175,7 +178,7 @@ internal static class FxMaterials
     {
         var frames = new List<Texture2D>();
         foreach (var stem in surface.Textures)
-            if (Fx.Texture(stem) is { } tex) frames.Add(tex);
+            if (FxTextures.Load(stem) is { } tex) frames.Add(tex);
         if (frames.Count == 0) return null;
         string blend = def.SrcColorOverInv ? "premul_alpha" : additive ? "add" : "mix";
         bool opaque = blend == "mix" && surface.Color.A >= 1f;
@@ -190,7 +193,7 @@ internal static class FxMaterials
         };
         mat.SetShaderParameter("texture_albedo", layers
             ? Sequence(surface.Textures, surface.Textures.Length, frames[0], additive, def.SrcBlend, def.DestBlend)
-            : Fx.TextureForBlend(frames[0], additive, def.SrcBlend, def.DestBlend));
+            : FxTextures.ForBlend(frames[0], additive, def.SrcBlend, def.DestBlend));
         SetTiming(mat, def);
         mat.SetShaderParameter("frame_count", (float)surface.Textures.Length);
         mat.SetShaderParameter("albedo", surface.Color);
@@ -279,8 +282,8 @@ internal static class FxMaterials
         var images = new Godot.Collections.Array<Image>();
         for (int i = 0; i < count; i++)
         {
-            var source = stems.Length > 0 ? Fx.Texture(stems[Mathf.Clamp(i, 0, stems.Length - 1)]) : null;
-            var tex = Fx.TextureForBlend(source ?? first, add, srcBlend, destBlend);
+            var source = stems.Length > 0 ? FxTextures.Load(stems[Mathf.Clamp(i, 0, stems.Length - 1)]) : null;
+            var tex = FxTextures.ForBlend(source ?? first, add, srcBlend, destBlend);
             var image = tex.GetImage();
             if (image.IsCompressed()) image.Decompress();
             image.ClearMipmaps();

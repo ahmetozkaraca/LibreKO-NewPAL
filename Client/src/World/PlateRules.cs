@@ -15,7 +15,7 @@ public readonly record struct PlateFilter(
 public static class PlateRules
 {
     public const float CullMarginPx = 256f;
-    private const int ShrinkRatio = 4;
+    private const int ShrinkRatio = 2;
 
     public static PlateKind KindOf(bool isNpc, bool isMonster, bool attackable) =>
         !isNpc ? PlateKind.Player : isMonster || attackable ? PlateKind.Monster : PlateKind.Npc;

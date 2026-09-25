@@ -120,84 +120,69 @@ public partial class StatBar : Control
 
 public partial class LevelOrb : Control
 {
+    private const string ShaderName = "level_orb";
+    private const int LevelFontSize = 20;
+    private const int ExpFontSize = 11;
+    private const int TextOutline = 2;
+    private const int TextGap = -2;
+    private const double PercentScale = 100.0;
+    private static readonly Color ExpTextColor = new(0.83f, 0.82f, 0.78f);
     private readonly Label _level;
     private readonly Label _exp;
-    private float _expFraction;
+    private readonly ShaderMaterial _material;
+    private int _shownLevel = int.MinValue;
+    private double _shownPercent = double.NaN;
 
     public LevelOrb(float size)
     {
         CustomMinimumSize = new Vector2(size, size);
+        _material = Shaders.Material(ShaderName);
+        Material = _material;
 
         var center = new CenterContainer();
         center.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(center);
         var vb = new VBoxContainer();
-        vb.AddThemeConstantOverride("separation", -2);
+        vb.AddThemeConstantOverride("separation", TextGap);
         center.AddChild(vb);
 
-        _level = HudStyle.Label(20, HorizontalAlignment.Center);
-        _level.AddThemeConstantOverride("outline_size", 2);
-        _exp = HudStyle.Label(11, HorizontalAlignment.Center);
-        _exp.AddThemeColorOverride("font_color", new Color(0.83f, 0.82f, 0.78f));
-        _exp.AddThemeConstantOverride("outline_size", 2);
+        _level = HudStyle.Label(LevelFontSize, HorizontalAlignment.Center);
+        _level.AddThemeConstantOverride("outline_size", TextOutline);
+        _exp = HudStyle.Label(ExpFontSize, HorizontalAlignment.Center);
+        _exp.AddThemeColorOverride("font_color", ExpTextColor);
+        _exp.AddThemeConstantOverride("outline_size", TextOutline);
         vb.AddChild(_level);
         vb.AddChild(_exp);
         _exp.Visible = Platform.PointerUi;
         Resized += QueueRedraw;
     }
 
+    public override void _Ready() => QueueRedraw();
+
     public void Set(int level, double expPercent)
     {
-        _expFraction = Mathf.Clamp((float)(expPercent / 100.0), 0f, 1f);
-        _level.Text = level.ToString();
+        if (level != _shownLevel)
+        {
+            _shownLevel = level;
+            _level.Text = level.ToString();
+        }
+        if (expPercent.Equals(_shownPercent)) return;
+        _shownPercent = expPercent;
         _exp.Text = $"{expPercent:0.000}%";
-        QueueRedraw();
+        _material.SetShaderParameter(OrbParams.Fill, Mathf.Clamp((float)(expPercent / PercentScale), 0f, 1f));
     }
 
     public override void _Draw()
     {
-        float s = Mathf.Min(Size.X, Size.Y);
-        if (s <= 0f) return;
-        float half = s * 0.5f;
-        float r = half - 1f;
-        var c = new Vector2(Size.X * 0.5f, Size.Y * 0.5f);
-        Vector2[] dia =
-        {
-            new(c.X, c.Y - r), new(c.X + r, c.Y), new(c.X, c.Y + r), new(c.X - r, c.Y),
-        };
-        DrawColoredPolygon(dia, new Color(0.115f, 0.120f, 0.125f, 0.97f));
-        Vector2[] outline = { dia[0], dia[1], dia[2], dia[3], dia[0] };
-        DrawPolyline(outline, new Color(0.025f, 0.027f, 0.030f, 0.98f), 3f, true);
-        DrawPolyline(outline, new Color(0.24f, 0.22f, 0.17f, 0.92f), 1.25f, true);
-
-        float innerR = r - 5f;
-        Vector2[] inner =
-        {
-            new(c.X, c.Y - innerR), new(c.X + innerR, c.Y),
-            new(c.X, c.Y + innerR), new(c.X - innerR, c.Y), new(c.X, c.Y - innerR),
-        };
-        DrawPolyline(inner, new Color(0.25f, 0.27f, 0.28f, 0.78f), 1f, true);
-
-        DrawExpGauge(dia);
+        if (Size.X <= 0f || Size.Y <= 0f) return;
+        _material.SetShaderParameter(OrbParams.OrbSize, Size);
+        DrawRect(new Rect2(Vector2.Zero, Size), Colors.White);
     }
 
-    private void DrawExpGauge(Vector2[] diamond)
+    private static class OrbParams
     {
-        Vector2[] path = { diamond[2], diamond[3], diamond[0], diamond[1], diamond[2] };
-        float remaining = _expFraction * 4f;
-        var glow = new Color(0.86f, 0.64f, 0.22f, 0.18f);
-        var gold = new Color(0.86f, 0.66f, 0.27f, 0.98f);
-        var highlight = new Color(1.00f, 0.82f, 0.39f, 0.72f);
-
-        for (int side = 0; side < 4 && remaining > 0f; side++)
-        {
-            float amount = Mathf.Min(remaining, 1f);
-            Vector2 end = path[side].Lerp(path[side + 1], amount);
-            DrawLine(path[side], end, glow, 4f, true);
-            DrawLine(path[side], end, gold, 1.6f, true);
-            DrawLine(path[side], end, highlight, 0.65f, true);
-            remaining -= amount;
-        }
+        public static readonly StringName Fill = "fill";
+        public static readonly StringName OrbSize = "orb_size";
     }
 }
 

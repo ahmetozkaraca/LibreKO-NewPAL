@@ -15,6 +15,8 @@ public partial class World
     private const float StealthSeenAlpha = 0.25f;
     private const float StealthCullAlpha = 0.05f;
     private const string StealthFx = "stealth_cast";
+    private const float StealthFxLift = 1.0f;
+    private const double StealthFxSeconds = 1.2;
 
     private void StealthInit()
     {
@@ -130,10 +132,10 @@ public partial class World
     {
         var body = StealthBodyOf(charId);
         if (body == null) return;
-        var node = Fx.Spawn(StealthFx, body, new Vector3(0, 1.0f, 0));
+        var node = Fx.Spawn(StealthFx, body, new Vector3(0, StealthFxLift, 0));
         if (node != null)
         {
-            var timer = GetTree().CreateTimer(1.2);
+            var timer = GetTree().CreateTimer(StealthFxSeconds);
             timer.Timeout += () => { if (GodotObject.IsInstanceValid(node)) Fx.Recycle(node); };
         }
     }
@@ -146,21 +148,14 @@ public partial class World
         return null;
     }
 
+    private static readonly List<GeometryInstance3D> StealthScratch = new();
+
     private static void StealthSetBodyAlpha(Node3D body, float alpha)
     {
         float transparency = Mathf.Clamp(1f - alpha, 0f, 1f);
-        foreach (var node in StealthDescendants(body))
-            if (node is GeometryInstance3D gi)
-                gi.Transparency = transparency;
-    }
-
-    private static IEnumerable<Node> StealthDescendants(Node root)
-    {
-        foreach (var child in root.Kids())
-        {
-            yield return child;
-            foreach (var d in StealthDescendants(child))
-                yield return d;
-        }
+        StealthScratch.Clear();
+        foreach (var child in body.Kids()) child.CollectAll(StealthScratch);
+        foreach (var gi in StealthScratch) gi.Transparency = transparency;
+        StealthScratch.Clear();
     }
 }

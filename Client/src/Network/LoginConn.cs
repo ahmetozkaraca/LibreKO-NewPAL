@@ -10,6 +10,8 @@ public sealed class LoginConn : FramedConn
 
     protected override void ResetProtocolState() => _seed = null;
 
+    protected override bool TransformsOutgoing => true;
+
     protected override byte[] TransformOutgoing(byte[] body)
     {
         var seed = _seed;

@@ -19,11 +19,13 @@ public partial class World
     private const int WarpImageHeight = 193;
     private const int WarpListHeight = 331;
 
-    private sealed class WarpGate
+    private const float WarpGateTagLift = 0.8f;
+
+    private sealed class WarpGate : MapMarker
     {
-        public ObjInfo Obj = null!;
-        public Label3D Tag = null!;
-        public bool TagPlaced;
+        public override float MinHeight => WarpGateMinHeight;
+
+        public override float TagLift => WarpGateTagLift;
     }
 
     private readonly List<WarpGate> _warpGates = new();
@@ -76,15 +78,10 @@ public partial class World
         foreach (var o in _objects)
         {
             if (o.EventType != Net.ObjectEventWarpGate || o.EventId <= 0) continue;
-            if (_warpGateRoot == null)
-            {
-                _warpGateRoot = new Node3D { Name = "WarpGates" };
-                AddChild(_warpGateRoot);
-            }
             var tag = NamePlate.MapObject(WarpGateName(o.Belong));
             tag.Modulate = UiTheme.GoldBright;
             tag.Position = o.Origin + new Vector3(0f, WarpGateTagHeight, 0f);
-            _warpGateRoot.AddChild(tag);
+            MarkerRoot(ref _warpGateRoot, "WarpGates").AddChild(tag);
             _warpGates.Add(new WarpGate { Obj = o, Tag = tag });
         }
     }
@@ -96,51 +93,7 @@ public partial class World
         _ => "Warp Gate",
     };
 
-    private Aabb WarpGateVolume(WarpGate gate)
-    {
-        var origin = gate.Obj.Origin;
-        var box = new Aabb(
-            origin - new Vector3(TargetSymbol.MinRadius, 0f, TargetSymbol.MinRadius),
-            new Vector3(TargetSymbol.MinRadius * 2f, WarpGateMinHeight, TargetSymbol.MinRadius * 2f));
-        if (gate.Obj.Mi is { Mesh: not null } mi)
-            box = box.Merge(XformAabb(mi.GlobalTransform, mi.Mesh.GetAabb()));
-        return box;
-    }
-
-    private void WarpGateTick()
-    {
-        foreach (var gate in _warpGates)
-        {
-            if (gate.TagPlaced) continue;
-            if (gate.Obj.Mi is { Mesh: not null }) gate.TagPlaced = true;
-            var box = WarpGateVolume(gate);
-            var centre = box.GetCenter();
-            gate.Tag.Position = new Vector3(centre.X, box.Position.Y + box.Size.Y + 0.8f, centre.Z);
-            if (ReferenceEquals(gate, _selectedGate)) UpdateWarpGateRing();
-        }
-    }
-
-    private WarpGate? PickWarpGateAt(Vector2 mouse)
-    {
-        if (_camera == null || _warpGates.Count == 0) return null;
-        var from = _camera.ProjectRayOrigin(mouse);
-        var dir = _camera.ProjectRayNormal(mouse);
-
-        WarpGate? best = null;
-        float bestDist = float.MaxValue;
-        foreach (var gate in _warpGates)
-        {
-            var anchor = gate.Tag.GlobalPosition;
-            if (!RayAabbEntry(from, dir, WarpGateVolume(gate), out float hitDist))
-            {
-                if (_camera.IsPositionBehind(anchor)) continue;
-                if (_camera.UnprojectPosition(anchor).DistanceTo(mouse) > WarpGatePickRadius) continue;
-                hitDist = from.DistanceTo(anchor);
-            }
-            if (hitDist < bestDist) { bestDist = hitDist; best = gate; }
-        }
-        return best;
-    }
+    private WarpGate? PickWarpGateAt(Vector2 mouse) => PickMarkerAt(_warpGates, mouse, WarpGatePickRadius);
 
     private bool TrySelectWarpGate(Vector2 mouse)
     {
@@ -156,35 +109,10 @@ public partial class World
 
     private void SelectWarpGate(WarpGate? gate)
     {
-        if (ReferenceEquals(_selectedGate, gate)) return;
-        if (_selectedGate != null) _selectedGate.Tag.Modulate = UiTheme.GoldBright;
-        _selectedGate = gate;
-        if (gate != null) gate.Tag.Modulate = Colors.White;
-        UpdateWarpGateRing();
+        if (SelectMarker(ref _selectedGate, gate)) UpdateWarpGateRing();
     }
 
-    private void UpdateWarpGateRing()
-    {
-        if (_selectedGate == null)
-        {
-            if (_gateRing != null) _gateRing.Visible = false;
-            return;
-        }
-        if (_gateRing == null)
-        {
-            _gateRing = new MeshInstance3D
-            {
-                Mesh = TargetSymbol.Mesh(),
-                MaterialOverride = TargetSymbol.Material(),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            };
-            AddChild(_gateRing);
-        }
-        var box = WarpGateVolume(_selectedGate);
-        var origin = _selectedGate.Obj.Origin;
-        TargetSymbol.Place(_gateRing, new Vector3(origin.X, origin.Y, origin.Z),
-            Mathf.Max(box.Size.X, box.Size.Z) * 0.5f);
-    }
+    private void UpdateWarpGateRing() => PlaceMarkerRing(ref _gateRing, _selectedGate);
 
     private bool TryOpenWarpGate(Vector2 mouse)
     {

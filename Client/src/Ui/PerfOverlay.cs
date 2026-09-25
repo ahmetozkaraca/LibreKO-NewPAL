@@ -9,7 +9,6 @@ public partial class PerfOverlay : CanvasLayer
     private const int OverlayLayer = 127;
     private const int Samples = 240;
     private const double RefreshSeconds = 0.25;
-    private const double MsPerSecond = 1000.0;
     private const float PanelWidth = 260f;
     private const float GraphHeight = 64f;
     private const float MinGraphMs = 20f;
@@ -101,7 +100,7 @@ public partial class PerfOverlay : CanvasLayer
     {
         Sync();
         if (!Visible) return;
-        _history.Add((float)(delta * MsPerSecond));
+        _history.Add((float)(delta * TimeUnits.MsPerSecond));
         _refresh += delta;
         if (_refresh < RefreshSeconds) return;
         _refresh = 0;
@@ -111,8 +110,8 @@ public partial class PerfOverlay : CanvasLayer
         _image.SetData(Samples, 1, false, Image.Format.Rf, _bytes);
         _texture.Update(_image);
         float budget = BudgetMs();
-        _graph.SetShaderParameter("scale_ms", Mathf.Max(Mathf.Max(MinGraphMs, budget * SpikeFactor), peak));
-        _graph.SetShaderParameter("budget_ms", budget);
+        _graph.SetShaderParameter(GraphParams.ScaleMs, Mathf.Max(Mathf.Max(MinGraphMs, budget * SpikeFactor), peak));
+        _graph.SetShaderParameter(GraphParams.BudgetMs, budget);
         _text.Text = Describe();
     }
 
@@ -123,16 +122,22 @@ public partial class PerfOverlay : CanvasLayer
     {
         var rid = GetViewport().GetViewportRid();
         double fps = Engine.GetFramesPerSecond();
-        double main = Performance.GetMonitor(Performance.Monitor.TimeProcess) * MsPerSecond;
-        double physics = Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * MsPerSecond;
+        double main = Performance.GetMonitor(Performance.Monitor.TimeProcess) * TimeUnits.MsPerSecond;
+        double physics = Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * TimeUnits.MsPerSecond;
         double renderCpu = RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid);
         double gpu = RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid);
         ulong draws = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame);
-        return $"FPS {fps:0}   frame {(fps > 0 ? MsPerSecond / fps : 0):0.0} ms\n"
+        return $"FPS {fps:0}   frame {(fps > 0 ? TimeUnits.MsPerSecond / fps : 0):0.0} ms\n"
                + $"CPU {main:0.0} ms   physics {physics:0.0}   render {renderCpu:0.0}\n"
                + $"GPU {gpu:0.0} ms   draw calls {draws}\n"
                + $"players {CrowdStats.NearbyPlayers}   detailed {CrowdStats.DetailedCharacters}   "
                + $"crowd {CrowdStats.CrowdCharacters}\n"
                + $"effects {CrowdStats.LiveEffects}";
+    }
+
+    private static class GraphParams
+    {
+        public static readonly StringName ScaleMs = "scale_ms";
+        public static readonly StringName BudgetMs = "budget_ms";
     }
 }

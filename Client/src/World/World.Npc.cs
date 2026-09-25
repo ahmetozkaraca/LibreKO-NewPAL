@@ -32,6 +32,8 @@ public partial class World
     private string _npcOfferHeader = "", _npcOfferTitle = "";
     private const float NpcInteractRange = Net.NpcInteractRange;
     private const double NpcRangeInterval = 0.25;
+    private const float NpcFaceMinDistanceSq = 0.0004f;
+    private const int NpcDialogLayer = 73;
 
     private int _npcTalkId = -1;
     private double _npcRangeAccum;
@@ -114,7 +116,7 @@ public partial class World
 
         Vector3 toNpc = e.Pos - _self.Position;
         toNpc.Y = 0;
-        if (toNpc.LengthSquared() <= 0.0004f) return;
+        if (toNpc.LengthSquared() <= NpcFaceMinDistanceSq) return;
         _faceDir = toNpc.Normalized();
     }
 
@@ -142,7 +144,7 @@ public partial class World
 
     private void BuildNpcDialog()
     {
-        _npcLayer = new CanvasLayer { Layer = 73 };
+        _npcLayer = new CanvasLayer { Layer = NpcDialogLayer };
         AddChild(_npcLayer);
 
         _npcPanel = new HudWindow("npc_dialog", "NPC", new Vector2(430, 160), 420) { Visible = false };

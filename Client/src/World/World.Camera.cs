@@ -1,41 +1,22 @@
-﻿using System;
-using System.Collections.Generic;
-using Godot;
+﻿using Godot;
 
 namespace LibreKO;
 
 public partial class World
 {
-    private const float MinDist = 1.5f;
-    private const float MaxDist = 8.0f;
-    private const float InfoMaxDist = 100.0f;
-
     private const float OrbitSens = 0.006f;
     private const float PadLookSpeed = 2.6f;
-    private const float MinPitch = 0.20f;
-    private const float MaxPitch = 1.45f;
+    private const float CamEdgeMargin = 2f;
     private Camera3D _camera = null!;
 
     private float _camYaw;
-    private float _camPitch = 0.5f;
-    private float _camDist = MaxDist;
-    private bool _testCameraFrozen;
+    private float _camPitch = CameraBoom.DefaultPitch;
+    private float _camDist = CameraBoom.MaxDist;
     private bool _halfTurnActive;
     private float _halfTurnElapsed;
     private float _halfTurnStartYaw;
-    private const float CamAimHeight = 1.85f;
-    private const float CamMinAimHeight = 0.9f;
-    private const float CamEdgeMargin = 2f;
-    private const float CamNearPad = 0.7f;
-    private const int CamTerrainSteps = 10;
-    private const float CamReturnSpeed = 6f;
-    private float _camDistClear = MaxDist;
+    private float _camDistClear = CameraBoom.MaxDist;
     private RayProbe? _cameraObstacleProbe;
-
-    private static float CameraHalfTurnDuration =>
-        180f / Mathf.Max(1f, Config.CamTurnSpeed);
-
-    internal void FreezeTestCamera(bool frozen) => _testCameraFrozen = frozen;
 
     private void StartCameraHalfTurn()
     {
@@ -47,11 +28,11 @@ public partial class World
         _halfTurnStartYaw = _camYaw;
     }
 
+    private static bool EdgePanWindow => Config.WindowMode != Config.VideoMode.Windowed;
+
     private void CameraEdgePanTick(double delta)
     {
-        if (!Config.CamEdgePan || _hudEditMode) return;
-        if (DisplayServer.WindowGetMode() is not (DisplayServer.WindowMode.Fullscreen
-            or DisplayServer.WindowMode.ExclusiveFullscreen)) return;
+        if (!Config.CamEdgePan || _hudEditMode || !EdgePanWindow) return;
 
         var viewport = GetViewport();
         if (viewport == null || viewport.GuiGetHoveredControl() != null) return;
@@ -71,56 +52,28 @@ public partial class World
         if (look == Vector2.Zero) return;
         _halfTurnActive = false;
         _camYaw -= look.X * PadLookSpeed * (float)delta;
-        _camPitch = Mathf.Clamp(_camPitch + look.Y * PadLookSpeed * (float)delta, MinPitch, MaxPitch);
+        _camPitch = Mathf.Clamp(_camPitch + look.Y * PadLookSpeed * (float)delta, CameraBoom.MinPitch, CameraBoom.MaxPitch);
     }
 
     private void UpdateCamera(double delta)
     {
-        if (_testCameraFrozen) return;
         CameraEdgePanTick(delta);
         CameraPadLookTick(delta);
 
         if (_halfTurnActive)
         {
             _halfTurnElapsed += (float)delta;
-            float t = Mathf.Clamp(_halfTurnElapsed / CameraHalfTurnDuration, 0f, 1f);
-            float eased = t * t * (3f - 2f * t);
-            _camYaw = _halfTurnStartYaw - Mathf.Pi * eased;
-            if (t >= 1f)
-            {
-                _camYaw = _halfTurnStartYaw - Mathf.Pi;
-                _halfTurnActive = false;
-            }
+            _camYaw = CameraBoom.HalfTurnYaw(_halfTurnStartYaw, _halfTurnElapsed,
+                CameraBoom.HalfTurnDuration(Config.CamTurnSpeed), out bool done);
+            if (done) _halfTurnActive = false;
         }
 
-        float aimT = Mathf.Clamp((_camDist - MinDist) / (MaxDist - MinDist), 0f, 1f);
-        float aimHeight = Mathf.Lerp(CamMinAimHeight, CamAimHeight, aimT);
-        var target = _self.Position + Vector3.Up * aimHeight;
-        float hd = _camDist * Mathf.Cos(_camPitch);
-        float h = _camDist * Mathf.Sin(_camPitch);
-        var boom = new Vector3(hd * Mathf.Sin(_camYaw), h, hd * Mathf.Cos(_camYaw));
-        var dir = boom.Normalized();
-        float clear = Mathf.Min(TerrainClearDist(target, dir), ObstacleClearDist(target, dir, _camDist));
-        _camDistClear = clear < _camDistClear
-            ? clear
-            : Mathf.MoveToward(_camDistClear, clear, CamReturnSpeed * (float)delta);
-        _camera.Position = EyeAboveTerrain(target + dir * _camDistClear);
+        var target = _self.Position + Vector3.Up * CameraBoom.AimHeightFor(_camDist);
+        var dir = CameraBoom.Direction(_camYaw, _camPitch, _camDist);
+        float clear = Mathf.Min(CameraBoom.TerrainClear(_grid, target, dir, _camDist), ObstacleClearDist(target, dir, _camDist));
+        _camDistClear = CameraBoom.Settle(_camDistClear, clear, (float)delta);
+        _camera.Position = CameraBoom.AboveTerrain(_grid, target + dir * _camDistClear);
         _camera.LookAt(target, Vector3.Up);
-    }
-
-    private float TerrainClearDist(Vector3 target, Vector3 dir)
-    {
-        if (_terrain == null) return _camDist;
-        for (int i = 1; i <= CamTerrainSteps; i++)
-        {
-            float t = _camDist * i / CamTerrainSteps;
-            var p = target + dir * t;
-            var (koX, koZ) = WorldToKo(p);
-            if (!_terrain.SampleHeight(koX, koZ, out float ground)) continue;
-            if (p.Y - ground >= CamNearPad) continue;
-            return Mathf.Max(MinDist, _camDist * (i - 1) / CamTerrainSteps);
-        }
-        return _camDist;
     }
 
     private void ApplyCameraRange()
@@ -134,17 +87,6 @@ public partial class World
         if (NoClip) return dist;
         var probe = _cameraObstacleProbe ??= RayProbe.Attach(this, WorldCollisionLayer, _selfBody);
         if (!probe.Cast(target, target + dir * dist, out var point, out _)) return dist;
-        float atHit = target.DistanceTo(point);
-        return dist - atHit < CamNearPad * 2f ? dist : Mathf.Max(MinDist, atHit);
+        return CameraBoom.ObstacleClear(dist, target.DistanceTo(point));
     }
-
-    private Vector3 EyeAboveTerrain(Vector3 eye)
-    {
-        if (_terrain == null) return eye;
-        var (koX, koZ) = WorldToKo(eye);
-        if (!_terrain.SampleHeight(koX, koZ, out float ground)) return eye;
-        float delta = ground - eye.Y + CamNearPad;
-        return delta < 0f ? eye : new Vector3(eye.X, eye.Y + delta, eye.Z);
-    }
-
 }

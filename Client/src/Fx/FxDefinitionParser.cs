@@ -8,6 +8,8 @@ public static class FxDefinitionParser
 {
     private const int GatherEmitType = 2;
     private const string AdditiveBlend = "add";
+    private const float MinPlugScale = 0.0001f;
+    private const int NoBone = -1;
 
     public static FxDefinition? Parse(string json)
     {
@@ -73,6 +75,75 @@ public static class FxDefinitionParser
         {
             return null;
         }
+    }
+
+    public static Dictionary<int, string> ParseIdTable(string json)
+    {
+        var names = new Dictionary<int, string>();
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return names;
+            foreach (var entry in doc.RootElement.EnumerateObject())
+                if (int.TryParse(entry.Name, out int id) && entry.Value.ValueKind == JsonValueKind.String
+                    && entry.Value.GetString() is { } name)
+                    names[id] = name;
+        }
+        catch (JsonException)
+        {
+        }
+        return names;
+    }
+
+    public static FxPlugDef[] ParsePlugs(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object ? Plugs(doc.RootElement, "parts")
+                : System.Array.Empty<FxPlugDef>();
+        }
+        catch (JsonException)
+        {
+            return System.Array.Empty<FxPlugDef>();
+        }
+    }
+
+    public static Dictionary<int, FxPlugDef[][]> ParsePlugSets(string json, string[] variants)
+    {
+        var sets = new Dictionary<int, FxPlugDef[][]>();
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return sets;
+            foreach (var entry in doc.RootElement.EnumerateObject())
+            {
+                if (!int.TryParse(entry.Name, out int id) || entry.Value.ValueKind != JsonValueKind.Object) continue;
+                var set = new FxPlugDef[variants.Length][];
+                for (int v = 0; v < variants.Length; v++) set[v] = Plugs(entry.Value, variants[v]);
+                sets[id] = set;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return sets;
+    }
+
+    private static FxPlugDef[] Plugs(JsonElement o, string key)
+    {
+        if (!o.TryGetProperty(key, out var list) || list.ValueKind != JsonValueKind.Array)
+            return System.Array.Empty<FxPlugDef>();
+        var plugs = new List<FxPlugDef>();
+        foreach (var p in list.EnumerateArray())
+        {
+            if (p.ValueKind != JsonValueKind.Object || Str(p, "fx") is not { Length: > 0 } fx) continue;
+            float scale = Real(p, "scale", 1f);
+            var pos = Floats(p, "p") is { Length: >= 3 } a ? new Vector3(a[0], a[1], a[2]) : Vector3.Zero;
+            plugs.Add(new FxPlugDef(fx, Int(p, "bone", NoBone), pos, scale > MinPlugScale ? scale : 1f,
+                Vec3(p, "dir", Vector3.Zero)));
+        }
+        return plugs.ToArray();
     }
 
     private static FxPartDef Part(JsonElement p, int index)

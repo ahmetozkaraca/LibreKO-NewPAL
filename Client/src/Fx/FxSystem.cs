@@ -13,7 +13,6 @@ public partial class FxSystem : Node
     private const float NearDistance = 45f;
     private const float FarDistance = 50f;
     private const int WarmFrames = 3;
-    private const double MsPerSecond = 1000.0;
     private const int CharacterPruneAbove = 4096;
 
     private static FxSystem? _instance;
@@ -33,22 +32,21 @@ public partial class FxSystem : Node
     internal static Node3D? LocalBody { get; set; }
     internal static Vector3 CameraPosition { get; private set; }
     internal static bool HasCamera { get; private set; }
+    internal static Rid? Scenario { get; private set; }
+    internal static int ShownEffects { get; private set; }
 
     public static void Ensure()
     {
         if (_instance != null && IsInstanceValid(_instance)) return;
         if (Engine.GetMainLoop() is not SceneTree tree) return;
         FxClock.Register();
+        _mainViewport = tree.Root;
+        Scenario = tree.Root.FindWorld3D()?.Scenario;
         _instance = new FxSystem { Name = nameof(FxSystem), ProcessPriority = TickOrder };
         tree.Root.CallDeferred(Node.MethodName.AddChild, _instance);
     }
 
-    internal static double DetailJitter() => GD.Randf() * DetailInterval;
-
     internal static bool InMainView(Node node) => _mainViewport == null || node.GetViewport() == _mainViewport;
-
-    internal static bool Near(Node3D node, bool wasNear) =>
-        !InMainView(node) || NearPoint(node.GlobalPosition, wasNear);
 
     internal static bool NearPoint(Vector3 at, bool wasNear)
     {
@@ -62,6 +60,8 @@ public partial class FxSystem : Node
     internal static float DensityFor(FxAudience audience, bool budgeted) =>
         CrowdSettings.ParticleDensity * (budgeted ? Budget.Density(audience) : 1f);
 
+    internal static void ShownChanged(bool shown) => ShownEffects += shown ? 1 : -1;
+
     public static void SetCharacterDetail(Node body, bool near)
     {
         if (CharacterBodies.Count > CharacterPruneAbove) CharacterBodies.RemoveWhere(n => !IsInstanceValid(n));
@@ -71,12 +71,25 @@ public partial class FxSystem : Node
 
     private static void Detail(Node node, bool near)
     {
-        if (node is FxWeaponGlow glow) glow.SetDetail(near);
-        else if (node is ItemShineDriver shine) shine.SetDetail(near);
-        else if (node is WeaponTrail trail) trail.SetDetail(near);
-        else if (node is ItemShineLight light) light.SetDetail(near);
-        foreach (var child in node.Kids())
-            if (child is not FxInstance) Detail(child, near);
+        switch (node)
+        {
+            case FxInstance fx:
+                if (fx.DetailOnly) fx.SetDetail(near);
+                return;
+            case WeaponTrail trail:
+                trail.SetDetail(near);
+                break;
+            case ItemShineLight light:
+                light.SetDetail(near);
+                break;
+            case FxWeaponGlow glow:
+                glow.SetDetail(near);
+                break;
+            case ItemShineDriver shine:
+                shine.SetDetail(near);
+                break;
+        }
+        foreach (var child in node.Kids()) Detail(child, near);
     }
 
     internal static void Warm(FxInstance root) => Warming.Add((root, WarmFrames));
@@ -88,13 +101,16 @@ public partial class FxSystem : Node
         foreach (var (node, _) in Warming)
             if (IsInstanceValid(node)) node.QueueFree();
         Warming.Clear();
+        ReleaseDetached();
         Roots.Clear();
         Capped.Clear();
+        FxFollow.Forget();
     }
 
     public override void _EnterTree()
     {
         _mainViewport = GetViewport();
+        Scenario = _mainViewport.FindWorld3D()?.Scenario;
         Config.GraphicsChanged += Retarget;
         CrowdSettings.Changed += RefreshDensities;
         Retarget();
@@ -109,17 +125,29 @@ public partial class FxSystem : Node
 
     private static void Retarget() =>
         _targetFrameSeconds = (float)(ResolutionGovernor.FrameMs(Config.TargetFps,
-            DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()), vsync: true) / MsPerSecond);
+            DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()), vsync: true) / TimeUnits.MsPerSecond);
 
     private static void RefreshDensities()
     {
         for (int i = 0; i < Roots.Count; i++) Roots[i]?.RefreshDensity();
     }
 
+    private static void ReleaseDetached()
+    {
+        for (int i = 0; i < Roots.Count; i++)
+            if (Roots[i] is { Detached: true } root) Fx.Release(root);
+        Roots.Compact();
+    }
+
+    private static void Rebase()
+    {
+        for (int i = 0; i < Roots.Count; i++) Roots[i]?.Rebase();
+    }
+
     public override void _Process(double delta)
     {
         if (Fx.ShuttingDown) return;
-        FxClock.Advance(delta);
+        if (FxClock.Advance(delta)) Rebase();
         FxFollow.BeginFrame();
         var camera = GetViewport().GetCamera3D();
         HasCamera = camera != null;
@@ -128,6 +156,8 @@ public partial class FxSystem : Node
         if (scene != _scene)
         {
             _scene = scene;
+            Scenario = GetViewport().FindWorld3D()?.Scenario;
+            ReleaseDetached();
             Budget.Suspend();
         }
         Budget.BeginFrame((float)delta, _targetFrameSeconds);
@@ -147,23 +177,18 @@ public partial class FxSystem : Node
         {
             _nextCap = now + DetailInterval;
             Capped.Select(CameraPosition, CrowdSettings.DetailedCharacters * PersistentPerCharacter, PersistentRange);
+            WeaponTrail.Select(CameraPosition);
+            ItemShineDriver.Select(CameraPosition);
+            ItemShineLight.Select(CameraPosition);
+            FxLampLight.Select(CameraPosition);
         }
-        CrowdStats.LiveEffects = CountShown();
-        FxRenderer.Flush(GetViewport().World3D?.Scenario ?? default);
+        CrowdStats.LiveEffects = ShownEffects;
+        FxRenderer.Flush(now);
 
-        WeaponTrail.TickAll(now);
-        ItemShineDriver.TickAll(now);
+        WeaponTrail.TickAll();
         ItemShineLight.TickAll(now);
         FxLampLight.TickAll(now);
         TickWarming();
-    }
-
-    private static int CountShown()
-    {
-        int shown = 0;
-        for (int i = 0; i < Roots.Count; i++)
-            if (Roots[i] is { Shown: true }) shown++;
-        return shown;
     }
 
     private static void TickWarming()

@@ -144,6 +144,7 @@ public partial class World : Node3D
         var root = new VBoxContainer { CustomMinimumSize = new Vector2(StatsPanelWidth, 0) };
         root.AddThemeConstantOverride("separation", 8);
         _statsContent = root;
+        root.VisibilityChanged += RefreshStatsWhenShown;
 
         BuildStatsHeader(root);
         BuildStatsProgress(root);
@@ -422,8 +423,17 @@ public partial class World : Node3D
     private void RefreshStatsUI()
     {
         UpdateLevelOrb();
+        if (_stHeaderName == null || !_statsContent.IsVisibleInTree()) return;
+        RefreshStatsWindow();
+    }
 
-        if (_stHeaderName == null) return;
+    private void RefreshStatsWhenShown()
+    {
+        if (_statsContent.IsVisibleInTree()) RefreshStatsWindow();
+    }
+
+    private void RefreshStatsWindow()
+    {
         var info = Net.I.LastEnter;
         _stHeaderName.Text = $"{info.Name}    Lv {Sheet.Level}";
         _stHeaderSub.Text = $"{ClassName(info.Class)}   •   {Nations.Name(info.Nation)}";
@@ -447,7 +457,7 @@ public partial class World : Node3D
             int bonus = Sheet.StatBonusAtRow(i);
             _statValLbls[i].Text = Sheet.StatAtRow(i).ToString();
             _statBonusLbls[i].Text = BonusText(bonus);
-            _statBonusLbls[i].AddThemeColorOverride("font_color", BonusColour(bonus));
+            _statBonusLbls[i].AddThemeColorOverride(ThemeKeys.FontColor, BonusColour(bonus));
             _statBtns[i].Disabled = !Sheet.CanAllocate;
         }
 

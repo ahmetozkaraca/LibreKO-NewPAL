@@ -7,39 +7,49 @@ using Godot;
 
 namespace LibreKO.Crowd;
 
-public sealed class CrowdRenderer : IDisposable
+public sealed partial class CrowdRenderer : IDisposable
 {
     public const int InitialEntities = 1024;
-    public const float BoundsExtent = 100000f;
     public const double EmptyBucketLinger = 10.0;
 
-    private const int ViewPlanes = 6;
-    private const int FloatsPerVec4 = 4;
     private const int SurfaceMaterialDelay = 2;
+    private const int FitInterval = 8;
+
+    private sealed class Target
+    {
+        public required Rid Instance;
+        public required Rid Multimesh;
+        public required int Allocated;
+        public required int Version;
+        public int Delay;
+    }
 
     private sealed class Bucket
     {
-        public Rid Multimesh;
-        public required Rid Instance;
         public required int Surfaces;
         public required Transform3D Local;
         public required Mesh Mesh;
         public required Material[] Materials;
+        public required int Counter;
         public readonly CrowdMembers Members = new();
-        public int Allocated;
-        public int AllocVersion;
+        public Target? Current;
+        public Target? Pending;
+        public Aabb Bounds;
+        public bool Shown;
+        public bool FitDue = true;
         public double EmptySince = double.NaN;
         public bool Removed;
-        public int MaterialDelay;
 
         public Rid MemberBuffer;
         public int MemberBufferCapacity;
         public Rid UniformSet;
-        public int BoundAllocVersion = -1;
-        public int BoundEntityVersion = -1;
+        public int BoundVersion = -1;
+        public int BoundGpuVersion = -1;
+
+        public int Capacity => Pending?.Allocated ?? Current?.Allocated ?? 0;
     }
 
-    private readonly record struct Draw(Bucket Bucket, int Count, int AllocVersion);
+    private readonly record struct Draw(Bucket Bucket, int Count, Rid Multimesh, int Capacity, int Version);
 
     private readonly record struct Upload(Bucket Bucket, uint[] Data, int Uints);
 
@@ -47,7 +57,9 @@ public sealed class CrowdRenderer : IDisposable
     {
         public byte[] Entities = Array.Empty<byte>();
         public int EntityBytes;
-        public int EntityCapacityBytes;
+        public int EntityCount;
+        public int EntityCapacity;
+        public int Counters;
         public readonly byte[] View = new byte[CrowdCull.ViewBytes];
         public readonly List<Upload> Uploads = new();
         public readonly List<Draw> Draws = new();
@@ -60,6 +72,7 @@ public sealed class CrowdRenderer : IDisposable
     private readonly List<Bucket> _drawOrder = new();
     private readonly List<int> _expired = new();
     private readonly SlotPool _slots = new();
+    private readonly SlotPool _counters = new();
     private readonly ConcurrentQueue<Frame> _submitted = new();
     private readonly ConcurrentQueue<Frame> _spare = new();
     private readonly List<Bucket> _retiring = new();
@@ -67,14 +80,10 @@ public sealed class CrowdRenderer : IDisposable
     private readonly Callable _renderCall;
     private float[] _entities = new float[InitialEntities * CrowdPacking.FloatsPerEntity];
     private int _nextBucket;
+    private int _nextVersion;
+    private int _frameCount;
     private bool _shadows;
     private bool _disposed;
-
-    private RenderingDevice? _rd;
-    private Rid _shader, _pipeline, _entityBuffer, _viewBuffer;
-    private int _entityBufferBytes;
-    private int _entityVersion;
-    private bool _gpuFailed;
 
     public CrowdRenderer(Rid scenario)
     {
@@ -85,6 +94,8 @@ public sealed class CrowdRenderer : IDisposable
     public static bool Supported => RenderingServer.GetRenderingDevice() != null;
 
     public Span<float> Entities => _entities.AsSpan(0, _slots.HighWater * CrowdPacking.FloatsPerEntity);
+
+    public bool Failed => _gpuFailed;
 
     public int TakeSlot()
     {
@@ -105,15 +116,10 @@ public sealed class CrowdRenderer : IDisposable
     {
         var bucket = new Bucket
         {
-            Instance = RenderingServer.InstanceCreate(), Surfaces = mesh.GetSurfaceCount(),
-            Local = local, Mesh = mesh, Materials = materials,
+            Surfaces = mesh.GetSurfaceCount(), Local = local, Mesh = mesh, Materials = materials,
+            Counter = _counters.Take(),
         };
-        RenderingServer.InstanceSetScenario(bucket.Instance, _scenario);
-        RenderingServer.InstanceSetIgnoreCulling(bucket.Instance, true);
-        if (bucket.Surfaces == 1 && materials.Length > 0)
-            RenderingServer.InstanceGeometrySetMaterialOverride(bucket.Instance, materials[0].GetRid());
         Allocate(bucket, CrowdMembers.MinCapacity);
-        ApplyShadows(bucket);
         int id = _nextBucket++;
         _buckets[id] = bucket;
         _drawOrder.Add(bucket);
@@ -125,19 +131,24 @@ public sealed class CrowdRenderer : IDisposable
         if (!_buckets.TryGetValue(bucket, out var b)) return;
         b.Members.Set(slot, param);
         b.EmptySince = double.NaN;
-        if (b.Members.Count > b.Allocated) Allocate(b, b.Members.Capacity);
+        b.FitDue = true;
+        if (b.Members.Count > b.Capacity) Allocate(b, b.Members.Capacity);
     }
 
     public void RemoveMember(int bucket, int slot)
     {
-        if (_buckets.TryGetValue(bucket, out var b)) b.Members.Remove(slot);
+        if (_buckets.TryGetValue(bucket, out var b) && b.Members.Remove(slot)) b.FitDue = true;
     }
 
     public void SetShadows(bool on)
     {
         if (_shadows == on) return;
         _shadows = on;
-        foreach (var b in _buckets.Values) ApplyShadows(b);
+        foreach (var b in _drawOrder)
+        {
+            if (b.Current != null) ApplyShadows(b.Current.Instance);
+            if (b.Pending != null) ApplyShadows(b.Pending.Instance);
+        }
     }
 
     public void TakeExpiredBuckets(double now, List<int> into)
@@ -156,9 +167,7 @@ public sealed class CrowdRenderer : IDisposable
         }
     }
 
-    public bool Failed => _gpuFailed;
-
-    public void Submit(Transform3D camera, IReadOnlyList<Plane> frustum, float maxDistance)
+    public void Submit(Vector3 eye, ReadOnlySpan<Plane> frustum, float maxDistance)
     {
         if (_disposed) return;
         if (_gpuFailed)
@@ -169,36 +178,23 @@ public sealed class CrowdRenderer : IDisposable
             return;
         }
         var frame = TakeFrame();
-        int bytes = _slots.HighWater * CrowdPacking.FloatsPerEntity * sizeof(float);
+        int floats = _slots.HighWater * CrowdPacking.FloatsPerEntity;
+        int bytes = floats * sizeof(float);
         if (frame.Entities.Length < bytes) frame.Entities = new byte[Math.Max(bytes, _entities.Length * sizeof(float))];
-        MemoryMarshal.AsBytes(_entities.AsSpan(0, _slots.HighWater * CrowdPacking.FloatsPerEntity))
-            .CopyTo(frame.Entities);
+        MemoryMarshal.AsBytes(_entities.AsSpan(0, floats)).CopyTo(frame.Entities);
         frame.EntityBytes = bytes;
-        frame.EntityCapacityBytes = _entities.Length * sizeof(float);
+        frame.EntityCount = _slots.HighWater;
+        frame.EntityCapacity = _entities.Length / CrowdPacking.FloatsPerEntity;
+        frame.Counters = _counters.HighWater;
+        WriteView(frame.View, eye, frustum, maxDistance);
 
-        var view = MemoryMarshal.Cast<byte, float>(frame.View.AsSpan());
-        for (int k = 0; k < ViewPlanes && k < frustum.Count; k++)
+        ReadOnlySpan<float> entities = _entities;
+        _frameCount++;
+        for (int i = 0; i < _drawOrder.Count; i++)
         {
-            var p = frustum[k];
-            view[k * FloatsPerVec4] = p.Normal.X;
-            view[k * FloatsPerVec4 + 1] = p.Normal.Y;
-            view[k * FloatsPerVec4 + 2] = p.Normal.Z;
-            view[k * FloatsPerVec4 + 3] = p.D;
-        }
-        int eye = ViewPlanes * FloatsPerVec4;
-        view[eye] = camera.Origin.X;
-        view[eye + 1] = camera.Origin.Y;
-        view[eye + 2] = camera.Origin.Z;
-        view[eye + 3] = maxDistance;
-
-        foreach (var b in _drawOrder)
-        {
-            if (b.MaterialDelay > 0 && --b.MaterialDelay == 0)
-            {
-                for (int s = 0; s < b.Surfaces && s < b.Materials.Length; s++)
-                    RenderingServer.InstanceSetSurfaceOverrideMaterial(b.Instance, s, b.Materials[s].GetRid());
-                RenderingServer.InstanceSetVisible(b.Instance, true);
-            }
+            var b = _drawOrder[i];
+            AdvancePending(b);
+            if (b.FitDue || CrowdBounds.RefitDue(i, _frameCount, FitInterval)) FitBounds(b, entities);
             if (b.Members.Dirty)
             {
                 var packed = b.Members.Packed;
@@ -207,7 +203,8 @@ public sealed class CrowdRenderer : IDisposable
                 frame.Uploads.Add(new Upload(b, copy, packed.Length));
                 b.Members.Dirty = false;
             }
-            frame.Draws.Add(new Draw(b, b.Members.Count, b.AllocVersion));
+            if (b.Shown && b.Current is { } target)
+                frame.Draws.Add(new Draw(b, b.Members.Count, target.Multimesh, target.Allocated, target.Version));
         }
         TakeRetired(frame);
         _submitted.Enqueue(frame);
@@ -225,38 +222,137 @@ public sealed class CrowdRenderer : IDisposable
         RenderingServer.CallOnRenderThread(Callable.From(RenderFinal));
     }
 
+    private static void WriteView(byte[] into, Vector3 eye, ReadOnlySpan<Plane> frustum, float maxDistance)
+    {
+        var view = MemoryMarshal.Cast<byte, float>(into.AsSpan());
+        for (int k = 0; k < CrowdCull.ViewPlanes && k < frustum.Length; k++)
+        {
+            var p = frustum[k];
+            int at = k * CrowdPacking.FloatsPerVec4;
+            view[at] = p.Normal.X;
+            view[at + 1] = p.Normal.Y;
+            view[at + 2] = p.Normal.Z;
+            view[at + 3] = p.D;
+        }
+        int eyeAt = CrowdCull.ViewPlanes * CrowdPacking.FloatsPerVec4;
+        view[eyeAt] = eye.X;
+        view[eyeAt + 1] = eye.Y;
+        view[eyeAt + 2] = eye.Z;
+        view[eyeAt + 3] = maxDistance;
+    }
+
+    private void FitBounds(Bucket b, ReadOnlySpan<float> entities)
+    {
+        b.FitDue = false;
+        var bounds = new CrowdBounds();
+        int count = b.Members.Count;
+        for (int i = 0; i < count; i++)
+        {
+            int slot = b.Members.SlotAt(i);
+            bounds.Add(CrowdPacking.PositionOf(entities, slot), CrowdPacking.ReachOf(entities, slot));
+        }
+        bool shown = !bounds.Empty && b.Current != null;
+        if (shown && CrowdBounds.NeedsUpdate(b.Bounds, bounds.Tight))
+        {
+            b.Bounds = bounds.Padded;
+            RenderingServer.MultimeshSetCustomAabb(b.Current!.Multimesh, b.Bounds);
+        }
+        SetShown(b, shown);
+    }
+
+    private static void SetShown(Bucket b, bool shown)
+    {
+        if (b.Shown == shown) return;
+        b.Shown = shown;
+        if (b.Current != null) RenderingServer.InstanceSetVisible(b.Current.Instance, shown);
+    }
+
+    private void AdvancePending(Bucket b)
+    {
+        if (b.Pending is not { } pending || --pending.Delay > 0) return;
+        for (int s = 0; s < b.Surfaces && s < b.Materials.Length; s++)
+            RenderingServer.InstanceSetSurfaceOverrideMaterial(pending.Instance, s, b.Materials[s].GetRid());
+        if (b.Current != null) DropTarget(b.Current);
+        b.Current = pending;
+        b.Pending = null;
+        b.Bounds = default;
+        b.Shown = false;
+        b.FitDue = true;
+    }
+
     private void RemoveBucket(int id)
     {
         if (!_buckets.Remove(id, out var b)) return;
         b.Removed = true;
         _drawOrder.Remove(b);
-        RenderingServer.FreeRid(b.Instance);
-        _retiringMultimeshes.Add(b.Multimesh);
+        if (b.Current != null) DropTarget(b.Current);
+        if (b.Pending != null) DropTarget(b.Pending);
+        b.Current = null;
+        b.Pending = null;
+        _counters.Release(b.Counter);
         _retiring.Add(b);
+    }
+
+    private void DropTarget(Target target)
+    {
+        RenderingServer.FreeRid(target.Instance);
+        _retiringMultimeshes.Add(target.Multimesh);
     }
 
     private void Allocate(Bucket b, int capacity)
     {
         int size = CrowdMembers.MinCapacity;
         while (size < capacity) size *= 2;
+        if (b.Surfaces > 1)
+        {
+            if (b.Pending != null)
+            {
+                if (b.Pending.Allocated >= size) return;
+                DropTarget(b.Pending);
+            }
+            b.Pending = NewTarget(b, size);
+            b.Pending.Delay = SurfaceMaterialDelay;
+            return;
+        }
+        if (b.Current == null)
+        {
+            b.Current = NewTarget(b, size);
+            return;
+        }
+        var multimesh = NewMultimesh(b, size);
+        RenderingServer.InstanceSetBase(b.Current.Instance, multimesh);
+        _retiringMultimeshes.Add(b.Current.Multimesh);
+        b.Current.Multimesh = multimesh;
+        b.Current.Allocated = size;
+        b.Current.Version = _nextVersion++;
+        b.Bounds = default;
+        b.FitDue = true;
+    }
+
+    private Target NewTarget(Bucket b, int size)
+    {
+        var instance = RenderingServer.InstanceCreate();
+        RenderingServer.InstanceSetScenario(instance, _scenario);
+        RenderingServer.InstanceSetVisible(instance, false);
+        ApplyShadows(instance);
+        if (b.Surfaces == 1 && b.Materials.Length > 0)
+            RenderingServer.InstanceGeometrySetMaterialOverride(instance, b.Materials[0].GetRid());
+        var multimesh = NewMultimesh(b, size);
+        RenderingServer.InstanceSetBase(instance, multimesh);
+        return new Target { Instance = instance, Multimesh = multimesh, Allocated = size, Version = _nextVersion++ };
+    }
+
+    private static Rid NewMultimesh(Bucket b, int size)
+    {
         var multimesh = RenderingServer.MultimeshCreate();
         RenderingServer.MultimeshAllocateData(multimesh, size, RenderingServer.MultimeshTransformFormat.Transform3D,
                                               colorFormat: true, customDataFormat: true, useIndirect: true);
         RenderingServer.MultimeshSetMesh(multimesh, b.Mesh.GetRid());
-        RenderingServer.MultimeshSetCustomAabb(multimesh,
-            new Aabb(-Vector3.One * BoundsExtent, Vector3.One * (2f * BoundsExtent)));
-        RenderingServer.InstanceSetBase(b.Instance, multimesh);
-        if (b.Multimesh.IsValid) _retiringMultimeshes.Add(b.Multimesh);
-        b.Multimesh = multimesh;
-        b.Allocated = size;
-        b.AllocVersion++;
-        if (b.Surfaces <= 1) return;
-        b.MaterialDelay = SurfaceMaterialDelay;
-        RenderingServer.InstanceSetVisible(b.Instance, false);
+        return multimesh;
     }
 
-    private void ApplyShadows(Bucket b) =>
-        RenderingServer.InstanceGeometrySetCastShadowsSetting(b.Instance,
+    private void ApplyShadows(Rid instance) =>
+        RenderingServer.InstanceGeometrySetCastShadowsSetting(instance,
             _shadows ? RenderingServer.ShadowCastingSetting.On : RenderingServer.ShadowCastingSetting.Off);
 
     private Frame TakeFrame()
@@ -275,149 +371,5 @@ public sealed class CrowdRenderer : IDisposable
         _retiring.Clear();
         frame.RetiredMultimeshes.AddRange(_retiringMultimeshes);
         _retiringMultimeshes.Clear();
-    }
-
-    private void RenderFinal()
-    {
-        RenderFrame();
-        if (_rd == null) return;
-        FreeGpu(_entityBuffer);
-        FreeGpu(_viewBuffer);
-        FreeGpu(_pipeline);
-        FreeGpu(_shader);
-    }
-
-    private void RenderFrame()
-    {
-        if (!_submitted.TryDequeue(out var frame)) return;
-        try
-        {
-            if (!_gpuFailed && EnsureGpu()) Process(frame);
-            foreach (var b in frame.Retired)
-            {
-                FreeGpu(b.MemberBuffer);
-                b.MemberBuffer = default;
-                b.UniformSet = default;
-            }
-            foreach (var multimesh in frame.RetiredMultimeshes)
-            {
-                FreeGpu(RenderingServer.MultimeshGetCommandBufferRdRid(multimesh));
-                RenderingServer.FreeRid(multimesh);
-            }
-        }
-        finally
-        {
-            foreach (var u in frame.Uploads) ArrayPool<uint>.Shared.Return(u.Data);
-            _spare.Enqueue(frame);
-        }
-    }
-
-    private bool EnsureGpu()
-    {
-        if (_rd != null) return true;
-        _rd = RenderingServer.GetRenderingDevice();
-        if (_rd == null) { _gpuFailed = true; return false; }
-        var source = new RDShaderSource { Language = RenderingDevice.ShaderLanguage.Glsl, SourceCompute = CrowdCull.Source() };
-        var spirv = _rd.ShaderCompileSpirVFromSource(source);
-        if (!string.IsNullOrEmpty(spirv.CompileErrorCompute))
-        {
-            GD.PushError($"[crowd] cull shader: {spirv.CompileErrorCompute}");
-            _gpuFailed = true;
-            return false;
-        }
-        _shader = _rd.ShaderCreateFromSpirV(spirv, "crowd_cull");
-        _pipeline = _rd.ComputePipelineCreate(_shader);
-        _viewBuffer = _rd.StorageBufferCreate(CrowdCull.ViewBytes);
-        return true;
-    }
-
-    private void Process(Frame frame)
-    {
-        var rd = _rd!;
-        if (_entityBufferBytes < frame.EntityCapacityBytes)
-        {
-            FreeGpu(_entityBuffer);
-            _entityBufferBytes = frame.EntityCapacityBytes;
-            _entityBuffer = rd.StorageBufferCreate((uint)_entityBufferBytes);
-            _entityVersion++;
-        }
-        if (frame.EntityBytes > 0)
-            rd.BufferUpdate(_entityBuffer, 0, (uint)frame.EntityBytes, frame.Entities.AsSpan(0, frame.EntityBytes));
-        rd.BufferUpdate(_viewBuffer, 0, CrowdCull.ViewBytes, frame.View);
-
-        foreach (var u in frame.Uploads)
-        {
-            var b = u.Bucket;
-            if (b.Removed) continue;
-            int bytes = Math.Max(u.Uints, CrowdPacking.UintsPerMember) * sizeof(uint);
-            if (b.MemberBufferCapacity < bytes)
-            {
-                FreeGpu(b.MemberBuffer);
-                int capacity = Math.Max(bytes, CrowdMembers.MinCapacity * CrowdPacking.UintsPerMember * sizeof(uint));
-                while (capacity < bytes) capacity *= 2;
-                b.MemberBuffer = rd.StorageBufferCreate((uint)capacity);
-                b.MemberBufferCapacity = capacity;
-                b.BoundAllocVersion = -1;
-            }
-            if (u.Uints > 0)
-                rd.BufferUpdate(b.MemberBuffer, 0, (uint)(u.Uints * sizeof(uint)),
-                                MemoryMarshal.AsBytes(u.Data.AsSpan(0, u.Uints)));
-        }
-
-        Span<byte> push = stackalloc byte[CrowdCull.PushConstantBytes];
-        var pushFloats = MemoryMarshal.Cast<byte, float>(push);
-        var pushUints = MemoryMarshal.Cast<byte, uint>(push);
-        long list = rd.ComputeListBegin();
-        rd.ComputeListBindComputePipeline(list, _pipeline);
-        foreach (var d in frame.Draws)
-        {
-            var b = d.Bucket;
-            if (b.Removed || !b.MemberBuffer.IsValid) continue;
-            if (b.BoundAllocVersion != d.AllocVersion || b.BoundEntityVersion != _entityVersion
-                || !rd.UniformSetIsValid(b.UniformSet))
-            {
-                b.UniformSet = BindBucket(rd, b);
-                b.BoundAllocVersion = d.AllocVersion;
-                b.BoundEntityVersion = _entityVersion;
-            }
-            if (!b.UniformSet.IsValid) continue;
-            BonePose.Write(b.Local, pushFloats);
-            pushUints[BonePose.FloatsPerMatrix] = (uint)d.Count;
-            pushUints[BonePose.FloatsPerMatrix + 1] = (uint)b.Surfaces;
-            pushUints[BonePose.FloatsPerMatrix + 2] = 0;
-            pushUints[BonePose.FloatsPerMatrix + 3] = 0;
-            rd.ComputeListBindUniformSet(list, b.UniformSet, 0);
-            rd.ComputeListSetPushConstant(list, push, (uint)push.Length);
-            rd.ComputeListDispatch(list, 1, 1, 1);
-        }
-        rd.ComputeListEnd();
-    }
-
-    private Rid BindBucket(RenderingDevice rd, Bucket b)
-    {
-        var instances = RenderingServer.MultimeshGetBufferRdRid(b.Multimesh);
-        var commands = RenderingServer.MultimeshGetCommandBufferRdRid(b.Multimesh);
-        if (!instances.IsValid || !commands.IsValid) return default;
-        var uniforms = new Godot.Collections.Array<RDUniform>
-        {
-            Storage(0, _entityBuffer),
-            Storage(1, _viewBuffer),
-            Storage(2, b.MemberBuffer),
-            Storage(3, instances),
-            Storage(4, commands),
-        };
-        return rd.UniformSetCreate(uniforms, _shader, 0);
-    }
-
-    private static RDUniform Storage(int binding, Rid buffer)
-    {
-        var u = new RDUniform { UniformType = RenderingDevice.UniformType.StorageBuffer, Binding = binding };
-        u.AddId(buffer);
-        return u;
-    }
-
-    private void FreeGpu(Rid rid)
-    {
-        if (_rd != null && rid.IsValid) _rd.FreeRid(rid);
     }
 }

@@ -17,7 +17,6 @@ public partial class BenchRunner : Node
     private const string CrowdCommand = "+crowd";
     private const string CrowdOff = "off";
     private const byte GeneralChat = 1;
-    private const double MsPerSecond = 1000.0;
     private const double SampleInterval = 1.0;
     private const double BytesPerMegabyte = 1024.0 * 1024.0;
     private const int ValueDigits = 3;
@@ -40,7 +39,14 @@ public partial class BenchRunner : Node
     private bool _summoned;
     private DateTime _started;
     private StringName[] _customMonitors = Array.Empty<StringName>();
+    private Series[] _customSeries = Array.Empty<Series>();
     private bool _timing;
+    private Rid _viewportRid;
+    private Series _drawCalls = null!, _objects = null!, _primitives = null!, _shadowDrawCalls = null!;
+    private Series _renderCpu = null!, _renderGpu = null!, _process = null!, _physics = null!;
+    private Series _fxParts = null!, _crowdNearby = null!, _crowdDetailed = null!, _crowdGpu = null!, _crowdEffects = null!;
+    private Series _players = null!, _npcs = null!, _shown = null!, _nodes = null!;
+    private Series _staticMemory = null!, _videoMemory = null!, _managedMemory = null!;
 
     public static void Log(string message)
     {
@@ -96,37 +102,73 @@ public partial class BenchRunner : Node
 
     private void BeginRecording()
     {
-        if (!_timing) RenderTiming.Acquire(GetViewport().GetViewportRid());
+        _viewportRid = GetViewport().GetViewportRid();
+        if (!_timing) RenderTiming.Acquire(_viewportRid);
         _timing = true;
-        _customMonitors = [.. Performance.GetCustomMonitorNames()];
         _frames.Clear();
         _series.Clear();
+        PrepareSeries();
         _started = DateTime.Now;
         _sampleTime = SampleInterval;
         Log("recording");
         Advance(Stage.Recording);
     }
 
+    private void PrepareSeries()
+    {
+        _drawCalls = SeriesFor("draw_calls");
+        _objects = SeriesFor("objects");
+        _primitives = SeriesFor("primitives");
+        _shadowDrawCalls = SeriesFor("shadow_draw_calls");
+        _renderCpu = SeriesFor("render_cpu_ms");
+        _renderGpu = SeriesFor("render_gpu_ms");
+        _process = SeriesFor("process_ms");
+        _physics = SeriesFor("physics_ms");
+        _fxParts = SeriesFor("fx_live_parts");
+        _crowdNearby = SeriesFor("crowd_nearby_players");
+        _crowdDetailed = SeriesFor("crowd_detailed_characters");
+        _crowdGpu = SeriesFor("crowd_gpu_characters");
+        _crowdEffects = SeriesFor("crowd_live_effects");
+        _players = SeriesFor("players");
+        _npcs = SeriesFor("npcs");
+        _shown = SeriesFor("shown_entities");
+        _nodes = SeriesFor("nodes");
+        _staticMemory = SeriesFor("static_memory_mb");
+        _videoMemory = SeriesFor("video_memory_mb");
+        _managedMemory = SeriesFor("managed_memory_mb");
+        var names = Performance.GetCustomMonitorNames();
+        _customMonitors = [.. names];
+        ((Godot.Collections.Array)names).Dispose();
+        _customSeries = new Series[_customMonitors.Length];
+        for (int i = 0; i < _customMonitors.Length; i++)
+            _customSeries[i] = SeriesFor(CustomPrefix + _customMonitors[i]);
+    }
+
+    private Series SeriesFor(string key)
+    {
+        if (!_series.TryGetValue(key, out var series)) _series[key] = series = new Series();
+        return series;
+    }
+
     private void Record(double delta)
     {
-        _frames.Add(delta * MsPerSecond);
+        _frames.Add(delta * TimeUnits.MsPerSecond);
         var vp = GetViewport();
-        var rid = vp.GetViewportRid();
-        Add("draw_calls", RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame));
-        Add("objects", RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalObjectsInFrame));
-        Add("primitives", RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame));
-        Add("shadow_draw_calls", vp.GetRenderInfo(Viewport.RenderInfoType.Shadow, Viewport.RenderInfo.DrawCallsInFrame));
-        Add("render_cpu_ms", RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid));
-        Add("render_gpu_ms", RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid));
-        Add("process_ms", Performance.GetMonitor(Performance.Monitor.TimeProcess) * MsPerSecond);
-        Add("physics_ms", Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * MsPerSecond);
-        Add("fx_live_parts", FxSystem.Budget.LiveParts);
-        Add("crowd_nearby_players", CrowdStats.NearbyPlayers);
-        Add("crowd_detailed_characters", CrowdStats.DetailedCharacters);
-        Add("crowd_gpu_characters", CrowdStats.CrowdCharacters);
-        Add("crowd_live_effects", CrowdStats.LiveEffects);
-        foreach (var monitor in _customMonitors)
-            Add(CustomPrefix + monitor, Performance.GetCustomMonitor(monitor).AsDouble());
+        _drawCalls.Add(RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame));
+        _objects.Add(RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalObjectsInFrame));
+        _primitives.Add(RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame));
+        _shadowDrawCalls.Add(vp.GetRenderInfo(Viewport.RenderInfoType.Shadow, Viewport.RenderInfo.DrawCallsInFrame));
+        _renderCpu.Add(RenderingServer.ViewportGetMeasuredRenderTimeCpu(_viewportRid));
+        _renderGpu.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(_viewportRid));
+        _process.Add(Performance.GetMonitor(Performance.Monitor.TimeProcess) * TimeUnits.MsPerSecond);
+        _physics.Add(Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * TimeUnits.MsPerSecond);
+        _fxParts.Add(FxSystem.Budget.LiveParts);
+        _crowdNearby.Add(CrowdStats.NearbyPlayers);
+        _crowdDetailed.Add(CrowdStats.DetailedCharacters);
+        _crowdGpu.Add(CrowdStats.CrowdCharacters);
+        _crowdEffects.Add(CrowdStats.LiveEffects);
+        for (int i = 0; i < _customMonitors.Length; i++)
+            _customSeries[i].Add(Performance.GetCustomMonitor(_customMonitors[i]).AsDouble());
 
         _sampleTime += delta;
         if (_sampleTime < SampleInterval) return;
@@ -134,27 +176,21 @@ public partial class BenchRunner : Node
         if (GetTree().CurrentScene is World world)
         {
             var counts = world.BenchEntityCounts();
-            Add("players", counts.Players);
-            Add("npcs", counts.Npcs);
-            Add("shown_entities", counts.Shown);
+            _players.Add(counts.Players);
+            _npcs.Add(counts.Npcs);
+            _shown.Add(counts.Shown);
         }
-        Add("nodes", Performance.GetMonitor(Performance.Monitor.ObjectNodeCount));
-        Add("static_memory_mb", Performance.GetMonitor(Performance.Monitor.MemoryStatic) / BytesPerMegabyte);
-        Add("video_memory_mb", RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.VideoMemUsed) / BytesPerMegabyte);
-        Add("managed_memory_mb", GC.GetTotalMemory(false) / BytesPerMegabyte);
-    }
-
-    private void Add(string key, double value)
-    {
-        if (!_series.TryGetValue(key, out var series)) _series[key] = series = new Series();
-        series.Add(value);
+        _nodes.Add(Performance.GetMonitor(Performance.Monitor.ObjectNodeCount));
+        _staticMemory.Add(Performance.GetMonitor(Performance.Monitor.MemoryStatic) / BytesPerMegabyte);
+        _videoMemory.Add(RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.VideoMemUsed) / BytesPerMegabyte);
+        _managedMemory.Add(GC.GetTotalMemory(false) / BytesPerMegabyte);
     }
 
     private void Finish()
     {
         Advance(Stage.Done);
         if (_summoned) Net.I.SendChat($"{CrowdCommand} {CrowdOff}", GeneralChat);
-        if (_timing) RenderTiming.Release(GetViewport().GetViewportRid());
+        if (_timing) RenderTiming.Release(_viewportRid);
         _timing = false;
         string path = WriteReport(_frames.Summarize());
         Log($"report written to {path}");

@@ -56,13 +56,14 @@ public class PlateRulesTests
     }
 
     [Fact]
-    public void TheMeshGrowsInPowersOfTwoAndShrinksOnlyWhenMostlyEmpty()
+    public void TheMeshGrowsInPowersOfTwoAndShrinksOnlyWhenHalfEmpty()
     {
         int initial = PlateBuffer.InitialCapacity;
 
         Assert.Equal(initial, PlateRules.MeshCapacity(1, 0));
         Assert.Equal(initial * 4, PlateRules.MeshCapacity(initial * 3, initial));
-        Assert.Equal(initial * 4, PlateRules.MeshCapacity(initial * 2, initial * 4));
+        Assert.Equal(initial * 4, PlateRules.MeshCapacity(initial * 2 + 1, initial * 4));
+        Assert.Equal(initial * 2, PlateRules.MeshCapacity(initial * 2, initial * 4));
         Assert.Equal(initial, PlateRules.MeshCapacity(initial - 1, initial * 4));
         Assert.Equal(initial, PlateRules.MeshCapacity(0, initial));
     }

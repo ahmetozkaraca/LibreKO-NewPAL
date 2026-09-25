@@ -29,8 +29,9 @@ public partial class World
 
     private static bool IsPartyMember(int charId)
     {
-        foreach (var member in PartyMembers)
-            if (member.CharId == charId) return true;
+        var members = PartyMembers;
+        for (int i = 0; i < members.Count; i++)
+            if (members[i].CharId == charId) return true;
         return false;
     }
 

@@ -571,6 +571,7 @@ public partial class PageDot : Control
 public sealed class TouchActionBar
 {
     private readonly Godot.Button[] _slots;
+    private readonly CooldownWipe?[] _wipes;
     private readonly Func<int, Texture2D?> _iconFor;
     private readonly PageIndicator _indicator;
     private readonly Godot.Button _attack;
@@ -586,6 +587,7 @@ public sealed class TouchActionBar
     {
         Root = root;
         _slots = slots;
+        _wipes = new CooldownWipe?[slots.Length];
         _iconFor = iconFor;
         _indicator = indicator;
         _attack = attack;
@@ -624,8 +626,8 @@ public sealed class TouchActionBar
     public void SetCooldown(int slot, float remain)
     {
         if (slot < 0 || slot >= _slots.Length) return;
-        if (_slots[slot].GetNodeOrNull<CooldownWipe>(TouchControls.CooldownName) is { } wipe)
-            wipe.Remain = remain;
+        var wipe = _wipes[slot] ??= _slots[slot].GetNodeOrNull<CooldownWipe>(TouchControls.CooldownName);
+        if (wipe != null) wipe.Remain = remain;
     }
 
     public void Refresh(int page = 0)

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using Godot;
+using LibreKO.Domain;
 using LibreKO.Network;
 
 namespace LibreKO;
@@ -35,11 +36,13 @@ internal sealed class ChatSystem
     private Label _noticeLabel = null!;
     private int _noticeToken;
 
-    internal const byte WhisperChannel = 2;
-    private const byte ChatRoomChannel = 33;
-    private const byte ClanRecruitChannel = 34;
+    internal const byte WhisperChannel = ChatChannel.Whisper;
+    private const byte ChatRoomChannel = ChatChannel.ChatRoom;
+    private const byte ClanRecruitChannel = ChatChannel.ClanRecruit;
+    private const int ChatLayer = 66;
+    private const int NoticeLayer = 69;
 
-    private byte _sendChannel = 1;
+    private byte _sendChannel = ChatChannel.General;
     private string _whisperName = "";
     private string? _pendingWhisper;
     private const ulong FloodIntervalMs = 300;
@@ -59,34 +62,35 @@ internal sealed class ChatSystem
 
     private static (string Tag, string Col) ChanStyle(byte type) => type switch
     {
-        1  => ("",         "e8e8e8"),
-        2  => ("whisper",  "ff7ad9"),
-        3  => ("party",    "5fd95f"),
-        5  => ("shout",    "ff9a3c"),
-        6  => ("clan",     "46d3c0"),
-        7  => ("GM",       "ffe24a"),
-        8  => ("GM",       "ffe24a"),
-        12 => ("GM",       "ffe24a"),
-        13 => ("nation",   "c8e66b"),
-        14 => ("trade",    "d2b48c"),
-        15 => ("alliance", "6fb7ff"),
-        19 => ("zone",     "9aa0a6"),
-        23 => ("officer",  "b48cff"),
-        _  => ("",         "e8e8e8"),
+        ChatChannel.General      => ("",         "e8e8e8"),
+        ChatChannel.Whisper      => ("whisper",  "ff7ad9"),
+        ChatChannel.Party        => ("party",    "5fd95f"),
+        ChatChannel.Shout        => ("shout",    "ff9a3c"),
+        ChatChannel.Clan         => ("clan",     "46d3c0"),
+        ChatChannel.Public       => ("GM",       "ffe24a"),
+        ChatChannel.WarSystem    => ("GM",       "ffe24a"),
+        ChatChannel.GameMaster   => ("GM",       "ffe24a"),
+        ChatChannel.Nation       => ("nation",   "c8e66b"),
+        ChatChannel.Trade        => ("trade",    "d2b48c"),
+        ChatChannel.Alliance     => ("alliance", "6fb7ff"),
+        ChatChannel.SeekingParty => ("zone",     "9aa0a6"),
+        ChatChannel.ClanOfficer  => ("officer",  "b48cff"),
+        _                        => ("",         "e8e8e8"),
     };
 
     private static string NationCol(int nation, bool isGm) =>
-        isGm ? "ffd24a" : nation switch { 1 => "e06666", 2 => "6fa8ff", _ => "dddddd" };
+        isGm ? "ffd24a" : nation switch { Nations.Karus => "e06666", Nations.ElMorad => "6fa8ff", _ => "dddddd" };
 
     private static string ChanName(byte type) => type switch
     {
-        1 => "General", 2 => "Whisper", 3 => "Party", 5 => "Shout", 6 => "Clan",
-        13 => "Nation", 15 => "Alliance", 23 => "Officer", _ => "General",
+        ChatChannel.General => "General", ChatChannel.Whisper => "Whisper", ChatChannel.Party => "Party",
+        ChatChannel.Shout => "Shout", ChatChannel.Clan => "Clan", ChatChannel.Nation => "Nation",
+        ChatChannel.Alliance => "Alliance", ChatChannel.ClanOfficer => "Officer", _ => "General",
     };
 
     internal void Build()
     {
-        var layer = new CanvasLayer { Layer = 66 };
+        var layer = new CanvasLayer { Layer = ChatLayer };
         _ctx.Root.AddChild(layer);
 
         _root = new VBoxContainer
@@ -102,7 +106,10 @@ internal sealed class ChatSystem
         bar.AddThemeConstantOverride("separation", 4);
         _root.AddChild(bar);
         foreach (var (label, type) in new (string, byte)[]
-                 { ("All", 1), ("Shout", 5), ("Party", 3), ("Clan", 6), ("Nation", 13), ("Alliance", 15) })
+                 {
+                     ("All", ChatChannel.General), ("Shout", ChatChannel.Shout), ("Party", ChatChannel.Party),
+                     ("Clan", ChatChannel.Clan), ("Nation", ChatChannel.Nation), ("Alliance", ChatChannel.Alliance),
+                 })
         {
             byte t = type;
             var b = new Button
@@ -244,7 +251,6 @@ internal sealed class ChatSystem
             {
                 _backgroundAlpha = alpha;
                 _panelStyle.BgColor = new Color(0, 0, 0, alpha);
-                GD.Print($"[hud] chat black background opacity={alpha:0.00}");
             },
             anchor: floating == null ? HudPlacement.ChatAnchor : null,
             anchorMargin: HudPlacement.ChatMargin);
@@ -252,7 +258,7 @@ internal sealed class ChatSystem
 
     private void BuildNoticeBanner()
     {
-        _noticeLayer = new CanvasLayer { Layer = 69, Visible = false };
+        _noticeLayer = new CanvasLayer { Layer = NoticeLayer, Visible = false };
         _ctx.Root.AddChild(_noticeLayer);
 
         var panel = new PanelContainer
@@ -436,16 +442,16 @@ internal sealed class ChatSystem
                 string msg = sp < 0 ? "" : rest.Substring(sp + 1);
                 return (WhisperChannel, msg, name);
             }
-            case '!': return (5, rest, "");
-            case '#': return (3, rest, "");
-            case '$': return (6, rest, "");
-            case '%': return (13, rest, "");
-            case '&': return (15, rest, "");
-            case '~': return (23, rest, "");
-            case '|': return (34, rest, "");
-            case '\\': return (33, rest, "");
-            case '/': return (1, "+" + text.Substring(1), "");
-            case '+': return (1, text, "");
+            case '!': return (ChatChannel.Shout, rest, "");
+            case '#': return (ChatChannel.Party, rest, "");
+            case '$': return (ChatChannel.Clan, rest, "");
+            case '%': return (ChatChannel.Nation, rest, "");
+            case '&': return (ChatChannel.Alliance, rest, "");
+            case '~': return (ChatChannel.ClanOfficer, rest, "");
+            case '|': return (ChatChannel.ClanRecruit, rest, "");
+            case '\\': return (ChatChannel.ChatRoom, rest, "");
+            case '/': return (ChatChannel.General, "+" + text.Substring(1), "");
+            case '+': return (ChatChannel.General, text, "");
             default:  return (_sendChannel, text, "");
         }
     }
@@ -473,16 +479,18 @@ internal sealed class ChatSystem
         || line.Nation == 0
         || line.Nation == Net.I.Nation
         || Net.I.CurrentZoneAbility.CanTalk
-        || line.Type is not (1 or 5 or 14);
+        || line.Type is not (ChatChannel.General or ChatChannel.Shout or ChatChannel.Trade);
 
     private static string Garble(string message)
     {
         var scrambled = new char[message.Length];
         for (int i = 0; i < scrambled.Length; i++)
-            scrambled[i] = (char)(GD.Randi() % 10 + 33);
+            scrambled[i] = (char)(GD.Randi() % GarbleSpan + GarbleFirst);
         return new string(scrambled);
     }
 
+    private const uint GarbleSpan = 10;
+    private const char GarbleFirst = '!';
     private const double BubbleDur = 6.0;
     private const double BubbleFade = 1.2;
     private const float BubbleHeadY = 2.35f;
@@ -490,11 +498,14 @@ internal sealed class ChatSystem
     private const float BubblePad = 0.09f;
     private const float BubbleFrame = 0.035f;
     private const float BubbleBorderAlpha = 0.92f;
-    private const float BubbleBorderDepth = -0.002f;
-    private const float BubbleBackDepth = -0.001f;
     private const int BubbleBorderPriority = 10;
     private const int BubbleBackPriority = 11;
     private const int BubbleTextPriority = 12;
+    private const int BubbleFontSize = 48;
+    private const int BubbleOutlineSize = 10;
+    private const float BubblePixelSize = 0.005f;
+    private const int BubbleTextureSize = 96;
+    private const float BubbleCornerRadius = 18f;
     private static readonly Color BubbleBack = new(0.05f, 0.05f, 0.07f, 0.62f);
     private static readonly Color BubbleOutline = new(0, 0, 0, 0.95f);
 
@@ -504,9 +515,8 @@ internal sealed class ChatSystem
         public Label3D Label = null!;
         public MeshInstance3D Border = null!;
         public MeshInstance3D Back = null!;
-        public QuadMesh BorderMesh = null!;
-        public QuadMesh BackMesh = null!;
         public double Start;
+        public float DistanceSquared;
         public bool Sized;
         public float Alpha = 1f;
     }
@@ -515,6 +525,8 @@ internal sealed class ChatSystem
     private readonly Stack<Bubble> _bubblePool = new();
     private readonly Dictionary<Color, StandardMaterial3D> _bubbleBorderMats = new();
     private StandardMaterial3D? _bubbleBackMat;
+    private readonly Dictionary<byte, Color> _chanColors = new();
+    private static QuadMesh? _bubbleQuad;
 
     private readonly List<int> _expiredBubbles = new();
 
@@ -525,8 +537,23 @@ internal sealed class ChatSystem
 
         if (_bubbles.Remove(charId, out var old)) RecycleBubble(old);
 
+        float distanceSquared = charId == _ctx.SelfCharId || _ctx.BodyOf(_ctx.SelfCharId) is not { } self
+            ? 0f
+            : self.GlobalPosition.DistanceSquaredTo(host.GlobalPosition);
+        int farthestId = FarthestBubble(out float farthest);
+        switch (BubbleBudget.Judge(distanceSquared, _bubbles.Count, farthest))
+        {
+            case BubbleVerdict.Reject:
+                return;
+            case BubbleVerdict.ReplaceFarthest:
+                RecycleBubble(_bubbles[farthestId]);
+                _bubbles.Remove(farthestId);
+                break;
+        }
+
         var bubble = TakeBubble();
-        var col = new Color("#" + ChanStyle(type).Col);
+        bubble.DistanceSquared = distanceSquared;
+        var col = ChanColor(type);
         bubble.Label.Text = message;
         bubble.Label.Modulate = col;
         bubble.Border.MaterialOverride = BubbleBorderMat(col);
@@ -537,6 +564,26 @@ internal sealed class ChatSystem
         SetBubbleAlpha(bubble, 1f);
         host.AddChild(bubble.Holder);
         _bubbles[charId] = bubble;
+    }
+
+    private int FarthestBubble(out float distanceSquared)
+    {
+        int id = -1;
+        distanceSquared = 0f;
+        foreach (var (charId, bubble) in _bubbles)
+        {
+            if (bubble.DistanceSquared < distanceSquared) continue;
+            distanceSquared = bubble.DistanceSquared;
+            id = charId;
+        }
+        return id;
+    }
+
+    private Color ChanColor(byte type)
+    {
+        if (!_chanColors.TryGetValue(type, out var color))
+            _chanColors[type] = color = new Color("#" + ChanStyle(type).Col);
+        return color;
     }
 
     private Bubble TakeBubble()
@@ -553,21 +600,24 @@ internal sealed class ChatSystem
             VerticalAlignment = VerticalAlignment.Center,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
             NoDepthTest = true,
-            FontSize = 48,
-            OutlineSize = 10,
-            PixelSize = 0.005f,
+            FontSize = BubbleFontSize,
+            OutlineSize = BubbleOutlineSize,
+            PixelSize = BubblePixelSize,
             OutlineModulate = BubbleOutline,
             RenderPriority = BubbleTextPriority,
         };
+        var quad = _bubbleQuad ??= new QuadMesh();
         var bubble = new Bubble
         {
             Holder = holder,
             Label = label,
-            BorderMesh = new QuadMesh(),
-            BackMesh = new QuadMesh(),
+            Border = new MeshInstance3D { Mesh = quad },
+            Back = new MeshInstance3D
+            {
+                Mesh = quad,
+                MaterialOverride = _bubbleBackMat ??= BubbleMat(BubbleBack, BubbleBackPriority),
+            },
         };
-        bubble.Border = new MeshInstance3D { Mesh = bubble.BorderMesh };
-        bubble.Back = new MeshInstance3D { Mesh = bubble.BackMesh, MaterialOverride = _bubbleBackMat ??= BubbleMat(BubbleBack, BubbleBackPriority) };
         holder.AddChild(label);
         holder.AddChild(bubble.Border);
         holder.AddChild(bubble.Back);
@@ -623,12 +673,12 @@ internal sealed class ChatSystem
         var aabb = b.Label.GetAabb();
         if (aabb.Size.X <= 0f || aabb.Size.Y <= 0f) return;
 
-        var cx = aabb.Position.X + aabb.Size.X / 2f;
-        var cy = aabb.Position.Y + aabb.Size.Y / 2f;
-        b.BorderMesh.Size = new Vector2(aabb.Size.X + (BubblePad + BubbleFrame) * 2f, aabb.Size.Y + (BubblePad + BubbleFrame) * 2f);
-        b.BorderMesh.CenterOffset = new Vector3(cx, cy, BubbleBorderDepth);
-        b.BackMesh.Size = new Vector2(aabb.Size.X + BubblePad * 2f, aabb.Size.Y + BubblePad * 2f);
-        b.BackMesh.CenterOffset = new Vector3(cx, cy, BubbleBackDepth);
+        var center = new Vector3(aabb.Position.X + aabb.Size.X / 2f, aabb.Position.Y + aabb.Size.Y / 2f, 0f);
+        float frame = (BubblePad + BubbleFrame) * 2f;
+        b.Border.Position = center;
+        b.Border.Scale = new Vector3(aabb.Size.X + frame, aabb.Size.Y + frame, 1f);
+        b.Back.Position = center;
+        b.Back.Scale = new Vector3(aabb.Size.X + BubblePad * 2f, aabb.Size.Y + BubblePad * 2f, 1f);
         b.Border.Visible = true;
         b.Back.Visible = true;
         b.Sized = true;
@@ -641,6 +691,7 @@ internal sealed class ChatSystem
         AlbedoTexture = BubbleTexture(),
         Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
         BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled,
+        BillboardKeepScale = true,
         NoDepthTest = true,
         RenderPriority = renderPriority,
         CullMode = BaseMaterial3D.CullModeEnum.Disabled,
@@ -651,8 +702,8 @@ internal sealed class ChatSystem
     private static ImageTexture BubbleTexture()
     {
         if (_bubbleTex != null) return _bubbleTex;
-        const int s = 96;
-        const float r = 18f;
+        const int s = BubbleTextureSize;
+        const float r = BubbleCornerRadius;
         var img = Image.CreateEmpty(s, s, false, Image.Format.Rgba8);
         float h = s * 0.5f;
         for (int y = 0; y < s; y++)

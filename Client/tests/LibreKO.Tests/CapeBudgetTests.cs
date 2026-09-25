@@ -14,7 +14,7 @@ public class CapeBudgetTests
     private static bool[] Choose(int quota, params ClothCandidate[] candidates)
     {
         var simulate = new bool[candidates.Length];
-        CapeBudget.Choose(candidates, quota, simulate, new List<int>());
+        CapeBudget.Choose(candidates, quota, simulate, new TopK());
         return simulate;
     }
 
