@@ -80,7 +80,7 @@ public partial class World
 
     private void RetargetFrameWork() =>
         _frameWork.Retarget(ResolutionGovernor.FrameMs(Config.TargetFps,
-            DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()), vsync: true));
+            DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()), Config.VSync));
 
     private void OnCrowdSettingsChanged()
     {
@@ -278,7 +278,8 @@ public partial class World
         {
             var e = _demotions[^1];
             _demotions.RemoveAt(_demotions.Count - 1);
-            if (e.WantDetailed || e.Rig == null || !_ents.TryGetValue(e.Id, out var live) || live != e) continue;
+            if (!_ents.TryGetValue(e.Id, out var live) || live != e
+                || !EntityVisualRules.Demotable(e.Facts, e.WantDetailed, e.Rig != null, e.RigAnim != null)) continue;
             DemoteEntity(e);
             done++;
         }

@@ -24,6 +24,8 @@ public partial class Audio : Node
     private readonly Dictionary<string, AudioStream> _streams = new();
     private readonly LoadingCache<AudioStream> _oneShots = new();
     private readonly List<string> _settled = new();
+    private readonly PendingPlays<QueuedSound> _pending = new();
+    private readonly List<QueuedSound> _replay = new();
     private readonly SoundAdmission _admission = new();
     private readonly VoiceSlots _slots3 = new();
     private readonly List<AudioStream?> _streams3 = new();
@@ -60,6 +62,7 @@ public partial class Audio : Node
         AddChild(_ambience);
         ApplyVolumes();
         Config.AudioChanged += ApplyVolumes;
+        foreach (int soundId in Sfx.Common) Preload(soundId);
     }
 
     public override void _ExitTree()
@@ -214,7 +217,7 @@ public partial class Audio : Node
     {
         if (_hasListener && _listenerPos.DistanceSquaredTo(pos) > MaxAudible * MaxAudible) return;
         double now = _clock.Elapsed.TotalSeconds;
-        var stream = OneShot(e.File);
+        var stream = OneShot(e.File, new QueuedSound(soundId, pos, null), now);
         if (stream == null || !_admission.Admit(soundId, e.Instances, now)) return;
         int slot = Take3D(now);
         if (slot < 0) { _admission.Release(soundId); return; }
@@ -232,7 +235,7 @@ public partial class Audio : Node
     private void Play2DInternal(int soundId, SoundCatalog.Entry e, StringName bus)
     {
         double now = _clock.Elapsed.TotalSeconds;
-        var stream = OneShot(e.File);
+        var stream = OneShot(e.File, new QueuedSound(soundId, Vector3.Zero, bus), now);
         if (stream == null || !_admission.Admit(soundId, e.Instances, now)) return;
         int slot = Take2D(now);
         if (slot < 0) { _admission.Release(soundId); return; }
@@ -308,10 +311,15 @@ public partial class Audio : Node
         return s;
     }
 
-    private AudioStream? OneShot(string file)
+    private AudioStream? OneShot(string file, QueuedSound play, double now)
     {
         var state = _oneShots.State(file, out var ready);
-        if (state == LoadState.Missing) RequestOneShot(file);
+        if (state == LoadState.Missing)
+        {
+            RequestOneShot(file);
+            state = _oneShots.State(file, out ready);
+        }
+        if (state == LoadState.Loading) _pending.Add(file, play, now);
         return ready;
     }
 
@@ -326,6 +334,7 @@ public partial class Audio : Node
     private void PollOneShots()
     {
         if (_oneShots.Loading.Count == 0) return;
+        double now = _clock.Elapsed.TotalSeconds;
         _settled.Clear();
         foreach (var file in _oneShots.Loading)
             if (ResourceLoader.LoadThreadedGetStatus(SoundCatalog.Dir + file) != ResourceLoader.ThreadLoadStatus.InProgress)
@@ -338,8 +347,24 @@ public partial class Audio : Node
                 : null;
             if (stream == null) GD.PushWarning($"[sound] cannot load {path}");
             _oneShots.Finish(file, stream);
+            _replay.Clear();
+            _pending.Take(file, now, _replay);
+            if (stream != null) Replay();
         }
     }
+
+    private void Replay()
+    {
+        foreach (var play in _replay)
+        {
+            if (!SoundCatalog.TryGet(play.SoundId, out var e)) continue;
+            if (play.Bus == null) Play3DInternal(play.SoundId, e, play.Position);
+            else Play2DInternal(play.SoundId, e, play.Bus);
+        }
+        _replay.Clear();
+    }
+
+    private readonly record struct QueuedSound(int SoundId, Vector3 Position, StringName? Bus);
 
     private static AudioStream? LoadNow(string path)
     {

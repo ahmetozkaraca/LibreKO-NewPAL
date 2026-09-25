@@ -43,8 +43,6 @@ public partial class World
 
     private void PreloadCommonSounds()
     {
-        Audio.Preload(Sfx.UiButton);
-        Audio.Preload(Sfx.CheckboxClick);
         if (SoundCatalog.Steps(_selfRace) is not { } steps) return;
         Audio.Preload(steps.Walk1);
         Audio.Preload(steps.Walk2);

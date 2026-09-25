@@ -101,6 +101,6 @@ public class CapeBudgetTests
         var candidates = Enumerable.Range(1, 6).Select(i => At(i)).ToArray();
 
         Assert.Equal(3, Choose(3, candidates).Count(s => s));
-        Assert.Empty(Choose(0, candidates).Where(s => s));
+        Assert.DoesNotContain(true, Choose(0, candidates));
     }
 }

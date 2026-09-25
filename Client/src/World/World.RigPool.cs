@@ -90,12 +90,19 @@ public partial class World
 
     private void ResetRig(PooledRig rig)
     {
+        FxSystem.ReleasePinnedTo(rig.Visual);
         if (rig.Skeleton != null)
         {
+            FxSystem.ReleasePinnedTo(rig.Skeleton);
+            FxFollow.DropAnchors(rig.Skeleton);
             _rigStrip.Clear();
             foreach (var child in rig.Skeleton.Kids())
                 if (!rig.SkeletonKids.Contains(child)) _rigStrip.Add(child);
-            foreach (var child in _rigStrip) child.QueueFree();
+            foreach (var child in _rigStrip)
+            {
+                rig.Skeleton.RemoveChild(child);
+                child.QueueFree();
+            }
             _rigStrip.Clear();
         }
         foreach (var (index, mi) in rig.Parts)

@@ -20,6 +20,7 @@ public partial class FxSystem : Node
     private static float _targetFrameSeconds = 1f / (float)ResolutionGovernor.FallbackTargetFps;
     private static readonly List<(Node Node, int Frames)> Warming = new();
     private static readonly HashSet<Node> CharacterBodies = new(ReferenceEqualityComparer.Instance);
+    private static readonly List<FxInstance> Unpinned = new();
     private static int _degradeLevel;
     private static double _nextCap;
 
@@ -28,6 +29,7 @@ public partial class FxSystem : Node
     internal static readonly FxBudget Budget = new();
     internal static readonly FxTickList<FxInstance> Roots = new();
     internal static readonly FxCapList Capped = new();
+    internal static readonly FxAnchorIndex<Node3D, FxInstance> Pins = new();
 
     internal static Node3D? LocalBody { get; set; }
     internal static Vector3 CameraPosition { get; private set; }
@@ -92,6 +94,14 @@ public partial class FxSystem : Node
         foreach (var child in node.Kids()) Detail(child, near);
     }
 
+    internal static void ReleasePinnedTo(Node3D anchor)
+    {
+        Unpinned.Clear();
+        Pins.Take(anchor, Unpinned);
+        foreach (var fx in Unpinned) Fx.Release(fx);
+        Unpinned.Clear();
+    }
+
     internal static void Warm(FxInstance root) => Warming.Add((root, WarmFrames));
 
     internal static void Warm(Node3D holder) => Warming.Add((holder, WarmFrames + 1));
@@ -104,6 +114,7 @@ public partial class FxSystem : Node
         ReleaseDetached();
         Roots.Clear();
         Capped.Clear();
+        Pins.Clear();
         FxFollow.Forget();
     }
 
@@ -125,7 +136,7 @@ public partial class FxSystem : Node
 
     private static void Retarget() =>
         _targetFrameSeconds = (float)(ResolutionGovernor.FrameMs(Config.TargetFps,
-            DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()), vsync: true) / TimeUnits.MsPerSecond);
+            DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()), Config.VSync) / TimeUnits.MsPerSecond);
 
     private static void RefreshDensities()
     {
@@ -189,6 +200,7 @@ public partial class FxSystem : Node
         ItemShineLight.TickAll(now);
         FxLampLight.TickAll(now);
         TickWarming();
+        FxFollow.EndFrame();
     }
 
     private static void TickWarming()

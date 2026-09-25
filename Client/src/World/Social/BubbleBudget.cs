@@ -7,11 +7,14 @@ public static class BubbleBudget
     public const int MaxBubbles = 24;
     public const float MaxDistance = 45f;
 
-    public static BubbleVerdict Judge(float distanceSquared, int active, float farthestSquared,
-        int cap = MaxBubbles, float maxDistance = MaxDistance)
+    public static bool Exempt(bool own, byte channel) => own || channel == ChatChannel.Party;
+
+    public static float Rank(bool exempt, float distanceSquared) => exempt ? 0f : distanceSquared;
+
+    public static BubbleVerdict Judge(float distanceSquared, bool exempt, int active, float farthestSquared)
     {
-        if (distanceSquared > maxDistance * maxDistance) return BubbleVerdict.Reject;
-        if (active < cap) return BubbleVerdict.Add;
-        return distanceSquared < farthestSquared ? BubbleVerdict.ReplaceFarthest : BubbleVerdict.Reject;
+        if (!exempt && distanceSquared > MaxDistance * MaxDistance) return BubbleVerdict.Reject;
+        if (active < MaxBubbles) return BubbleVerdict.Add;
+        return Rank(exempt, distanceSquared) < farthestSquared ? BubbleVerdict.ReplaceFarthest : BubbleVerdict.Reject;
     }
 }

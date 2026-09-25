@@ -512,11 +512,12 @@ internal sealed class ChatSystem
     private sealed class Bubble
     {
         public Node3D Holder = null!;
+        public Node3D Host = null!;
         public Label3D Label = null!;
         public MeshInstance3D Border = null!;
         public MeshInstance3D Back = null!;
         public double Start;
-        public float DistanceSquared;
+        public bool Exempt;
         public bool Sized;
         public float Alpha = 1f;
     }
@@ -535,13 +536,12 @@ internal sealed class ChatSystem
         Node3D? host = _ctx.BodyOf(charId);
         if (host == null || message.Length == 0) return;
 
-        if (_bubbles.Remove(charId, out var old)) RecycleBubble(old);
-
-        float distanceSquared = charId == _ctx.SelfCharId || _ctx.BodyOf(_ctx.SelfCharId) is not { } self
-            ? 0f
-            : self.GlobalPosition.DistanceSquaredTo(host.GlobalPosition);
-        int farthestId = FarthestBubble(out float farthest);
-        switch (BubbleBudget.Judge(distanceSquared, _bubbles.Count, farthest))
+        var self = _ctx.BodyOf(_ctx.SelfCharId);
+        bool exempt = BubbleBudget.Exempt(charId == _ctx.SelfCharId, type);
+        _bubbles.TryGetValue(charId, out var old);
+        int farthestId = FarthestBubble(self, charId, out float farthest);
+        int active = old == null ? _bubbles.Count : _bubbles.Count - 1;
+        switch (BubbleBudget.Judge(DistanceSquared(self, host), exempt, active, farthest))
         {
             case BubbleVerdict.Reject:
                 return;
@@ -550,9 +550,15 @@ internal sealed class ChatSystem
                 _bubbles.Remove(farthestId);
                 break;
         }
+        if (old != null)
+        {
+            RecycleBubble(old);
+            _bubbles.Remove(charId);
+        }
 
         var bubble = TakeBubble();
-        bubble.DistanceSquared = distanceSquared;
+        bubble.Host = host;
+        bubble.Exempt = exempt;
         var col = ChanColor(type);
         bubble.Label.Text = message;
         bubble.Label.Modulate = col;
@@ -566,18 +572,23 @@ internal sealed class ChatSystem
         _bubbles[charId] = bubble;
     }
 
-    private int FarthestBubble(out float distanceSquared)
+    private int FarthestBubble(Node3D? self, int speaker, out float distanceSquared)
     {
         int id = -1;
         distanceSquared = 0f;
         foreach (var (charId, bubble) in _bubbles)
         {
-            if (bubble.DistanceSquared < distanceSquared) continue;
-            distanceSquared = bubble.DistanceSquared;
+            if (charId == speaker || !GodotObject.IsInstanceValid(bubble.Host)) continue;
+            float rank = BubbleBudget.Rank(bubble.Exempt, DistanceSquared(self, bubble.Host));
+            if (rank < distanceSquared) continue;
+            distanceSquared = rank;
             id = charId;
         }
         return id;
     }
+
+    private static float DistanceSquared(Node3D? self, Node3D host) =>
+        self == null || self == host ? 0f : self.GlobalPosition.DistanceSquaredTo(host.GlobalPosition);
 
     private Color ChanColor(byte type)
     {

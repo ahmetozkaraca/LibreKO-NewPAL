@@ -17,6 +17,9 @@ public static class EntityVisualRules
     public static bool TierEligible(in VisualFacts f) =>
         f.Visual != EntityVisual.Node && f.ModelReady && !f.Parked && !f.Transformed;
 
+    public static bool Demotable(in VisualFacts f, bool wantDetailed, bool hasRig, bool holdsRigAnim) =>
+        hasRig && !wantDetailed && !holdsRigAnim && TierEligible(f);
+
     public static bool BakedAnimation(in VisualFacts f) =>
         f.Visual == EntityVisual.Crowd && f.ModelReady && !f.HasAnim;
 

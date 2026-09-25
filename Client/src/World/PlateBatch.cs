@@ -107,7 +107,9 @@ public partial class PlateBatch : Node3D
 
     public override void _Notification(int what)
     {
-        if (what == NotificationPredelete && _instance == this) _instance = null;
+        if (what != NotificationPredelete) return;
+        _atlas.Detach();
+        if (_instance == this) _instance = null;
     }
 
     internal static void Rescale()

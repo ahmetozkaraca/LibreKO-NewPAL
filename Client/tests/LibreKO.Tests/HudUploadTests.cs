@@ -1,4 +1,5 @@
-﻿using Xunit;
+﻿using LibreKO.Network;
+using Xunit;
 
 namespace LibreKO.Tests;
 
@@ -44,29 +45,45 @@ public class UploadGateTests
 
 public class AtlasBatchesTests
 {
+    private const long Launched = 10;
+    private const long Drawn = Launched + AtlasBatches<string>.DrawsToSettle;
+
     [Fact]
     public void NothingPendingNeedsNoRender()
     {
         var batches = new AtlasBatches<string>();
 
-        Assert.False(batches.Launch());
+        Assert.False(batches.Launch(Launched));
     }
 
     [Fact]
-    public void QueuedEntriesRenderInOneBatchAndSettleAfterwards()
+    public void QueuedEntriesRenderInOneBatchAndSettleAfterTheDraw()
     {
         var batches = new AtlasBatches<string>();
         batches.Queue("a");
         batches.Queue("b");
 
-        Assert.True(batches.Launch());
-        Assert.Equal(0, batches.Pending);
-        Assert.Equal(2, batches.InFlight);
+        Assert.True(batches.Launch(Launched));
 
         var settled = new List<string>();
-        batches.Settle(settled.Add);
+        batches.Settle(Drawn, settled.Add);
         Assert.Equal(new[] { "a", "b" }, settled);
-        Assert.Equal(0, batches.InFlight);
+    }
+
+    [Fact]
+    public void ABatchDoesNotSettleWhileNoFrameWasDrawn()
+    {
+        var batches = new AtlasBatches<string>();
+        batches.Queue("a");
+        batches.Launch(Launched);
+
+        var settled = new List<string>();
+        batches.Settle(Launched, settled.Add);
+        batches.Settle(Drawn - 1, settled.Add);
+        Assert.Empty(settled);
+
+        batches.Settle(Drawn, settled.Add);
+        Assert.Equal(new[] { "a" }, settled);
     }
 
     [Fact]
@@ -74,14 +91,17 @@ public class AtlasBatchesTests
     {
         var batches = new AtlasBatches<string>();
         batches.Queue("a");
-        batches.Launch();
+        batches.Launch(Launched);
         batches.Queue("b");
 
+        Assert.False(batches.Launch(Launched));
         var settled = new List<string>();
-        batches.Settle(settled.Add);
-
+        batches.Settle(Drawn, settled.Add);
         Assert.Equal(new[] { "a" }, settled);
-        Assert.Equal(1, batches.Pending);
+
+        Assert.True(batches.Launch(Drawn));
+        batches.Settle(Drawn + AtlasBatches<string>.DrawsToSettle, settled.Add);
+        Assert.Equal(new[] { "a", "b" }, settled);
     }
 
     [Fact]
@@ -89,13 +109,15 @@ public class AtlasBatchesTests
     {
         var batches = new AtlasBatches<string>();
         batches.Queue("a");
-        batches.Launch();
+        batches.Launch(Launched);
         batches.Queue("b");
 
         batches.Clear();
 
-        Assert.Equal(0, batches.Pending);
-        Assert.Equal(0, batches.InFlight);
+        var settled = new List<string>();
+        batches.Settle(Drawn, settled.Add);
+        Assert.Empty(settled);
+        Assert.False(batches.Launch(Drawn));
     }
 
     [Fact]
@@ -104,12 +126,12 @@ public class AtlasBatchesTests
         var batches = new AtlasBatches<string>();
         batches.Queue("a");
         batches.Queue("b");
-        batches.Launch();
+        batches.Launch(Launched);
 
         batches.Forget("a");
 
         var settled = new List<string>();
-        batches.Settle(settled.Add);
+        batches.Settle(Drawn, settled.Add);
         Assert.Equal(new[] { "b" }, settled);
     }
 }
@@ -118,23 +140,40 @@ public class BubbleBudgetTests
 {
     private const float Near = 10f * 10f;
     private const float Far = 30f * 30f;
+    private const float OutOfRange = (BubbleBudget.MaxDistance + 1f) * (BubbleBudget.MaxDistance + 1f);
 
     [Fact]
     public void ChatBeyondTheBubbleRangeGetsNoBubble() =>
-        Assert.Equal(BubbleVerdict.Reject,
-            BubbleBudget.Judge((BubbleBudget.MaxDistance + 1f) * (BubbleBudget.MaxDistance + 1f), 0, 0f));
+        Assert.Equal(BubbleVerdict.Reject, BubbleBudget.Judge(OutOfRange, false, 0, 0f));
 
     [Fact]
     public void BubblesAreAddedWhileUnderTheCap() =>
-        Assert.Equal(BubbleVerdict.Add, BubbleBudget.Judge(Near, BubbleBudget.MaxBubbles - 1, Far));
+        Assert.Equal(BubbleVerdict.Add, BubbleBudget.Judge(Near, false, BubbleBudget.MaxBubbles - 1, Far));
 
     [Fact]
     public void AtTheCapACloserSpeakerReplacesTheFarthestBubble() =>
-        Assert.Equal(BubbleVerdict.ReplaceFarthest, BubbleBudget.Judge(Near, BubbleBudget.MaxBubbles, Far));
+        Assert.Equal(BubbleVerdict.ReplaceFarthest, BubbleBudget.Judge(Near, false, BubbleBudget.MaxBubbles, Far));
 
     [Fact]
     public void AtTheCapAFartherSpeakerGetsNoBubble() =>
-        Assert.Equal(BubbleVerdict.Reject, BubbleBudget.Judge(Far, BubbleBudget.MaxBubbles, Near));
+        Assert.Equal(BubbleVerdict.Reject, BubbleBudget.Judge(Far, false, BubbleBudget.MaxBubbles, Near));
+
+    [Fact]
+    public void OwnAndPartyChatIgnoreTheBubbleRange()
+    {
+        Assert.True(BubbleBudget.Exempt(true, ChatChannel.General));
+        Assert.True(BubbleBudget.Exempt(false, ChatChannel.Party));
+        Assert.False(BubbleBudget.Exempt(false, ChatChannel.General));
+        Assert.Equal(BubbleVerdict.Add, BubbleBudget.Judge(OutOfRange, true, 0, 0f));
+    }
+
+    [Fact]
+    public void AnExemptSpeakerOutranksEveryDistantBubbleAtTheCap()
+    {
+        Assert.Equal(BubbleVerdict.ReplaceFarthest, BubbleBudget.Judge(OutOfRange, true, BubbleBudget.MaxBubbles, Near));
+        Assert.Equal(0f, BubbleBudget.Rank(true, OutOfRange));
+        Assert.Equal(Far, BubbleBudget.Rank(false, Far));
+    }
 }
 
 public class LoadingCacheTests

@@ -23,6 +23,8 @@ public class FramedConn
     private const int SendBufferLength = 16 * 1024;
     private const string ReceiveThreadName = "net-receive";
 
+    private static readonly WireProtocol Plain = new();
+
     private Session? _session;
 
     public bool Connected => _session?.Connected ?? false;
@@ -43,8 +45,7 @@ public class FramedConn
         var previous = _session;
         previous?.Close(waitForFlush: false);
         previous?.Discard();
-        ResetProtocolState();
-        var session = new Session(this, host, port);
+        var session = new Session(NewProtocol(), host, port);
         _session = session;
         session.Start();
     }
@@ -86,18 +87,23 @@ public class FramedConn
         BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(Header.Length), (ushort)length);
     }
 
-    protected virtual bool TransformsOutgoing => false;
+    protected class WireProtocol
+    {
+        public virtual bool TransformsOutgoing => false;
 
-    protected virtual byte[] TransformOutgoing(byte[] body) => body;
+        public virtual byte[] TransformOutgoing(byte[] body) => body;
 
-    protected virtual void ResetProtocolState() { }
+        public virtual Packet? BuildIncoming(Packet raw) => raw;
+    }
 
-    protected virtual Packet? BuildIncoming(Packet raw) => raw;
+    protected virtual WireProtocol NewProtocol() => Plain;
 
-    private byte[] Encode(Packet packet) =>
-        TransformsOutgoing ? Frame(TransformOutgoing(packet.GetBytes())) : Frame(packet);
+    protected WireProtocol? CurrentProtocol => _session?.Protocol;
 
-    private Packet? ReadFrame(Stream s, int length)
+    private static byte[] Encode(Packet packet, WireProtocol protocol) =>
+        protocol.TransformsOutgoing ? Frame(protocol.TransformOutgoing(packet.GetBytes())) : Frame(packet);
+
+    private static Packet? ReadFrame(Stream s, int length, WireProtocol protocol)
     {
         var frame = ArrayPool<byte>.Shared.Rent(length + Tail.Length);
         try
@@ -121,7 +127,7 @@ public class FramedConn
         var raw = Packet.WrapPooled(frame, length);
         try
         {
-            var built = BuildIncoming(raw);
+            var built = protocol.BuildIncoming(raw);
             if (!ReferenceEquals(built, raw)) raw.Release();
             return built;
         }
@@ -134,7 +140,6 @@ public class FramedConn
 
     private sealed class Session
     {
-        private readonly FramedConn _owner;
         private readonly string _host;
         private readonly int _port;
         private readonly CancellationTokenSource _cts = new();
@@ -150,9 +155,11 @@ public class FramedConn
         public volatile bool ConnectFailed;
         public volatile string? Error;
 
-        public Session(FramedConn owner, string host, int port)
+        public WireProtocol Protocol { get; }
+
+        public Session(WireProtocol protocol, string host, int port)
         {
-            _owner = owner;
+            Protocol = protocol;
             _host = host;
             _port = port;
         }
@@ -161,7 +168,7 @@ public class FramedConn
 
         public void Send(Packet packet)
         {
-            if (Connected) _outgoing.Writer.TryWrite(_owner.Encode(packet));
+            if (Connected) _outgoing.Writer.TryWrite(Encode(packet, Protocol));
         }
 
         public void Close(bool waitForFlush)
@@ -245,7 +252,7 @@ public class FramedConn
                         throw new InvalidOperationException($"bad header {prefix[0]:X2}{prefix[1]:X2}");
 
                     int len = BinaryPrimitives.ReadUInt16LittleEndian(prefix.AsSpan(Header.Length));
-                    var packet = _owner.ReadFrame(s, len);
+                    var packet = ReadFrame(s, len, Protocol);
                     if (packet == null) continue;
                     if (_closed)
                     {

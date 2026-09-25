@@ -1,39 +1,42 @@
-﻿using System;
-
-namespace LibreKO.Network;
+﻿namespace LibreKO.Network;
 
 public sealed class LoginConn : FramedConn
 {
-    private volatile byte[]? _seed;
+    public bool CryptoReady => CurrentProtocol is SeedProtocol { Ready: true };
 
-    public bool CryptoReady => _seed != null;
+    protected override WireProtocol NewProtocol() => new SeedProtocol();
 
-    protected override void ResetProtocolState() => _seed = null;
-
-    protected override bool TransformsOutgoing => true;
-
-    protected override byte[] TransformOutgoing(byte[] body)
+    private sealed class SeedProtocol : WireProtocol
     {
-        var seed = _seed;
-        if (seed != null && body.Length > 0 && body[0] != (byte)LoginOpcodes.LS_CRYPTION)
-            return LoginSeedCipher.Protect(body, seed);
-        return body;
-    }
+        private volatile byte[]? _seed;
 
-    protected override Packet? BuildIncoming(Packet raw)
-    {
-        var seed = _seed;
-        var body = raw.GetBytes();
-        if (seed != null && LoginSeedCipher.LooksLikeProtectedPacket(body))
-            body = LoginSeedCipher.Unprotect(body, seed);
+        public bool Ready => _seed != null;
 
-        if (seed == null && body.Length >= 2 && body[0] == (byte)LoginOpcodes.LS_CRYPTION)
+        public override bool TransformsOutgoing => true;
+
+        public override byte[] TransformOutgoing(byte[] body)
         {
-            int keyLen = body[1];
-            if (keyLen > 0 && body.Length >= 2 + keyLen)
-                _seed = body[2..(2 + keyLen)];
+            var seed = _seed;
+            if (seed != null && body.Length > 0 && body[0] != (byte)LoginOpcodes.LS_CRYPTION)
+                return LoginSeedCipher.Protect(body, seed);
+            return body;
         }
 
-        return Packet.Wrap(body, body.Length);
+        public override Packet? BuildIncoming(Packet raw)
+        {
+            var seed = _seed;
+            var body = raw.GetBytes();
+            if (seed != null && LoginSeedCipher.LooksLikeProtectedPacket(body))
+                body = LoginSeedCipher.Unprotect(body, seed);
+
+            if (seed == null && body.Length >= 2 && body[0] == (byte)LoginOpcodes.LS_CRYPTION)
+            {
+                int keyLen = body[1];
+                if (keyLen > 0 && body.Length >= 2 + keyLen)
+                    _seed = body[2..(2 + keyLen)];
+            }
+
+            return Packet.Wrap(body, body.Length);
+        }
     }
 }

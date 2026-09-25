@@ -57,6 +57,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
     private Transform3D _local = Transform3D.Identity;
     private bool _localDirty = true;
     private Node3D? _pinNode;
+    private Node3D? _pinKey;
     private Skeleton3D? _pinSkeleton;
     private int _pinBone = -1;
     private Node3D? _facingNode;
@@ -212,10 +213,23 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
 
     private void PinTo(Node3D anchor, Node3D? facing)
     {
+        Unindex();
         _pinNode = anchor;
         _facingNode = facing;
-        if (!_detached) SetNotifyTransform(false);
+        if (_detached)
+        {
+            _pinKey = anchor;
+            FxSystem.Pins.Add(anchor, this);
+        }
+        else SetNotifyTransform(false);
         Refresh();
+    }
+
+    private void Unindex()
+    {
+        if (_pinKey == null) return;
+        FxSystem.Pins.Remove(_pinKey, this);
+        _pinKey = null;
     }
 
     internal void Fly(Node3D? target, Vector3 point, float height, float speed, Vector3 direction)
@@ -254,6 +268,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
 
     internal void Deactivate()
     {
+        Unindex();
         if (_slot < 0) return;
         FxSystem.Roots.Remove(this);
         FxSystem.Capped.Remove(this);
@@ -608,6 +623,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
 
     private void Unpin()
     {
+        Unindex();
         _pinNode = null;
         _pinSkeleton = null;
         _facingNode = null;

@@ -15,7 +15,8 @@ public readonly record struct PlateFilter(
 public static class PlateRules
 {
     public const float CullMarginPx = 256f;
-    private const int ShrinkRatio = 2;
+    private const int ShrinkRatio = 4;
+    private const int ShrinkHeadroom = 2;
 
     public static PlateKind KindOf(bool isNpc, bool isMonster, bool attackable) =>
         !isNpc ? PlateKind.Player : isMonster || attackable ? PlateKind.Monster : PlateKind.Npc;
@@ -41,8 +42,9 @@ public static class PlateRules
     public static int MeshCapacity(int count, int current)
     {
         if (count <= current && (current <= PlateBuffer.InitialCapacity || count * ShrinkRatio > current)) return current;
+        int target = count <= current ? count * ShrinkHeadroom : count;
         int capacity = PlateBuffer.InitialCapacity;
-        while (capacity < count) capacity *= 2;
+        while (capacity < target) capacity *= 2;
         return capacity;
     }
 

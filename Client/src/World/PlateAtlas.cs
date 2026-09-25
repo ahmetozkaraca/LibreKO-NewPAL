@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Threading;
 using Godot;
 
 namespace LibreKO;
@@ -37,6 +38,7 @@ internal sealed class PlateAtlas
     private readonly Dictionary<(string Text, int BasePx), Entry> _entries = new();
     private readonly AtlasBatches<Entry> _batches = new();
     private PlateAtlasLayout _layout;
+    private long _drawn;
 
     public PlateAtlas(Node owner)
     {
@@ -54,6 +56,7 @@ internal sealed class PlateAtlas
         owner.AddChild(_viewport);
         _clearMaterial = Shaders.Material(ClearShader);
         _layout = NewLayout();
+        RenderingServer.FramePostDraw += CountDraw;
     }
 
     public Texture2D Texture => _viewport.GetTexture();
@@ -95,12 +98,17 @@ internal sealed class PlateAtlas
         foreach (var entry in _entries.Values) Place(entry);
     }
 
-    public void Settle() => _batches.Settle(Hide);
+    public void Settle() => _batches.Settle(Interlocked.Read(ref _drawn), Hide);
 
     public void Flush()
     {
-        if (_batches.Launch()) _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        if (_batches.Launch(Interlocked.Read(ref _drawn)))
+            _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
+
+    public void Detach() => RenderingServer.FramePostDraw -= CountDraw;
+
+    private void CountDraw() => Interlocked.Increment(ref _drawn);
 
     private static void Hide(Entry entry)
     {

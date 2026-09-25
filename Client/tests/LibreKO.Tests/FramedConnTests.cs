@@ -80,6 +80,27 @@ public class FramedConnTests
     }
 
     [Fact]
+    public void ClosingWithFlushDeliversTheLastPacketBeforeReturning()
+    {
+        using var listener = Listen();
+        var conn = new FramedConn();
+        conn.Connect(IPAddress.Loopback.ToString(), PortOf(listener));
+        using var server = listener.AcceptTcpClient();
+        WaitFor(() => conn.Connected);
+
+        var packet = new Packet(GameOpcodes.GS_LOGOUT);
+        packet.WriteByte(0);
+        conn.Send(packet);
+        conn.CloseAndFlush();
+
+        var expected = FramedConn.Frame(packet.GetBytes());
+        var received = new byte[expected.Length];
+        server.GetStream().ReadExactly(received);
+        Assert.Equal(expected, received);
+        Assert.Equal(0, server.GetStream().Read(new byte[1]));
+    }
+
+    [Fact]
     public void TheOldConnectionDyingDoesNotDropTheNewOne()
     {
         using var first = Listen();
@@ -101,6 +122,50 @@ public class FramedConnTests
         Assert.False(conn.TryReceive(out _));
         conn.Close();
     }
+
+    [Fact]
+    public void ANewLoginConnectionNeverInheritsTheOldSessionSeed()
+    {
+        byte[] oldSeed = [1, 2];
+        byte[] newSeed = [3, 4, 5];
+        byte[] plain = [(byte)LoginOpcodes.LS_SERVERLIST, 6, 7];
+        using var first = Listen();
+        using var second = Listen();
+        var conn = new LoginConn();
+        conn.Connect(IPAddress.Loopback.ToString(), PortOf(first));
+        var oldServer = first.AcceptTcpClient();
+        oldServer.GetStream().Write(FramedConn.Frame(Cryption(oldSeed)));
+        WaitFor(() => conn.CryptoReady);
+
+        conn.Connect(IPAddress.Loopback.ToString(), PortOf(second));
+        Assert.False(conn.CryptoReady);
+        using var newServer = second.AcceptTcpClient();
+        oldServer.GetStream().Write(FramedConn.Frame(Cryption(oldSeed)));
+        oldServer.Dispose();
+        WaitFor(() => conn.Connected);
+        Thread.Sleep(Settle);
+        Assert.False(conn.CryptoReady);
+
+        var hello = new Packet(LoginOpcodes.LS_VERSION_REQ);
+        conn.Send(hello);
+        var expected = FramedConn.Frame(hello.GetBytes());
+        var sent = new byte[expected.Length];
+        newServer.GetStream().ReadExactly(sent);
+        Assert.Equal(expected, sent);
+
+        newServer.GetStream().Write(FramedConn.Frame(Cryption(newSeed)));
+        newServer.GetStream().Write(FramedConn.Frame(LoginSeedCipher.Protect(plain, newSeed)));
+        Packet? handshake = null;
+        WaitFor(() => conn.TryReceive(out handshake));
+        Packet? packet = null;
+        WaitFor(() => conn.TryReceive(out packet));
+
+        Assert.Equal((byte)LoginOpcodes.LS_CRYPTION, handshake!.GetOpcode());
+        Assert.Equal(plain, packet!.GetBytes());
+        conn.Close();
+    }
+
+    private static byte[] Cryption(byte[] seed) => [(byte)LoginOpcodes.LS_CRYPTION, (byte)seed.Length, .. seed];
 
     [Fact]
     public void ARefusedConnectionReportsFailure()
