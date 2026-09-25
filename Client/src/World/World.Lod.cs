@@ -81,7 +81,8 @@ public partial class World
             var toEntity = e.Pos - camPos;
             float camDist2 = toEntity.LengthSquared();
             if (EntityLod.PassDue(e.LodSlot, _entityFrame)) UpdateEntityLod(e, Mathf.Sqrt(camDist2), selfPos);
-            UpdateEntityAnimRate(e, camDist2, EntityLod.InView(toEntity, camForward, e.BoundRadius), renderDist);
+            bool inView = EntityLod.InView(toEntity, camForward, e.BoundRadius);
+            UpdateEntityAnimRate(e, camDist2, inView, renderDist);
 
             if (NeedsAnimEvents(e, now, selfPos)) AudioEntityStepTick(e, now);
             else e.StepClip = null;
@@ -94,7 +95,7 @@ public partial class World
                 if (e.ActionClip != null) { e.ActionClip = null; e.Clip = null; }
                 PlayClip(e, LocomotionState(e), now);
             }
-            if (e.CrowdSlot >= 0) WriteCrowdPose(e, now, poses, camDist2, renderDist);
+            if (e.CrowdSlot >= 0) WriteCrowdPose(e, now, poses, camDist2, renderDist, inView);
             if (e.WingAnims != null) TickEntityWings(e, now);
             if (e.Anim == null || e.AnimPaused || e.Rate == AnimationRate.Full) continue;
             e.AnimAccum += dt;

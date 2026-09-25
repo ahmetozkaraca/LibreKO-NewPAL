@@ -4,6 +4,10 @@ public readonly record struct PhantomStep(float X, float Z, bool Arrived);
 
 public static class PhantomWalker
 {
+    private const float FullSpeedPercent = 100f;
+
+    public static float Pace(byte speedAmount) => speedAmount / FullSpeedPercent;
+
     public static PhantomStep Step(float x, float z, float targetX, float targetZ, float maxStep)
     {
         float dx = targetX - x, dz = targetZ - z;

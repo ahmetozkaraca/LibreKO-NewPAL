@@ -13,7 +13,7 @@ public sealed partial class CrowdRenderer : IDisposable
     public const double EmptyBucketLinger = 10.0;
 
     private const int SurfaceMaterialDelay = 2;
-    private const int FitInterval = 8;
+    private const int FitInterval = 64;
 
     private sealed class Target
     {
@@ -35,6 +35,8 @@ public sealed partial class CrowdRenderer : IDisposable
         public Target? Current;
         public Target? Pending;
         public Aabb Bounds;
+        public CrowdBounds Fit;
+        public bool Grown;
         public bool Shown;
         public bool FitDue = true;
         public double EmptySince = double.NaN;
@@ -73,6 +75,8 @@ public sealed partial class CrowdRenderer : IDisposable
     private readonly List<int> _expired = new();
     private readonly SlotPool _slots = new();
     private readonly SlotPool _counters = new();
+    private readonly CrowdAnchors _anchors = new();
+    private readonly List<CrowdGrow> _grows = new();
     private readonly ConcurrentQueue<Frame> _submitted = new();
     private readonly ConcurrentQueue<Frame> _spare = new();
     private readonly List<Bucket> _retiring = new();
@@ -129,15 +133,18 @@ public sealed partial class CrowdRenderer : IDisposable
     public void SetMember(int bucket, int slot, uint param)
     {
         if (!_buckets.TryGetValue(bucket, out var b)) return;
+        int before = b.Members.Count;
         b.Members.Set(slot, param);
+        if (b.Members.Count > before) _anchors.Join(slot, bucket);
         b.EmptySince = double.NaN;
-        b.FitDue = true;
         if (b.Members.Count > b.Capacity) Allocate(b, b.Members.Capacity);
     }
 
     public void RemoveMember(int bucket, int slot)
     {
-        if (_buckets.TryGetValue(bucket, out var b) && b.Members.Remove(slot)) b.FitDue = true;
+        if (!_buckets.TryGetValue(bucket, out var b) || !b.Members.Remove(slot)) return;
+        _anchors.Leave(slot, bucket);
+        b.FitDue = true;
     }
 
     public void SetShadows(bool on)
@@ -188,13 +195,14 @@ public sealed partial class CrowdRenderer : IDisposable
         frame.Counters = _counters.HighWater;
         WriteView(frame.View, eye, frustum, maxDistance);
 
-        ReadOnlySpan<float> entities = _entities;
+        GrowBuckets();
         _frameCount++;
         for (int i = 0; i < _drawOrder.Count; i++)
         {
             var b = _drawOrder[i];
             AdvancePending(b);
-            if (b.FitDue || CrowdBounds.RefitDue(i, _frameCount, FitInterval)) FitBounds(b, entities);
+            if (b.FitDue || CrowdBounds.RefitDue(i, _frameCount, FitInterval)) FitBounds(b);
+            else if (b.Grown) ApplyBounds(b);
             if (b.Members.Dirty)
             {
                 var packed = b.Members.Packed;
@@ -241,20 +249,33 @@ public sealed partial class CrowdRenderer : IDisposable
         view[eyeAt + 3] = maxDistance;
     }
 
-    private void FitBounds(Bucket b, ReadOnlySpan<float> entities)
+    private void GrowBuckets()
+    {
+        _grows.Clear();
+        _anchors.Sweep(_entities, _slots.HighWater, _grows);
+        foreach (var grow in _grows)
+        {
+            if (!_buckets.TryGetValue(grow.Bucket, out var b)) continue;
+            b.Fit.Add(grow.Center, grow.Reach);
+            b.Grown = true;
+        }
+    }
+
+    private void FitBounds(Bucket b)
     {
         b.FitDue = false;
-        var bounds = new CrowdBounds();
-        int count = b.Members.Count;
-        for (int i = 0; i < count; i++)
+        b.Fit = new CrowdBounds();
+        _anchors.Fit(b.Members, ref b.Fit);
+        ApplyBounds(b);
+    }
+
+    private static void ApplyBounds(Bucket b)
+    {
+        b.Grown = false;
+        bool shown = !b.Fit.Empty && b.Current != null;
+        if (shown && CrowdBounds.NeedsUpdate(b.Bounds, b.Fit.Tight))
         {
-            int slot = b.Members.SlotAt(i);
-            bounds.Add(CrowdPacking.PositionOf(entities, slot), CrowdPacking.ReachOf(entities, slot));
-        }
-        bool shown = !bounds.Empty && b.Current != null;
-        if (shown && CrowdBounds.NeedsUpdate(b.Bounds, bounds.Tight))
-        {
-            b.Bounds = bounds.Padded;
+            b.Bounds = b.Fit.Padded;
             RenderingServer.MultimeshSetCustomAabb(b.Current!.Multimesh, b.Bounds);
         }
         SetShown(b, shown);

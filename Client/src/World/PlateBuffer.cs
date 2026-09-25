@@ -21,19 +21,15 @@ public sealed class PlateBuffer
 
     public void Clear() => Count = 0;
 
-    public void AddText(Vector3 anchor, Vector2 sizePx, Vector2 offsetPx, Rect2 uv, Color tint) =>
-        Add(anchor, sizePx, offsetPx, uv.Position, tint, new Color(uv.Size.X, uv.Size.Y, 0f, 0f));
-
-    private void Add(Vector3 origin, Vector2 column0, Vector2 column1, Vector2 column2, Color color, Color custom)
+    public void AddText(int slot, Vector2 sizePx, Vector2 offsetPx, Rect2 uv, Color tint)
     {
         if (Count == Capacity) Array.Resize(ref _data, _data.Length * 2);
-        var d = _data;
-        int o = Count * Stride;
-        d[o] = column0.X; d[o + 1] = column1.X; d[o + 2] = column2.X; d[o + 3] = origin.X;
-        d[o + 4] = column0.Y; d[o + 5] = column1.Y; d[o + 6] = column2.Y; d[o + 7] = origin.Y;
-        d[o + 8] = 0f; d[o + 9] = 0f; d[o + 10] = 0f; d[o + 11] = origin.Z;
-        d[o + 12] = color.R; d[o + 13] = color.G; d[o + 14] = color.B; d[o + 15] = color.A;
-        d[o + 16] = custom.R; d[o + 17] = custom.G; d[o + 18] = custom.B; d[o + 19] = custom.A;
+        var d = _data.AsSpan(Count * Stride, Stride);
+        d.Clear();
+        d[0] = sizePx.X; d[1] = offsetPx.X; d[2] = uv.Position.X;
+        d[4] = sizePx.Y; d[5] = offsetPx.Y; d[6] = uv.Position.Y;
+        d[12] = tint.R; d[13] = tint.G; d[14] = tint.B; d[15] = tint.A;
+        d[16] = uv.Size.X; d[17] = uv.Size.Y; d[18] = slot;
         Count++;
     }
 }

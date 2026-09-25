@@ -1,6 +1,4 @@
-﻿using Godot;
-
-namespace LibreKO;
+﻿namespace LibreKO;
 
 public enum PlateKind { Own, Player, Npc, Monster }
 
@@ -14,7 +12,6 @@ public readonly record struct PlateFilter(
 
 public static class PlateRules
 {
-    public const float CullMarginPx = 256f;
     private const int ShrinkRatio = 4;
     private const int ShrinkHeadroom = 2;
 
@@ -34,10 +31,6 @@ public static class PlateRules
 
     public static bool ShowsName(PlateKind kind, bool near, in PlateFilter filter) =>
         near && KindShown(kind, filter);
-
-    public static bool OnScreen(Vector2 screen, Vector2 viewport) =>
-        screen.X >= -CullMarginPx && screen.Y >= -CullMarginPx
-        && screen.X <= viewport.X + CullMarginPx && screen.Y <= viewport.Y + CullMarginPx;
 
     public static int MeshCapacity(int count, int current)
     {

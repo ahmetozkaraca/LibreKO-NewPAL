@@ -9,29 +9,37 @@ public partial class PlateBatch : Node3D
     private const int LatePriority = 1000;
     private const float BoundsExtent = 1e6f;
     private static readonly StringName AtlasParam = "atlas";
+    private static readonly StringName AnchorsParam = "anchors";
     private static readonly StringName PixelSizeParam = "pixel_size";
+    private static readonly StringName NearParam = "camera_near";
 
     private static PlateBatch? _instance;
 
-    private readonly PlateQueue<Plate> _queue = new();
+    private readonly PlateAnchors _anchors = new();
     private readonly PlateBuffer _text = new();
     private readonly UploadGate _uploaded = new();
     private readonly MultiMesh _textMesh;
+    private readonly ShaderMaterial _textMaterial;
     private readonly PlateAtlas _atlas;
-    private Plate?[] _order = new Plate?[PlateBuffer.InitialCapacity];
-    private float[] _depth = new float[PlateBuffer.InitialCapacity];
+    private Plate?[] _bySlot = new Plate?[PlateAnchors.RowSlots];
+    private Image _anchorImage = null!;
+    private ImageTexture _anchorTexture = null!;
+    private int _anchorRows;
     private int _textAllocated;
-    private int _textShown = -1;
+    private int _atlasVersion = -1;
+    private bool _linesDirty;
+    private float _near = -1f;
 
     public PlateBatch()
     {
         ProcessPriority = LatePriority;
         _atlas = new PlateAtlas(this);
-        var textMaterial = Shaders.Material(TextShader);
-        textMaterial.RenderPriority = NamePlate.StackPriority;
-        textMaterial.SetShaderParameter(AtlasParam, _atlas.Texture);
-        textMaterial.SetShaderParameter(PixelSizeParam, NamePlate.Pixels);
-        _textMesh = Layer(textMaterial);
+        _textMaterial = Shaders.Material(TextShader);
+        _textMaterial.RenderPriority = NamePlate.StackPriority;
+        _textMaterial.SetShaderParameter(AtlasParam, _atlas.Texture);
+        _textMaterial.SetShaderParameter(PixelSizeParam, NamePlate.Pixels);
+        CreateAnchorTexture();
+        _textMesh = Layer(_textMaterial);
     }
 
     private static PlateBatch Instance
@@ -52,8 +60,12 @@ public partial class PlateBatch : Node3D
         if (plate.Registered) return;
         plate.Registered = true;
         plate.LocalY = plate.Label.Position.Y;
+        plate.Slot = batch._anchors.Allocate();
+        if (plate.Slot >= batch._bySlot.Length) Array.Resize(ref batch._bySlot, batch._anchors.Capacity);
+        batch._bySlot[plate.Slot] = plate;
         plate.Title = batch._atlas.Acquire(plate.TitleText, NamePlate.SmallFontPx);
         plate.Clan = batch._atlas.Acquire(plate.ClanText, NamePlate.SmallFontPx);
+        batch._linesDirty = true;
         SyncName(plate);
     }
 
@@ -66,13 +78,19 @@ public partial class PlateBatch : Node3D
 
     internal static void SyncName(Plate plate)
     {
-        plate.Tint = plate.Label.Modulate;
+        var tint = plate.Label.Modulate;
+        if (tint != plate.Tint)
+        {
+            plate.Tint = tint;
+            if (plate.Registered) Instance._linesDirty = true;
+        }
         string text = plate.Label.Text;
         if (!plate.Registered || (plate.Name != null && text == plate.NameText)) return;
-        var atlas = Instance._atlas;
-        atlas.Release(plate.Name);
+        var batch = Instance;
+        batch._atlas.Release(plate.Name);
         plate.NameText = text;
-        plate.Name = atlas.Acquire(text, NamePlate.FontPx);
+        plate.Name = batch._atlas.Acquire(text, NamePlate.FontPx);
+        batch._linesDirty = true;
     }
 
     internal static void SetTitle(Plate plate, string text)
@@ -80,9 +98,10 @@ public partial class PlateBatch : Node3D
         if (text == plate.TitleText) return;
         plate.TitleText = text;
         if (!plate.Registered) return;
-        var atlas = Instance._atlas;
-        atlas.Release(plate.Title);
-        plate.Title = atlas.Acquire(text, NamePlate.SmallFontPx);
+        var batch = Instance;
+        batch._atlas.Release(plate.Title);
+        plate.Title = batch._atlas.Acquire(text, NamePlate.SmallFontPx);
+        batch._linesDirty = true;
     }
 
     internal static void SetClan(Plate plate, string text)
@@ -90,20 +109,17 @@ public partial class PlateBatch : Node3D
         if (text == plate.ClanText) return;
         plate.ClanText = text;
         if (!plate.Registered) return;
-        var atlas = Instance._atlas;
-        atlas.Release(plate.Clan);
-        plate.Clan = atlas.Acquire(text, NamePlate.SmallFontPx);
+        var batch = Instance;
+        batch._atlas.Release(plate.Clan);
+        plate.Clan = batch._atlas.Acquire(text, NamePlate.SmallFontPx);
+        batch._linesDirty = true;
     }
 
     internal static void Drive(Plate plate, Vector3 origin, float alpha) =>
         DriveAt(plate, origin + new Vector3(0f, plate.LocalY, 0f), alpha);
 
-    internal static void DriveAt(Plate plate, Vector3 anchor, float alpha)
-    {
-        if (!Instance._queue.Offer(plate, alpha)) return;
-        plate.Anchor = anchor;
-        plate.Alpha = alpha;
-    }
+    internal static void DriveAt(Plate plate, Vector3 anchor, float alpha) =>
+        _instance?._anchors.Drive(plate.Slot, anchor, alpha);
 
     public override void _Notification(int what)
     {
@@ -116,58 +132,85 @@ public partial class PlateBatch : Node3D
     {
         if (_instance == null) return;
         _instance._atlas.Rescale();
+        _instance._linesDirty = true;
     }
 
     public override void _Process(double delta)
     {
         _atlas.Settle();
-        var camera = GetViewport().GetCamera3D();
-        _text.Clear();
-        if (camera != null) Build(camera);
+        if (_atlas.Version != _atlasVersion)
+        {
+            _atlasVersion = _atlas.Version;
+            _linesDirty = true;
+        }
+        if (_linesDirty) RebuildLines();
         _atlas.Flush();
-        Upload();
-        _queue.EndFrame();
+        UploadAnchors();
+        SyncNear();
+        _anchors.EndFrame();
     }
 
-    private void Build(Camera3D camera)
+    private void RebuildLines()
     {
-        var viewport = GetViewport().GetVisibleRect().Size;
-        var view = new ScreenProjector(camera.GetCameraTransform(), camera.GlobalTransform,
-            camera.GetCameraProjection(), viewport, camera.Near);
-        int queued = _queue.Count;
-        if (_order.Length < queued)
-        {
-            Array.Resize(ref _order, queued * 2);
-            Array.Resize(ref _depth, queued * 2);
-        }
-        int n = 0;
-        for (int i = 0; i < queued; i++)
-        {
-            var plate = _queue[i];
-            if (view.IsBehind(plate.Anchor) || !PlateRules.OnScreen(view.Project(plate.Anchor), viewport)) continue;
-            _order[n] = plate;
-            _depth[n] = -view.Depth(plate.Anchor);
-            n++;
-        }
-        Array.Sort(_depth, _order, 0, n);
+        _linesDirty = false;
+        _text.Clear();
         float line = NamePlate.LinePx;
-        for (int i = 0; i < n; i++)
+        var title = new Color(NamePlate.TitleColor, 1f);
+        var clan = new Color(NamePlate.ClanColor, 1f);
+        for (int slot = 0; slot < _anchors.Used; slot++)
         {
-            var plate = _order[i]!;
-            AddText(plate.Anchor, plate.Name, 0f, new Color(plate.Tint, plate.Tint.A * plate.Alpha));
+            var plate = _bySlot[slot];
+            if (plate == null) continue;
+            AddText(slot, plate.Name, 0f, plate.Tint);
             bool hasTitle = plate.Title is { Placed: true };
-            AddText(plate.Anchor, plate.Title, PlateRules.TitleLine(hasTitle) * line,
-                new Color(NamePlate.TitleColor, plate.Alpha));
-            AddText(plate.Anchor, plate.Clan, PlateRules.ClanLine(hasTitle, true) * line,
-                new Color(NamePlate.ClanColor, plate.Alpha));
+            AddText(slot, plate.Title, PlateRules.TitleLine(hasTitle) * line, title);
+            AddText(slot, plate.Clan, PlateRules.ClanLine(hasTitle, true) * line, clan);
         }
-        Array.Clear(_order, 0, n);
+        int capacity = PlateRules.MeshCapacity(_text.Count, _textAllocated);
+        if (_textAllocated != capacity)
+        {
+            _textAllocated = capacity;
+            _textMesh.InstanceCount = capacity;
+        }
+        if (_textAllocated > 0)
+            RenderingServer.MultimeshSetBuffer(_textMesh.GetRid(), _text.Instances(_textAllocated));
+        _textMesh.VisibleInstanceCount = _text.Count;
     }
 
-    private void AddText(Vector3 anchor, PlateAtlas.Entry? entry, float offsetY, Color tint)
+    private void AddText(int slot, PlateAtlas.Entry? entry, float offsetY, Color tint)
     {
         if (entry is not { Placed: true, Ready: true }) return;
-        _text.AddText(anchor, entry.SizePx, new Vector2(0f, offsetY), entry.Uv, tint);
+        _text.AddText(slot, entry.SizePx, new Vector2(0f, offsetY), entry.Uv, tint);
+    }
+
+    private void UploadAnchors()
+    {
+        if (_anchors.Rows != _anchorRows)
+        {
+            CreateAnchorTexture();
+            return;
+        }
+        if (!_uploaded.Changed(_anchors.Values)) return;
+        _anchorImage.SetData(PlateAnchors.RowSlots, _anchorRows, false, Image.Format.Rgbaf, _anchors.Bytes);
+        _anchorTexture.Update(_anchorImage);
+    }
+
+    private void CreateAnchorTexture()
+    {
+        _anchorRows = _anchors.Rows;
+        _anchorImage = Image.CreateFromData(PlateAnchors.RowSlots, _anchorRows, false, Image.Format.Rgbaf, _anchors.Bytes);
+        _anchorTexture = ImageTexture.CreateFromImage(_anchorImage);
+        _textMaterial.SetShaderParameter(AnchorsParam, _anchorTexture);
+        _uploaded.Invalidate();
+        _uploaded.Changed(_anchors.Values);
+    }
+
+    private void SyncNear()
+    {
+        var camera = GetViewport().GetCamera3D();
+        if (camera == null || camera.Near == _near) return;
+        _near = camera.Near;
+        _textMaterial.SetShaderParameter(NearParam, _near);
     }
 
     private void ReleaseAll(Plate plate)
@@ -176,23 +219,10 @@ public partial class PlateBatch : Node3D
         _atlas.Release(plate.Title);
         _atlas.Release(plate.Clan);
         plate.Name = plate.Title = plate.Clan = null;
-    }
-
-    private void Upload()
-    {
-        int capacity = PlateRules.MeshCapacity(_text.Count, _textAllocated);
-        if (_textAllocated != capacity)
-        {
-            _textAllocated = capacity;
-            _textMesh.InstanceCount = capacity;
-            _textShown = -1;
-            _uploaded.Invalidate();
-        }
-        if (_text.Count > 0 && _uploaded.Changed(_text.Instances(_text.Count)))
-            RenderingServer.MultimeshSetBuffer(_textMesh.GetRid(), _text.Instances(_textAllocated));
-        if (_textShown == _text.Count) return;
-        _textShown = _text.Count;
-        _textMesh.VisibleInstanceCount = _textShown;
+        _anchors.Free(plate.Slot);
+        _bySlot[plate.Slot] = null;
+        plate.Slot = -1;
+        _linesDirty = true;
     }
 
     private MultiMesh Layer(Material material)

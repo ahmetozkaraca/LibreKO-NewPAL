@@ -14,7 +14,8 @@ public sealed record BenchPlan(
     bool QuitWhenDone,
     GraphicsPreset? Preset = null,
     float? RenderScale = null,
-    int? FpsCap = null)
+    int? FpsCap = null,
+    IReadOnlyList<string>? CrowdSetup = null)
 {
     public const int DefaultCrowd = 300;
     public const double DefaultWarmupSeconds = 20;
@@ -32,6 +33,8 @@ public sealed record BenchPlan(
     private const string PresetKey = "preset";
     private const string ScaleKey = "scale";
     private const string FpsKey = "fps";
+    private const string CrowdSetupKey = "crowd-setup";
+    private const char SetupSeparator = ';';
     public const int MaxFpsCap = 1000;
     private const char CredentialSeparator = ':';
 
@@ -51,6 +54,7 @@ public sealed record BenchPlan(
         GraphicsPreset? preset = null;
         float? scale = null;
         int? fps = null;
+        var setup = new List<string>();
         foreach (string arg in args)
         {
             if (!arg.StartsWith(Prefix, StringComparison.Ordinal)) continue;
@@ -70,6 +74,10 @@ public sealed record BenchPlan(
                     }
                     break;
                 case CharacterKey: character = value; break;
+                case CrowdSetupKey:
+                    foreach (string part in value.Split(SetupSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        setup.Add(part);
+                    break;
                 case CrowdKey: crowd = Math.Clamp(ParseInt(value, crowd), 0, MaxCrowd); break;
                 case WarmupKey: warmup = Math.Clamp(ParseDouble(value, warmup), 0, MaxSeconds); break;
                 case SecondsKey: seconds = Math.Clamp(ParseDouble(value, seconds), 1, MaxSeconds); break;
@@ -85,7 +93,7 @@ public sealed record BenchPlan(
                     break;
             }
         }
-        return any ? new BenchPlan(account, password, character, crowd, warmup, seconds, quit, preset, scale, fps) : null;
+        return any ? new BenchPlan(account, password, character, crowd, warmup, seconds, quit, preset, scale, fps, setup) : null;
     }
 
     private static GraphicsPreset? ParsePreset(string value) =>
