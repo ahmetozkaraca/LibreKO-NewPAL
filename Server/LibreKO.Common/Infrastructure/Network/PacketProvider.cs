@@ -1,47 +1,56 @@
 ﻿using System.Buffers;
 using System.Buffers.Binary;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 
 namespace LibreKO.Common.Infrastructure.Network;
 
 public static class PacketProvider
 {
+    public const int FrameHeaderLength = 4;
+
     private const short CRYPTO_OPCODE = 0x1EFC;
     private const int FrameLengthSize = sizeof(short);
     private const int ServerCryptoHeaderLength = 5;
+    private const int ClientSequenceLength = sizeof(uint);
+    private const int ClientChecksumLength = sizeof(uint);
+    private const int ClientCryptoOverhead = ClientSequenceLength + ClientChecksumLength;
+    private const int MinimumPayload = 1;
     private static readonly int FramePayloadOffset = Packet.Header.Length + FrameLengthSize;
     private static readonly int FrameOverhead = FramePayloadOffset + Packet.Tail.Length;
 
-    public static Task<Packet> ReadFromStream(Stream stream, CancellationToken ct) =>
-        ReadFromStream(stream, null, ct);
+    public static int FrameSizeOf(int payloadLength) => FrameOverhead + payloadLength;
 
-    public static async Task<Packet> ReadFromStream(Stream stream, Action? onFrameStarted, CancellationToken ct)
+    public static async Task<Packet> ReadFromStream(Stream stream, CancellationToken ct)
     {
-        var twoBytes = new byte[2];
+        var (payload, length) = await ReadPayload(stream, new byte[FrameHeaderLength], null, ct);
+        return Packet.Over(payload, 0, length);
+    }
 
+    public static async Task<(byte[] Payload, int Length)> ReadPayload(
+        Stream stream, byte[] header, Action? onFrameStarted, CancellationToken ct)
+    {
         try
         {
-            await stream.ReadExactlyAsync(twoBytes.AsMemory(0, 1), ct);
+            await stream.ReadExactlyAsync(header.AsMemory(0, 1), ct);
             onFrameStarted?.Invoke();
 
-            await stream.ReadExactlyAsync(twoBytes.AsMemory(1, 1), ct);
-            if (!twoBytes.AsSpan().SequenceEqual(Packet.Header))
-                throw new InvalidDataException($"Invalid packet header: {Convert.ToHexString(twoBytes)}");
+            await stream.ReadExactlyAsync(header.AsMemory(1, FrameHeaderLength - 1), ct);
+            if (!header.AsSpan(0, Packet.Header.Length).SequenceEqual(Packet.Header))
+                throw new InvalidDataException($"Invalid packet header: {Convert.ToHexString(header, 0, Packet.Header.Length)}");
 
-            await stream.ReadExactlyAsync(twoBytes, ct);
-            var length = BinaryPrimitives.ReadUInt16LittleEndian(twoBytes);
+            var length = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(Packet.Header.Length));
             if (length > short.MaxValue)
                 throw new InvalidDataException($"Packet maximum size exceeded: {length}");
 
-            var data = new byte[length];
-            await stream.ReadExactlyAsync(data, ct);
+            var payload = new byte[length + Packet.Tail.Length];
+            await stream.ReadExactlyAsync(payload, ct);
+            if (!payload.AsSpan(length).SequenceEqual(Packet.Tail))
+                throw new InvalidDataException($"Invalid packet tail: {Convert.ToHexString(payload, length, Packet.Tail.Length)}");
 
-            await stream.ReadExactlyAsync(twoBytes, ct);
-            if (!twoBytes.AsSpan().SequenceEqual(Packet.Tail))
-                throw new InvalidDataException($"Invalid packet tail: {Convert.ToHexString(twoBytes)}");
+            if (length < MinimumPayload)
+                throw new InvalidDataException("Packet payload is empty.");
 
-            return BuildPacket(data);
+            return (payload, length);
         }
         catch (Exception ex) when (ex is EndOfStreamException or IOException or ObjectDisposedException)
         {
@@ -49,11 +58,23 @@ public static class PacketProvider
         }
     }
 
-    public static async Task WriteToStream(Packet packet, NetworkStream stream, PacketCipher? packetCipher = null, uint clientPacketSequenceId = 0, CancellationToken ct = default)
+    public static (Packet Packet, uint SequenceId) DecryptClientPayload(byte[] payload, int length, PacketCipher packetCipher)
     {
-        var finalPacketBytes = WrapPacket(packet, packetCipher, clientPacketSequenceId);
-        await stream.WriteAsync(finalPacketBytes, ct);
-        await stream.FlushAsync(ct);
+        var decrypted = payload.AsSpan(0, length);
+        packetCipher.EncryptInPlace(decrypted);
+        if (length < ClientCryptoOverhead + MinimumPayload)
+            throw new InvalidDataException("Encrypted packet payload is too short.");
+
+        var sequenceId = BinaryPrimitives.ReadUInt32LittleEndian(decrypted);
+        var checksumAt = length - ClientChecksumLength;
+        var expectedCrc = BinaryPrimitives.ReadUInt32LittleEndian(decrypted[checksumAt..]);
+        var actualCrc = Crc32.Compute(decrypted[..checksumAt], uint.MaxValue);
+        if (actualCrc != expectedCrc)
+            throw new InvalidDataException(
+                $"Encrypted client packet CRC check failed. " +
+                $"Len={length} Seq={sequenceId} Expected=0x{expectedCrc:X8} Actual=0x{actualCrc:X8}");
+
+        return (Packet.Over(payload, ClientSequenceLength, length - ClientCryptoOverhead), sequenceId);
     }
 
     public static byte[] WrapPacket(Packet packet, PacketCipher? packetCipher = null, uint sequenceId = 0, bool asClient = false)
@@ -68,20 +89,19 @@ public static class PacketProvider
 
     public static void WriteFrame(IBufferWriter<byte> writer, Packet packet, PacketCipher? packetCipher, uint sequenceId)
     {
-        if (packetCipher == null)
-        {
-            writer.Write(packet.GetFrame());
-            return;
-        }
-
-        var length = ServerCryptoHeaderLength + 1 + packet.GetLength();
+        var header = packetCipher == null ? 0 : ServerCryptoHeaderLength;
+        var length = header + 1 + packet.GetLength();
         var frame = writer.GetSpan(FrameOverhead + length)[..(FrameOverhead + length)];
         Packet.Header.CopyTo(frame);
         BinaryPrimitives.WriteInt16LittleEndian(frame[Packet.Header.Length..], (short)length);
         var payload = frame.Slice(FramePayloadOffset, length);
-        WriteServerCryptoHeader(payload, sequenceId);
-        packet.CopyBytesTo(payload[ServerCryptoHeaderLength..]);
-        packetCipher.EncryptInPlace(payload);
+        packet.CopyBytesTo(payload[header..]);
+        if (packetCipher != null)
+        {
+            WriteServerCryptoHeader(payload, sequenceId);
+            packetCipher.EncryptInPlace(payload);
+        }
+
         Packet.Tail.CopyTo(frame[(FramePayloadOffset + length)..]);
         writer.Advance(frame.Length);
     }
@@ -100,51 +120,31 @@ public static class PacketProvider
 
     public static (Packet, uint sequenceId) UnwrapPacket(Packet packet, bool encrypted, PacketCipher? packetCipher, bool asClient = false)
     {
-        if (encrypted && packetCipher != null)
-        {
-            var decrypted = packetCipher.Encrypt(packet.GetBytes());
-            if (decrypted.Length < (asClient ? 6 : 9))
-                throw new InvalidDataException("Encrypted packet payload is too short.");
+        if (!encrypted || packetCipher == null)
+            return (packet, 0);
 
-            uint sequenceId;
-            int dataStart;
-            int dataEnd;
+        var payload = packet.GetBytes();
+        if (!asClient)
+            return DecryptClientPayload(payload, payload.Length, packetCipher);
 
-            if (asClient)
-            {
-                var cryptoOpcode = BinaryPrimitives.ReadInt16LittleEndian(decrypted.AsSpan(0, 2));
-                if (cryptoOpcode != CRYPTO_OPCODE)
-                    throw new InvalidDataException($"Invalid crypto opcode: 0x{cryptoOpcode:X4}");
+        packetCipher.EncryptInPlace(payload);
+        if (payload.Length < ServerCryptoHeaderLength + MinimumPayload)
+            throw new InvalidDataException("Encrypted packet payload is too short.");
 
-                sequenceId = BinaryPrimitives.ReadUInt16LittleEndian(decrypted.AsSpan(2, 2));
-                dataStart = 5;
-                dataEnd = decrypted.Length;
-            }
-            else
-            {
-                sequenceId = BinaryPrimitives.ReadUInt32LittleEndian(decrypted.AsSpan(0, 4));
-                var expectedCrc = BinaryPrimitives.ReadUInt32LittleEndian(decrypted.AsSpan(decrypted.Length - 4, 4));
-                var actualCrc = Crc32.Compute(decrypted.AsSpan(0, decrypted.Length - 4), uint.MaxValue);
-                if (actualCrc != expectedCrc)
-                    throw new InvalidDataException(
-                        $"Encrypted client packet CRC check failed. " +
-                        $"Len={decrypted.Length} Seq={sequenceId} Expected=0x{expectedCrc:X8} Actual=0x{actualCrc:X8}");
+        var cryptoOpcode = BinaryPrimitives.ReadInt16LittleEndian(payload);
+        if (cryptoOpcode != CRYPTO_OPCODE)
+            throw new InvalidDataException($"Invalid crypto opcode: 0x{cryptoOpcode:X4}");
 
-                dataStart = 4;
-                dataEnd = decrypted.Length - 4;
-            }
-
-            return (BuildPacket(decrypted.AsSpan(dataStart, dataEnd - dataStart)), sequenceId);
-        }
-
-        return (packet, 0);
+        var sequenceId = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(sizeof(short)));
+        return (Packet.Over(payload, ServerCryptoHeaderLength, payload.Length - ServerCryptoHeaderLength), sequenceId);
     }
 
     public static Packet UnwrapLoginSeedPacket(Packet packet, byte[] seedBytes)
     {
         try
         {
-            return BuildPacket(LoginSeedCipher.Unprotect(packet.GetBytes(), seedBytes));
+            var plain = LoginSeedCipher.Unprotect(packet.GetBytes(), seedBytes);
+            return Packet.Over(plain, 0, plain.Length);
         }
         catch (CryptographicException ex)
         {
@@ -169,23 +169,12 @@ public static class PacketProvider
 
     private static byte[] BuildClientPacket(byte[] data, uint sequenceId)
     {
-        var result = new byte[4 + data.Length + 4];
-        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(0, 4), sequenceId);
-        data.CopyTo(result.AsSpan(4));
-        var checksum = Crc32.Compute(result.AsSpan(0, 4 + data.Length), uint.MaxValue);
-        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(4 + data.Length, 4), checksum);
+        var result = new byte[ClientCryptoOverhead + data.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(result, sequenceId);
+        data.CopyTo(result.AsSpan(ClientSequenceLength));
+        var checksumAt = ClientSequenceLength + data.Length;
+        var checksum = Crc32.Compute(result.AsSpan(0, checksumAt), uint.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(checksumAt), checksum);
         return result;
-    }
-
-    private static Packet BuildPacket(ReadOnlySpan<byte> data)
-    {
-        if (data.IsEmpty)
-            throw new InvalidDataException("Packet payload is empty.");
-
-        var packet = new Packet(data[0]);
-        if (data.Length > 1)
-            packet.WriteBytes(data[1..].ToArray());
-        packet.ResetOffset();
-        return packet;
     }
 }

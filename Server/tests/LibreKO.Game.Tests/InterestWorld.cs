@@ -1,6 +1,7 @@
 ﻿using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol;
+using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -43,6 +44,24 @@ internal sealed class InterestWorld
 
     public UserSession Join(int characterId, float x, float z)
     {
+        var session = Enter(characterId, x, z);
+        if (!Policy.TracksVisibility || Policy.CapFor(session) != InterestPolicy.Unlimited)
+            return session;
+
+        foreach (var other in Sessions.Snapshot())
+        {
+            if (ReferenceEquals(other, session))
+                continue;
+
+            other.Interest.Visible.Admit(session, always: true, InterestPolicy.Unlimited, () => { });
+            session.Interest.Visible.Admit(other, always: true, InterestPolicy.Unlimited, () => { });
+        }
+
+        return session;
+    }
+
+    private UserSession Enter(int characterId, float x, float z)
+    {
         var client = Substitute.For<IClient>();
         client.Id.Returns(Guid.NewGuid());
         var packets = new List<Packet>();
@@ -81,7 +100,10 @@ internal sealed class InterestWorld
         mover.MoveOldWillZ = (ushort)(mover.Z * 10);
         mover.MoveOldSpeed = echo == WorldMovementService.MoveEchoFinish ? (short)0 : (short)45;
         mover.MoveOldEcho = echo;
-        mover.MovePending = true;
+        mover.Interest.Publish(new PublishedMove(
+            new MoveBatchPacketWriter.PlayerMove(
+                mover.CharacterId, mover.MoveOldWillX, mover.MoveOldWillZ, mover.MoveOldWillY, mover.MoveOldSpeed, echo),
+            settled: false));
     }
 
     public void Tick()

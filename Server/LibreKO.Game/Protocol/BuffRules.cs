@@ -50,10 +50,24 @@ public sealed class BuffRules(
             return [target];
 
         var reachSq = (float)row.Radius * row.Radius;
-        return [caster, .. sessionManager.Regions.GetNearbyUsers(caster)
-            .Where(member => member.Hp > 0
+        List<UserSession> recipients = [caster];
+        if (!caster.IsInParty || sessionManager.Parties.GetParty(caster.PartyIndex) is not { } party)
+            return recipients;
+
+        foreach (var memberId in party.MemberIds)
+        {
+            if (memberId == PartyGroup.NoMember || memberId == caster.CharacterId
+                || sessionManager.GetByCharacterId(memberId) is not { } member)
+                continue;
+
+            if (member.Hp > 0
                 && PvpRules.SharesPartyWith(caster, member)
-                && Reach.DistanceSquared(caster.X, caster.Z, member.X, member.Z) <= reachSq)];
+                && RegionManager.AreNear(caster, member)
+                && Reach.DistanceSquared(caster.X, caster.Z, member.X, member.Z) <= reachSq)
+                recipients.Add(member);
+        }
+
+        return recipients;
     }
 
     private static long? Strength(BuffType buffType, MagicType4Data row) => buffType switch

@@ -207,7 +207,8 @@ public class PhantomCrowdTests : GameTestBase
     [Fact]
     public async Task AFramedPhantomPaysTheRealFramingCostAndCountsItsBytes()
     {
-        var client = new PhantomClient(FirstPhantom, PhantomTransport.Encrypted, TimeProvider.System, _ => { });
+        using var pump = new PacketSendPump(TimeProvider.System, PacketSendQueue.BatchWindow);
+        var client = new PhantomClient(FirstPhantom, PhantomTransport.Encrypted, pump, _ => { });
         var packet = new Packet(GameOpcodes.GS_MOVE);
         packet.WriteInt(FirstPhantom);
         packet.WriteUShort(10);

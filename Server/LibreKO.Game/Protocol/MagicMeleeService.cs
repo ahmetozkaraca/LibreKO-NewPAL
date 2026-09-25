@@ -101,7 +101,7 @@ public class MagicMeleeService(
             total += await StrikeNpcAsync(caster, type1Data, npc);
         }
 
-        foreach (var player in sessionManager.Regions.GetNearbyUsers(caster).ToList())
+        foreach (var player in sessionManager.Regions.GetNearbyUsers(caster))
         {
             if (player.CharacterId == caster.CharacterId || player.Hp <= 0 || !PvpRules.CanAttackPlayer(caster, player))
                 continue;

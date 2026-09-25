@@ -17,6 +17,10 @@ public class VisiblePlayerCapTests : GameTestBase
     private const float ViewerX = 100f;
     private const float Z = 100f;
 
+    private static long s_pass;
+
+    private static long NextPass() => Interlocked.Increment(ref s_pass);
+
     [Fact]
     public void EveryoneIsShownWhileTheCrowdFitsTheCap()
     {
@@ -91,7 +95,7 @@ public class VisiblePlayerCapTests : GameTestBase
         world.Forget(viewer);
 
         viewer.Interest.AnnouncedCap = 1;
-        visibility.RefreshVisiblePlayers(viewer);
+        visibility.RefreshVisiblePlayers(viewer, NextPass());
 
         world.InOutOf(viewer).Should().BeEquivalentTo([
             ((byte)InOutType.Out, second.CharacterId),
@@ -177,7 +181,7 @@ public class VisiblePlayerCapTests : GameTestBase
 
         leaving.X = ViewerX + 44;
         arriving.X = ViewerX + 2;
-        visibility.RefreshVisiblePlayers(viewer);
+        visibility.RefreshVisiblePlayers(viewer, NextPass());
 
         world.InOutOf(viewer).Should().Equal(
             ((byte)InOutType.Out, leaving.CharacterId),
@@ -309,7 +313,7 @@ public class VisiblePlayerCapTests : GameTestBase
         crossing.X = ViewerX + 50;
         world.Register(crossing);
 
-        provider.GetRequiredService<IWorldVisibilityService>().RefreshVisiblePlayers(viewer);
+        provider.GetRequiredService<IWorldVisibilityService>().RefreshVisiblePlayers(viewer, NextPass());
 
         world.InOutOf(viewer).Should().BeEquivalentTo([
             ((byte)InOutType.In, nearest.CharacterId),

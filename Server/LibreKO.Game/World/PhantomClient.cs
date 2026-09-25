@@ -11,11 +11,10 @@ namespace LibreKO.Game.World;
 
 public sealed class PhantomClient : IClient
 {
-    private const int FramePayloadOffset = 5;
     private const int OpcodeCount = byte.MaxValue + 1;
 
     private readonly Action<PhantomClient> _onDisconnect;
-    private readonly TimeProvider _time;
+    private readonly PacketSendPump? _pump;
     private readonly PacketSendQueue? _queue;
     private readonly PacketCipher? _cipher;
     private int _writerStarted;
@@ -26,10 +25,10 @@ public sealed class PhantomClient : IClient
     private long _overflows;
     private readonly long[] _bytesByOpcode = new long[OpcodeCount];
 
-    public PhantomClient(int characterId, PhantomTransport transport, TimeProvider time, Action<PhantomClient> onDisconnect)
+    public PhantomClient(int characterId, PhantomTransport transport, PacketSendPump? pump, Action<PhantomClient> onDisconnect)
     {
         CharacterId = characterId;
-        _time = time;
+        _pump = pump;
         _onDisconnect = onDisconnect;
         if (transport == PhantomTransport.Counted)
             return;
@@ -77,17 +76,20 @@ public sealed class PhantomClient : IClient
             return Task.CompletedTask;
 
         Interlocked.Increment(ref _packetsSent);
-        Interlocked.Add(ref _bytesByOpcode[packet.GetOpcode()], packet.GetFrame().Length);
+        Interlocked.Add(ref _bytesByOpcode[packet.GetOpcode()], PacketProvider.FrameSizeOf(1 + packet.GetLength()));
         if (packet.GetOpcode() == (byte)GameOpcodes.GS_MAGIC_PROCESS)
-            CountMagic(packet.GetFrame());
+            CountMagic(packet.Payload);
         else if (packet.GetOpcode() == (byte)GameOpcodes.GS_EFFECT_BATCH)
-            Interlocked.Add(ref _effectsSeen, BinaryPrimitives.ReadUInt16LittleEndian(packet.GetFrame().AsSpan(FramePayloadOffset)));
+            Interlocked.Add(ref _effectsSeen, BinaryPrimitives.ReadUInt16LittleEndian(packet.Payload));
 
         if (_queue == null)
+        {
+            packet.Recycle();
             return Task.CompletedTask;
+        }
 
         if (Interlocked.CompareExchange(ref _writerStarted, 1, 0) == 0)
-            _ = Task.Run(() => _queue.DrainAsync(PacketSendQueue.BatchWindow, _time, () => !IsConnected, Frame, Discard));
+            _ = Task.Run(() => _queue.DrainAsync(_pump, () => !IsConnected, Frame, Discard));
 
         if (!_queue.TryEnqueue(packet))
         {
@@ -103,18 +105,19 @@ public sealed class PhantomClient : IClient
         if (_cipher != null)
             SendSequenceId++;
         PacketProvider.WriteFrame(batch, packet, _cipher, SendSequenceId);
+        packet.Recycle();
     }
 
-    private Task<bool> Discard(ReadOnlyMemory<byte> batch)
+    private ValueTask<bool> Discard(ReadOnlyMemory<byte> batch)
     {
         Interlocked.Add(ref _bytesSent, batch.Length);
-        return Task.FromResult(true);
+        return ValueTask.FromResult(true);
     }
 
-    private void CountMagic(byte[] frame)
+    private void CountMagic(ReadOnlySpan<byte> payload)
     {
-        if (frame.Length <= FramePayloadOffset) return;
-        switch ((MagicProcessOpcode)frame[FramePayloadOffset])
+        if (payload.IsEmpty) return;
+        switch ((MagicProcessOpcode)payload[0])
         {
             case MagicProcessOpcode.Effecting:
                 Interlocked.Increment(ref _effectsSeen);

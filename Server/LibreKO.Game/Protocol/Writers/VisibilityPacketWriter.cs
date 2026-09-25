@@ -1,4 +1,4 @@
-using LibreKO.Common.Infrastructure.Network;
+﻿using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Common.Enums;
 
 namespace LibreKO.Game.Protocol.Writers;
@@ -35,7 +35,7 @@ public sealed class VisibilityPacketWriter
 
     public static Packet UserOut(int characterId)
     {
-        var packet = new Packet(GameOpcodes.GS_USER_INOUT);
+        var packet = new Packet(GameOpcodes.GS_USER_INOUT, 2 * sizeof(byte) + sizeof(int));
         packet.WriteByte((byte)InOutType.Out);
         packet.WriteByte(0);
         packet.WriteInt(characterId);

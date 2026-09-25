@@ -1,9 +1,10 @@
 ﻿using System.Buffers;
-using System.Threading.Channels;
+using System.Collections.Concurrent;
+using System.Threading.Tasks.Sources;
 
 namespace LibreKO.Common.Infrastructure.Network;
 
-public sealed class PacketSendQueue
+public sealed class PacketSendQueue : IValueTaskSource<bool>
 {
     public const int Capacity = 16384;
     public const int MaxSendBatch = 256;
@@ -12,55 +13,62 @@ public sealed class PacketSendQueue
     public static readonly TimeSpan BatchWindow = TimeSpan.FromMilliseconds(BatchWindowMs);
 
     private const int InitialBatchBytes = 16 * 1024;
+    private const int Running = 0;
+    private const int Parked = 1;
 
-    private readonly Channel<Packet> _queue = Channel.CreateUnbounded<Packet>(
-        new UnboundedChannelOptions
-        {
-            SingleReader = true,
-            SingleWriter = false,
-        });
-
+    private readonly ConcurrentQueue<Packet> _items = new();
+    private ManualResetValueTaskSourceCore<bool> _wake = new() { RunContinuationsAsynchronously = true };
     private int _count;
+    private int _state;
+    private volatile bool _completed;
 
     public int Count => Volatile.Read(ref _count);
 
     public bool TryEnqueue(Packet packet)
     {
-        if (Interlocked.Increment(ref _count) > Capacity || !_queue.Writer.TryWrite(packet))
+        if (_completed || Interlocked.Increment(ref _count) > Capacity)
         {
-            Interlocked.Decrement(ref _count);
+            if (!_completed)
+                Interlocked.Decrement(ref _count);
             return false;
         }
 
+        _items.Enqueue(packet);
+        Wake();
         return true;
     }
 
-    public void Complete() => _queue.Writer.TryComplete();
+    public void Complete()
+    {
+        _completed = true;
+        Wake();
+    }
 
     public async Task DrainAsync(
-        TimeSpan batchWindow,
-        TimeProvider time,
+        PacketSendPump? pump,
         Func<bool> closed,
         Action<ArrayBufferWriter<byte>, Packet> append,
-        Func<ReadOnlyMemory<byte>, Task<bool>> flush)
+        Func<ReadOnlyMemory<byte>, ValueTask<bool>> flush)
     {
-        var reader = _queue.Reader;
         var batch = new ArrayBufferWriter<byte>(InitialBatchBytes);
-        while (await reader.WaitToReadAsync())
+        while (true)
         {
-            if (closed())
+            if (_items.IsEmpty && !_completed)
+                await Park(pump: null);
+
+            if (_completed || closed())
                 return;
 
-            if (batchWindow > TimeSpan.Zero && Count < MaxSendBatch)
+            if (pump != null && Count < MaxSendBatch)
             {
-                await Task.Delay(batchWindow, time);
+                await Park(pump);
                 if (closed())
                     return;
             }
 
             batch.ResetWrittenCount();
             var framed = 0;
-            while (framed < MaxSendBatch && reader.TryRead(out var packet))
+            while (framed < MaxSendBatch && _items.TryDequeue(out var packet))
             {
                 Interlocked.Decrement(ref _count);
                 append(batch, packet);
@@ -71,4 +79,36 @@ public sealed class PacketSendQueue
                 return;
         }
     }
+
+    internal void Release() => _wake.SetResult(true);
+
+    private ValueTask<bool> Park(PacketSendPump? pump)
+    {
+        _wake.Reset();
+        if (pump != null)
+        {
+            pump.Enlist(this);
+            return new ValueTask<bool>(this, _wake.Version);
+        }
+
+        Volatile.Write(ref _state, Parked);
+        if ((!_items.IsEmpty || _completed) && Interlocked.Exchange(ref _state, Running) == Parked)
+            return ValueTask.FromResult(true);
+
+        return new ValueTask<bool>(this, _wake.Version);
+    }
+
+    private void Wake()
+    {
+        if (Volatile.Read(ref _state) == Parked && Interlocked.Exchange(ref _state, Running) == Parked)
+            _wake.SetResult(true);
+    }
+
+    bool IValueTaskSource<bool>.GetResult(short token) => _wake.GetResult(token);
+
+    ValueTaskSourceStatus IValueTaskSource<bool>.GetStatus(short token) => _wake.GetStatus(token);
+
+    void IValueTaskSource<bool>.OnCompleted(
+        Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags) =>
+        _wake.OnCompleted(continuation, state, token, flags);
 }

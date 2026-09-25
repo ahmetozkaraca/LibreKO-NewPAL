@@ -22,6 +22,7 @@ public sealed class PhantomCrowd(
     IPlayStyleService playStyles,
     IOptions<GameServerSettings> settings,
     TimeProvider time,
+    PacketSendPump pump,
     ILogger<PhantomCrowd> logger) : BackgroundService
 {
     public const int HealSkill = 107705;
@@ -161,7 +162,7 @@ public sealed class PhantomCrowd(
 
         await Task.Delay(TimeSpan.FromSeconds(headless.DelaySeconds), time, stoppingToken);
         var anchor = new UserSession(
-            new PhantomClient(HeadlessAnchorId, PhantomTransport.Counted, time, _ => { }), HeadlessAnchorId, PhantomAccountId)
+            new PhantomClient(HeadlessAnchorId, PhantomTransport.Counted, pump: null, _ => { }), HeadlessAnchorId, PhantomAccountId)
         {
             Name = NamePrefix,
             ZoneId = headless.Zone,
@@ -188,7 +189,7 @@ public sealed class PhantomCrowd(
 
     private async Task SpawnAsync(UserSession anchor, int id, PhantomSettings options)
     {
-        var client = new PhantomClient(id, options.Transport, time, gone => _ = DismissAsync(gone.CharacterId))
+        var client = new PhantomClient(id, options.Transport, pump, gone => _ = DismissAsync(gone.CharacterId))
         {
             AccountId = PhantomAccountId,
         };
@@ -249,7 +250,7 @@ public sealed class PhantomCrowd(
     private async Task<bool> DismissAsync(int id)
     {
         if (!_phantoms.TryRemove(id, out var phantom)) return false;
-        phantom.Session.MovePending = false;
+        phantom.Session.Interest.SettleMove();
         sessions.Regions.RemoveFromRegion(phantom.Session);
         await world.BroadcastUserInOutAsync(phantom.Session, InOutType.Out);
         sessions.RemoveSession(phantom.Session);

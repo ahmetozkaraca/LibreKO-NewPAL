@@ -236,10 +236,12 @@ public static class ServiceCollectionExtensions
 
     public static IServiceCollection AddWorldServices(this IServiceCollection services)
     {
+        services.AddSingleton(sp => new PacketSendPump(sp.GetRequiredService<TimeProvider>(), PacketSendQueue.BatchWindow));
         services.AddSingleton<IClientFactory>(sp =>
             new ClientFactory(ServerType.Game, sp.GetRequiredService<ILogger<Client>>(),
                 sp.GetRequiredService<IOptions<ConnectionLimitsSettings>>().Value,
-                sp.GetRequiredService<TimeProvider>()));
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<PacketSendPump>()));
         services.AddSingleton<MapManager>();
         services.AddSingleton<SessionManager>();
         services.AddSingleton<InterestPolicy>();

@@ -31,7 +31,9 @@ public interface IClient
 
 public enum ServerType { Login, Game }
 
-public class Client(Socket socket, ServerType serverType, ILogger<Client> logger, ConnectionLimitsSettings limits, TimeProvider time)
+public class Client(
+    Socket socket, ServerType serverType, ILogger<Client> logger, ConnectionLimitsSettings limits, TimeProvider time,
+    PacketSendPump? pump = null)
     : IClient, IDisposable
 {
     public Guid Id { get; } = Guid.NewGuid();
@@ -66,13 +68,14 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
     private const int SendTimeoutMs = 5000;
     private const int ReadBufferSize = 16 * 1024;
     private const long NoFrame = 0;
+    private const int HeartbeatProbeLength = 16;
+
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromMilliseconds(SendTimeoutMs);
 
     private PacketCipher? packetCipher;
     private byte[]? loginSeedBytes;
     private readonly NetworkStream stream = new(socket);
-    // Read-ahead buffer so the 4 ReadExactlyAsync calls per packet (header/len/body/tail)
-    // coalesce into ~1 recv() per 16KB instead of ~4 recv() per packet. Reads only;
-    // the send loop writes through `stream` directly. Lazy-init on the receive loop.
+    private readonly byte[] frameHeader = new byte[PacketProvider.FrameHeaderLength];
     private BufferedStream? readBuffer;
     private readonly PacketSendQueue sendQueue = new();
     private int writerStarted;
@@ -82,6 +85,7 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
     private readonly long connectedAt = time.GetTimestamp();
     private long lastPacketAt = time.GetTimestamp();
     private long frameStartedAt;
+    private long sendStartedAt;
     private Action? markFrameStarted;
 
     public void EnableCrypto(BigInteger publicKey)
@@ -107,10 +111,6 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
 
         if (!sendQueue.TryEnqueue(packet))
         {
-            // The outbound queue is full: this client is draining slower than
-            // the world is producing updates for it (a lagging or dead socket).
-            // Drop it instead of blocking the shared broadcast path that feeds
-            // every other nearby player.
             logger.LogWarning("Send queue overflow ({Capacity} packets); disconnecting client {ClientId}", PacketSendQueue.Capacity, Id);
             Disconnect();
         }
@@ -129,8 +129,7 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
         try
         {
             await sendQueue.DrainAsync(
-                serverType == ServerType.Game ? PacketSendQueue.BatchWindow : TimeSpan.Zero,
-                time,
+                pump,
                 () => Volatile.Read(ref closeRequested) != 0 || Volatile.Read(ref disposed) != 0,
                 AppendFramedPacket,
                 FlushBatchAsync);
@@ -156,30 +155,23 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
             && packet.GetOpcode() != (byte)LoginOpcodes.LS_CRYPTION)
         {
             var protectedPayload = LoginSeedCipher.Protect(packet.GetBytes(), loginSeedBytes);
-            packetToSend = new Packet(protectedPayload[0]);
-            if (protectedPayload.Length > 1)
-                packetToSend.WriteBytes(protectedPayload[1..]);
+            packetToSend = Packet.Over(protectedPayload, 0, protectedPayload.Length);
         }
 
         PacketProvider.WriteFrame(batch, packetToSend, packetCipher, SendSequenceId);
+        packet.Recycle();
     }
 
-    private async Task<bool> FlushBatchAsync(ReadOnlyMemory<byte> batch)
+    private async ValueTask<bool> FlushBatchAsync(ReadOnlyMemory<byte> batch)
     {
         if (Volatile.Read(ref closeRequested) != 0 || Volatile.Read(ref disposed) != 0)
             return false;
 
-        using var sendCts = new CancellationTokenSource(SendTimeoutMs);
+        Volatile.Write(ref sendStartedAt, time.GetTimestamp());
         try
         {
-            await stream.WriteAsync(batch, sendCts.Token);
+            await stream.WriteAsync(batch);
             return true;
-        }
-        catch (OperationCanceledException)
-        {
-            logger.LogWarning("Send timed out after {TimeoutMs}ms; disconnecting client {ClientId}", SendTimeoutMs, Id);
-            Disconnect();
-            return false;
         }
         catch (Exception ex) when (ex is SocketException or IOException or ObjectDisposedException)
         {
@@ -188,32 +180,43 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
             Disconnect();
             return false;
         }
+        finally
+        {
+            Volatile.Write(ref sendStartedAt, NoFrame);
+        }
     }
 
     public async Task<Packet> ReceivePacket(CancellationToken ct = default)
     {
         Volatile.Write(ref frameStartedAt, NoFrame);
-        var packet = await PacketProvider.ReadFromStream(
+        var (payload, length) = await PacketProvider.ReadPayload(
             readBuffer ??= new BufferedStream(stream, ReadBufferSize),
+            frameHeader,
             markFrameStarted ??= MarkFrameStarted,
             ct);
         Volatile.Write(ref frameStartedAt, NoFrame);
         Volatile.Write(ref lastPacketAt, time.GetTimestamp());
 
+        Packet packet;
         if (serverType == ServerType.Login && loginSeedBytes != null)
         {
-            if (!LoginSeedCipher.LooksLikeProtectedPacket(packet.GetBytes()))
+            if (!LoginSeedCipher.LooksLikeProtectedPacket(payload.AsSpan(0, length)))
                 throw new InvalidDataException("Unprotected packet after the login handshake.");
 
-            packet = PacketProvider.UnwrapLoginSeedPacket(packet, loginSeedBytes);
+            packet = PacketProvider.UnwrapLoginSeedPacket(Packet.Over(payload, 0, length), loginSeedBytes);
+        }
+        else if (IsCryptoEnabled && packetCipher != null)
+        {
+            var previousSequenceId = PacketSequenceId;
+            (packet, PacketSequenceId) = PacketProvider.DecryptClientPayload(payload, length, packetCipher);
+
+            if (PacketSequenceId != previousSequenceId + 1)
+                throw new InvalidDataException($"Invalid crypto sequence: expected {previousSequenceId + 1}, got {PacketSequenceId}");
         }
         else
         {
-            var previousSequenceId = PacketSequenceId;
-            (packet, PacketSequenceId) = PacketProvider.UnwrapPacket(packet, IsCryptoEnabled, packetCipher);
-
-            if (packetCipher != null && PacketSequenceId != previousSequenceId + 1)
-                throw new InvalidDataException($"Invalid crypto sequence: expected {previousSequenceId + 1}, got {PacketSequenceId}");
+            packet = Packet.Over(payload, 0, length);
+            PacketSequenceId = 0;
         }
 
         if (logger.IsEnabled(LogLevel.Trace))
@@ -229,6 +232,10 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
 
         if (frameStarted != NoFrame && time.GetElapsedTime(frameStarted, now) > limits.PartialFrameTimeout)
             return $"packet still incomplete after {limits.PartialFrameTimeoutSeconds}s";
+
+        var sendStarted = Volatile.Read(ref sendStartedAt);
+        if (sendStarted != NoFrame && time.GetElapsedTime(sendStarted, now) > SendTimeout)
+            return $"send stalled for {SendTimeoutMs}ms";
 
         if (AccountId == 0 && time.GetElapsedTime(connectedAt, now) > limits.LoginTimeout)
             return $"no login within {limits.LoginTimeoutSeconds}s";
@@ -301,11 +308,7 @@ public class Client(Socket socket, ServerType serverType, ILogger<Client> logger
                 ? ((LoginOpcodes)opcode).ToString()
                 : "Unknown";
 
-        // Opcode 0x02 is GS_CREATE_CHARACTER inbound (pre-game) but the same
-        // byte is reused as the heartbeat probe outbound (server-pushed every
-        // ~14s, 16 bytes of cryptographically-random padding). Disambiguate
-        // by direction + payload size so the log is readable.
-        if (outbound && opcode == (byte)GameOpcodes.GS_CREATE_CHARACTER && bodyLength == 16)
+        if (outbound && opcode == (byte)GameOpcodes.GS_CREATE_CHARACTER && bodyLength == HeartbeatProbeLength)
             return "GS_HEARTBEAT";
 
         return Enum.IsDefined(typeof(GameOpcodes), opcode)

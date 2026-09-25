@@ -180,7 +180,7 @@ public class ZoneTransitionService(
             s.Z = z;
             s.Y = y;
             s.Quest.BindPoint = NoBindPoint;
-            s.MovePending = false;
+            s.Interest.SettleMove();
             s.IsWarping = true;
             s.Travel.WarpStartedAt = now;
             s.Travel.ArrivalSnapshotPending = true;

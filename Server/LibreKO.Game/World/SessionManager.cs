@@ -7,7 +7,19 @@ public class SessionManager
 {
     private readonly ConcurrentDictionary<int, UserSession> _sessionsByCharacterId = new();
     private readonly ConcurrentDictionary<Guid, UserSession> _sessionsByClientId = new();
-    public RegionManager Regions { get; } = new();
+    private readonly Lock _snapshotSync = new();
+    private UserSession[] _snapshot = [];
+
+    public SessionManager() : this(TimeProvider.System)
+    {
+    }
+
+    public SessionManager(TimeProvider time)
+    {
+        Regions = new RegionManager(time);
+    }
+
+    public RegionManager Regions { get; }
     public PartyManager Parties { get; } = new();
     public KnightsManager Knights { get; } = new();
     public BattleZoneManager Battle { get; } = new();
@@ -30,17 +42,17 @@ public class SessionManager
         var session = new UserSession(client, characterId, accountId);
         _sessionsByCharacterId[characterId] = session;
         _sessionsByClientId[client.Id] = session;
+        RebuildSnapshot();
         return session;
     }
 
     public void RemoveSession(UserSession session)
     {
         Regions.RemoveFromRegion(session);
-        // Compare-and-remove: only evict if this exact session is still registered, so a
-        // lagging cleanup of an old session can't remove a newer one that took over the
-        // same character (login takeover).
+        session.Interest.Visible.Release();
         _sessionsByCharacterId.TryRemove(new KeyValuePair<int, UserSession>(session.CharacterId, session));
         _sessionsByClientId.TryRemove(new KeyValuePair<Guid, UserSession>(session.Client.Id, session));
+        RebuildSnapshot();
     }
 
     public UserSession? GetByName(string name)
@@ -53,47 +65,40 @@ public class SessionManager
 
     public int OnlineCount => _sessionsByCharacterId.Count;
 
-    public IEnumerable<UserSession> GetAll() => _sessionsByCharacterId.Values;
+    public IEnumerable<UserSession> GetAll() => Volatile.Read(ref _snapshot);
 
-    public UserSession[] Snapshot() => [.. _sessionsByCharacterId.Values];
+    public IReadOnlyList<UserSession> Snapshot() => Volatile.Read(ref _snapshot);
 
     public NpcInstance[] GetActiveAiNpcsSnapshot()
     {
         var activeNpcs = new List<NpcInstance>();
         var seenNpcIds = new HashSet<int>();
 
-        foreach (var session in _sessionsByCharacterId.Values)
-        {
-            if (session.RegionX < 0 || session.RegionZ < 0)
-                continue;
-
-            foreach (var npc in Regions.GetNearbyNpcs(session))
-            {
-                if (!npc.IsAlive || !npc.HasAi || !NpcWorldFilter.ShouldSpawnNormally(npc))
-                    continue;
-
-                if (seenNpcIds.Add(npc.UniqueId))
-                    activeNpcs.Add(npc);
-            }
-        }
+        foreach (var npc in Regions.GetNpcsNearPlayers())
+            AddActive(npc, activeNpcs, seenNpcIds);
 
         foreach (var npc in Regions.GetEngagedNpcs())
-        {
-            if (!npc.IsAlive || !npc.HasAi || !NpcWorldFilter.ShouldSpawnNormally(npc))
-                continue;
-
-            if (seenNpcIds.Add(npc.UniqueId))
-                activeNpcs.Add(npc);
-        }
+            AddActive(npc, activeNpcs, seenNpcIds);
 
         return [.. activeNpcs];
     }
 
     public Task BroadcastToAll(Packet pkt)
     {
-        var tasks = new List<Task>();
-        foreach (var session in _sessionsByCharacterId.Values)
-            tasks.Add(session.Client.SendPacket(pkt));
-        return tasks.Count > 0 ? Task.WhenAll(tasks) : Task.CompletedTask;
+        foreach (var session in Volatile.Read(ref _snapshot))
+            _ = session.Client.SendPacket(pkt);
+        return Task.CompletedTask;
+    }
+
+    private static void AddActive(NpcInstance npc, List<NpcInstance> activeNpcs, HashSet<int> seenNpcIds)
+    {
+        if (npc.IsAlive && npc.HasAi && NpcWorldFilter.ShouldSpawnNormally(npc) && seenNpcIds.Add(npc.UniqueId))
+            activeNpcs.Add(npc);
+    }
+
+    private void RebuildSnapshot()
+    {
+        using var scope = _snapshotSync.EnterScope();
+        Volatile.Write(ref _snapshot, [.. _sessionsByCharacterId.Values]);
     }
 }
