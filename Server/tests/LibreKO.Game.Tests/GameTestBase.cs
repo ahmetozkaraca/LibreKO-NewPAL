@@ -192,6 +192,7 @@ public abstract class GameTestBase
         services.AddSingleton<EventSchedulerService>();
         services.AddSingleton(provider => new PacketSendPump(TimeProvider.System, PacketSendQueue.BatchWindow));
         services.AddSingleton<PhantomCrowd>();
+        services.AddSingleton<PhantomCrowdCommands>();
         services.AddSingleton<MovementBroadcastService>();
         services.Configure<GameServerSettings>(settings =>
         {
