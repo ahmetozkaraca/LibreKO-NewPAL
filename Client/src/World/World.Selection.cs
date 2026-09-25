@@ -616,7 +616,6 @@ public partial class World
         if (!_ents.TryGetValue(id, out var e)) return;
         e.Hp = hp;
         e.MaxHp = maxHp;
-        UpdateEntHpBar(e);
     }
 
     private int _targetHudId = -1;

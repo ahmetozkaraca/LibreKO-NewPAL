@@ -630,10 +630,8 @@ public partial class World
     {
         if (e.Plate == null) return;
         var filter = PlateFilter.Current;
-        bool nameShown = PlateRules.ShowsName(PlateRules.KindOf(e.IsNpc, e.IsMonster, e.Attackable), near, filter);
-        bool hpShown = near && !e.Dead;
-        if (!nameShown && !hpShown) return;
-        e.Plate.Drive(e.Pos, e.Alpha >= StealthCullAlpha ? e.Alpha : 0f, nameShown, hpShown);
+        if (!PlateRules.ShowsName(PlateRules.KindOf(e.IsNpc, e.IsMonster, e.Attackable), near, filter)) return;
+        e.Plate.Drive(e.Pos, e.Alpha >= StealthCullAlpha ? e.Alpha : 0f);
     }
 
     private static void UpdateEntityAnimRate(Ent e, float camDist2, bool inView, float renderDist)
@@ -883,11 +881,7 @@ public partial class World
             }
         }
 
-        if (e.Dead)
-        {
-            e.Hp = e.MaxHp;
-            UpdateEntHpBar(e);
-        }
+        if (e.Dead) e.Hp = e.MaxHp;
         e.Dead = false;
         e.CorpseRemoveAt = 0;
         e.ActionUntil = 0;
@@ -909,13 +903,6 @@ public partial class World
     {
         bool shown = !e.Parked && e.Alpha >= StealthCullAlpha;
         if (e.Body.Visible != shown) e.Body.Visible = shown;
-    }
-
-    private static void UpdateEntHpBar(Ent e)
-    {
-        if (e.Plate == null || e.MaxHp <= 0) return;
-        if (e.IsNpc && !e.Attackable) return;
-        e.Plate.SetHp(e.Hp / (float)e.MaxHp);
     }
 
     private void ApplyEntityTitle(Ent ent, int titleId)
@@ -981,7 +968,6 @@ public partial class World
         if (!_ents.TryGetValue(id, out var e)) return;
         int old = e.MaxHp > 0 ? e.Hp : hp;
         e.Hp = hp; e.MaxHp = maxHp;
-        UpdateEntHpBar(e);
         if (e.IsNpc || e.Attackable) { _lastHitId = id; _lastHitAt = Now(); }
         int shown = damage != 0 ? Mathf.Abs(damage) : Mathf.Max(0, old - hp);
         if (shown > 0)
