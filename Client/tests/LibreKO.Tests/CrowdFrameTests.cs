@@ -241,14 +241,3 @@ public class BodyFlushTests
         Assert.True(BodyFlush.Due(AnimationRate.Throttled, drifted: true, sinceFlush: EntityLod.ThrottledStep * 2));
     }
 }
-
-public class RigPoolTests
-{
-    [Fact]
-    public void AShelvedRigWaitsOutItsQuarantine()
-    {
-        Assert.False(RigPool.Reusable(shelvedAt: 10, now: 12, quarantineSeconds: 8));
-        Assert.True(RigPool.Reusable(shelvedAt: 10, now: 18, quarantineSeconds: 8));
-        Assert.True(RigPool.Reusable(double.NegativeInfinity, now: 0, quarantineSeconds: 8));
-    }
-}

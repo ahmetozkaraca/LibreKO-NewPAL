@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -21,8 +22,7 @@ public partial class World
         public required Dictionary<int, (Mesh? Mesh, Skin? Skin)> Defaults;
         public required Dictionary<int, bool> Shown;
         public required List<GeometryInstance3D> Geometry;
-        public required HashSet<Node> SkeletonKids;
-        public double ShelvedAt;
+        public required HashSet<Node> Originals;
     }
 
     private readonly Dictionary<string, Queue<PooledRig>> _rigShelves = new(StringComparer.Ordinal);
@@ -31,9 +31,12 @@ public partial class World
     private readonly List<Node> _rigStrip = new();
     private Node3D? _rigShelf;
 
-    private PooledRig TakeRig(string path, PackedScene scene, float scale, bool flinch, double now)
+    private static readonly Func<Node, int> ChildCount = node => node.GetChildCount();
+    private static readonly Func<Node, int, Node> ChildAt = (node, index) => node.GetChild(index);
+
+    private PooledRig TakeRig(string path, PackedScene scene, float scale, bool flinch)
     {
-        var rig = _rigShelves.TryGetValue(path, out var shelf) && shelf.Count > 0 && RigPool.Reusable(shelf.Peek().ShelvedAt, now, CastFxMaxLife)
+        var rig = _rigShelves.TryGetValue(path, out var shelf) && shelf.Count > 0
             ? shelf.Dequeue()
             : BuildRig(path, scene, flinch);
         rig.Visual.GetParent()?.RemoveChild(rig.Visual);
@@ -57,14 +60,13 @@ public partial class World
             defaults[index] = (mi.Mesh, mi.Skin);
             shown[index] = mi.Visible;
         }
-        var kids = new HashSet<Node>(ReferenceEqualityComparer.Instance);
-        if (skeleton != null)
-            foreach (var child in skeleton.Kids()) kids.Add(child);
+        var originals = new HashSet<Node>(ReferenceEqualityComparer.Instance);
+        RigPool.Collect<Node>(visual, ChildCount, ChildAt, originals);
         return new PooledRig
         {
             Path = path, Visual = visual, Anim = anim, Skeleton = skeleton, Flinch = layer,
             Parts = parts, Defaults = defaults, Shown = shown,
-            Geometry = visual.FindAll<GeometryInstance3D>(), SkeletonKids = kids,
+            Geometry = visual.FindAll<GeometryInstance3D>(), Originals = originals,
         };
     }
 
@@ -82,7 +84,6 @@ public partial class World
         }
         rig.Visual.GetParent()?.RemoveChild(rig.Visual);
         rig.Visual.Transform = EntityXform(e) * rig.Visual.Transform;
-        rig.ShelvedAt = Now();
         RigShelf().AddChild(rig.Visual);
         shelf.Enqueue(rig);
         FxFollow.Forget();
@@ -95,15 +96,6 @@ public partial class World
         {
             FxSystem.ReleasePinnedTo(rig.Skeleton);
             FxFollow.DropAnchors(rig.Skeleton);
-            _rigStrip.Clear();
-            foreach (var child in rig.Skeleton.Kids())
-                if (!rig.SkeletonKids.Contains(child)) _rigStrip.Add(child);
-            foreach (var child in _rigStrip)
-            {
-                rig.Skeleton.RemoveChild(child);
-                child.QueueFree();
-            }
-            _rigStrip.Clear();
         }
         foreach (var (index, mi) in rig.Parts)
         {
@@ -115,6 +107,14 @@ public partial class World
             mi.MaterialOverride = null;
             mi.Visible = rig.Shown[index];
         }
+        _rigStrip.Clear();
+        RigPool.Strays<Node>(rig.Visual, rig.Originals, ChildCount, ChildAt, _rigStrip);
+        foreach (var stray in _rigStrip)
+        {
+            stray.GetParent()?.RemoveChild(stray);
+            stray.QueueFree();
+        }
+        _rigStrip.Clear();
         foreach (var geometry in rig.Geometry) geometry.Transparency = 0f;
         rig.Visual.Visible = true;
         rig.Visual.ProcessMode = ProcessModeEnum.Inherit;
@@ -156,7 +156,6 @@ public partial class World
             if (shelf.Count >= RigWarmPerModel) continue;
             var rig = BuildRig(path, scene, _rigWarmFlinch[path]);
             ResetRig(rig);
-            rig.ShelvedAt = double.NegativeInfinity;
             RigShelf().AddChild(rig.Visual);
             shelf.Enqueue(rig);
             return true;

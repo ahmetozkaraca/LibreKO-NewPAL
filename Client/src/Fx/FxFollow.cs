@@ -18,7 +18,7 @@ internal static class FxFollow
     private sealed class Link
     {
         public Node3D? Parent;
-        public readonly FxLocalWatch Watch = new();
+        public FxLocalWatch Watch;
         public double CheckAt;
     }
 
@@ -27,6 +27,7 @@ internal static class FxFollow
     private static readonly Dictionary<Node3D, Link> Links = new(ReferenceEqualityComparer.Instance);
     private static readonly Dictionary<(Skeleton3D Skeleton, int Bone), BoneAttachment3D> Anchors = new(BoneKeyComparer.Instance);
     private static readonly List<Node3D> Stale = new();
+    private static readonly Stack<Link> FreeLinks = new();
     private static readonly List<(Skeleton3D Skeleton, int Bone)> StaleAnchors = new();
     private static double _pruneAt;
 
@@ -51,7 +52,15 @@ internal static class FxFollow
     {
         Nodes.Clear();
         Bones.Clear();
+        foreach (var link in Links.Values) Recycle(link);
         Links.Clear();
+    }
+
+    private static void Recycle(Link link)
+    {
+        link.Parent = null;
+        link.Watch = default;
+        FreeLinks.Push(link);
     }
 
     public static void DropAnchors(Skeleton3D skeleton)
@@ -76,7 +85,7 @@ internal static class FxFollow
         {
             var link = LinkOf(node);
             global = link.Parent != null && GodotObject.IsInstanceValid(link.Parent)
-                ? Global(link.Parent) * LocalOf(node, link.Watch)
+                ? Global(link.Parent) * LocalOf(node, ref link.Watch)
                 : node.GlobalTransform;
         }
         Nodes.Store(node, global);
@@ -101,7 +110,7 @@ internal static class FxFollow
         return false;
     }
 
-    private static Transform3D LocalOf(Node3D node, FxLocalWatch watch) =>
+    private static Transform3D LocalOf(Node3D node, ref FxLocalWatch watch) =>
         watch.ReadsEveryFrame ? watch.Seen(node.Transform) : watch.Local;
 
     private static Link LinkOf(Node3D node)
@@ -109,7 +118,7 @@ internal static class FxFollow
         double now = FxClock.Now;
         if (Links.TryGetValue(node, out var link) && now < link.CheckAt) return link;
         bool known = link != null;
-        link ??= new Link();
+        link ??= FreeLinks.TryPop(out var free) ? free : new Link();
         Links[node] = link;
         link.CheckAt = now + LinkRefreshSeconds * (1.0 + GD.Randf());
         var previous = link.Parent;
@@ -128,7 +137,8 @@ internal static class FxFollow
         Stale.Clear();
         foreach (var node in Links.Keys)
             if (!GodotObject.IsInstanceValid(node)) Stale.Add(node);
-        foreach (var node in Stale) Links.Remove(node);
+        foreach (var node in Stale)
+            if (Links.Remove(node, out var link)) Recycle(link);
         Stale.Clear();
         StaleAnchors.Clear();
         foreach (var (key, anchor) in Anchors)

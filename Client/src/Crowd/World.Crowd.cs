@@ -317,7 +317,7 @@ public partial class World
     {
         var scene = e.IsNpc ? ResolveMobScene(e.ModelId) : ResolvePlayerScene(e.Race);
         if (scene == null || e.CrowdModel == null) return;
-        var rig = TakeRig(e.CrowdModel.Path, scene, e.Scale, flinch: !e.IsNpc, now);
+        var rig = TakeRig(e.CrowdModel.Path, scene, e.Scale, flinch: !e.IsNpc);
         e.Body.AddChild(rig.Visual);
         e.Pooled = rig;
         e.Rig = rig.Visual;

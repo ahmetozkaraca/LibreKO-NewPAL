@@ -2,7 +2,7 @@
 
 namespace LibreKO;
 
-public sealed class FxLocalWatch
+public struct FxLocalWatch
 {
     private bool _settled;
 
@@ -10,7 +10,7 @@ public sealed class FxLocalWatch
 
     public bool Moving { get; private set; }
 
-    public bool ReadsEveryFrame => Moving || !_settled;
+    public readonly bool ReadsEveryFrame => Moving || !_settled;
 
     public void Start(Transform3D local, bool moving)
     {

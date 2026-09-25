@@ -18,7 +18,7 @@ public static class ItemShine
     private const float UnscissoredCutoff = 0.01f;
     private const int PruneAbove = 512;
 
-    private const string MetaKey = "gko_shine";
+    private static readonly StringName MetaKey = "gko_shine";
     private const string ShaderPath = "res://shaders/fx/item_shine.gdshader";
     private const string TablePath = "res://assets/items/shine.json";
     private const string DriverName = "shine";
