@@ -16,6 +16,7 @@ public static class PlateRules
 {
     public const float NoHp = -1f;
     public const float CullMarginPx = 256f;
+    private const int ShrinkRatio = 4;
 
     public static PlateKind KindOf(bool isNpc, bool isMonster, bool attackable) =>
         !isNpc ? PlateKind.Player : isMonster || attackable ? PlateKind.Monster : PlateKind.Npc;
@@ -37,6 +38,14 @@ public static class PlateRules
     public static bool OnScreen(Vector2 screen, Vector2 viewport) =>
         screen.X >= -CullMarginPx && screen.Y >= -CullMarginPx
         && screen.X <= viewport.X + CullMarginPx && screen.Y <= viewport.Y + CullMarginPx;
+
+    public static int MeshCapacity(int count, int current)
+    {
+        if (count <= current && (current <= PlateBuffer.InitialCapacity || count * ShrinkRatio > current)) return current;
+        int capacity = PlateBuffer.InitialCapacity;
+        while (capacity < count) capacity *= 2;
+        return capacity;
+    }
 
     public static float TitleLine(bool hasTitle) => hasTitle ? 1f : 0f;
 

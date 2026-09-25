@@ -196,7 +196,7 @@ public partial class PlateBatch : Node3D
         {
             if (view.IsBehind(plate.Anchor) || !PlateRules.OnScreen(view.Project(plate.Anchor), viewport)) continue;
             _order[n] = plate;
-            _depth[n] = -view.Eye.DistanceSquaredTo(plate.Anchor);
+            _depth[n] = -view.Depth(plate.Anchor);
             n++;
         }
         Array.Sort(_depth, _order, 0, n);
@@ -233,13 +233,14 @@ public partial class PlateBatch : Node3D
 
     private static void Upload(MultiMesh mesh, PlateBuffer buffer, ref int allocated, ref int shown)
     {
-        if (allocated != buffer.Capacity)
+        int capacity = PlateRules.MeshCapacity(buffer.Count, allocated);
+        if (allocated != capacity)
         {
-            allocated = buffer.Capacity;
+            allocated = capacity;
             mesh.InstanceCount = allocated;
             shown = -1;
         }
-        if (buffer.Count > 0) RenderingServer.MultimeshSetBuffer(mesh.GetRid(), buffer.Data);
+        if (buffer.Count > 0) RenderingServer.MultimeshSetBuffer(mesh.GetRid(), buffer.Instances(allocated));
         if (shown == buffer.Count) return;
         shown = buffer.Count;
         mesh.VisibleInstanceCount = shown;

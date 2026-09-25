@@ -11,6 +11,7 @@ public partial class World
     private const int HotTotal = HotPages * HotSlotsPerPage;
     private const int HotSlotSize = 46;
     private const double HotbarStateInterval = 0.1;
+    private const double HotbarCooldownInterval = 1.0 / 60.0;
     private const int HotPageBtnGap = 2;
     private const int HotPageLblHeight = 14;
     private const int HotPageBtnHeight = (HotSlotSize - HotPageBtnGap * 2 - HotPageLblHeight) / 2;
@@ -18,6 +19,7 @@ public partial class World
     private readonly int[] _hotbar = new int[HotTotal];
     private int _hotPage;
     private double _hotbarStateAt;
+    private double _hotbarCooldownAt;
     private int _hotSelected = -1;
     private bool _hotLoadedFromServer;
 
@@ -316,7 +318,8 @@ public partial class World
 
     private void UpdateHotbarReady(double now)
     {
-        if (_hotbarBox == null) return;
+        if (_hotbarBox == null || now < _hotbarCooldownAt) return;
+        _hotbarCooldownAt = now + HotbarCooldownInterval;
         bool refreshState = now >= _hotbarStateAt;
         if (refreshState) _hotbarStateAt = now + HotbarStateInterval;
 

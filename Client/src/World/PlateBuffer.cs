@@ -17,6 +17,8 @@ public sealed class PlateBuffer
     public int Capacity => _data.Length / Stride;
     public ReadOnlySpan<float> Data => _data;
 
+    public ReadOnlySpan<float> Instances(int capacity) => _data.AsSpan(0, capacity * Stride);
+
     public void Clear() => Count = 0;
 
     public void AddText(Vector3 anchor, Vector2 sizePx, Vector2 offsetPx, Rect2 uv, Color tint) =>

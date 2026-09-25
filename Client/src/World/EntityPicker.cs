@@ -15,33 +15,45 @@ public readonly record struct PickBody(int Id, Vector3 Origin, float YawDegrees,
 
 public readonly record struct PickHit(int Id, float Pixels);
 
-public static class EntityPicker
+public sealed class EntityPicker
 {
     private const int BoxCorners = 8;
     private const float ProjectionSlackPx = 1f;
 
-    public static PickHit Pick(in ScreenProjector view, Vector2 mouse, float radius,
+    private readonly record struct Candidate(float Depth, int Index);
+
+    private static readonly Comparison<Candidate> NearestFirst = (a, b) =>
+        a.Depth != b.Depth ? a.Depth.CompareTo(b.Depth) : a.Index.CompareTo(b.Index);
+
+    private readonly List<Candidate> _candidates = new();
+
+    public PickHit Pick(in ScreenProjector view, Vector2 mouse, float radius,
         IReadOnlyList<PickBody> bodies, Func<int, Aabb> localBox, float padPx, float minPx)
     {
         int bestId = -1;
         float pixels = radius;
-        int boxedId = -1;
-        float boxedDepth = float.MaxValue;
         float margin = Mathf.Max(padPx, minPx * 0.5f) + ProjectionSlackPx;
-        foreach (var body in bodies)
+        _candidates.Clear();
+        for (int i = 0; i < bodies.Count; i++)
         {
+            var body = bodies[i];
             var head = body.Origin + Vector3.Up;
             if (view.IsBehind(head)) continue;
 
             float d = view.Project(head).DistanceTo(mouse);
             if (d < pixels) { pixels = d; bestId = body.Id; }
 
-            if (!view.MayCover(body.ReachCentre, body.Reach, mouse, margin)) continue;
-            if (BodyRect(view, body.Xform, localBox(body.Id), padPx, minPx) is not { } rect || !rect.HasPoint(mouse)) continue;
-            float depth = view.Eye.DistanceSquaredTo(body.Origin);
-            if (depth < boxedDepth) { boxedDepth = depth; boxedId = body.Id; }
+            if (view.MayCover(body.ReachCentre, body.Reach, mouse, margin))
+                _candidates.Add(new Candidate(view.Eye.DistanceSquaredTo(body.Origin), i));
         }
-        return boxedId >= 0 ? new PickHit(boxedId, 0f) : new PickHit(bestId, pixels);
+        _candidates.Sort(NearestFirst);
+        foreach (var candidate in _candidates)
+        {
+            var body = bodies[candidate.Index];
+            if (BodyRect(view, body.Xform, localBox(body.Id), padPx, minPx) is { } rect && rect.HasPoint(mouse))
+                return new PickHit(body.Id, 0f);
+        }
+        return new PickHit(bestId, pixels);
     }
 
     public static Rect2? BodyRect(in ScreenProjector view, Transform3D xform, Aabb box, float padPx, float minPx)

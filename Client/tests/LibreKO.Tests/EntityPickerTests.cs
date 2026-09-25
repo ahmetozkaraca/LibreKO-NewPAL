@@ -82,7 +82,7 @@ public class EntityPickerTests
         };
         var mouse = view.Project(new Vector3(5f, 8f, 0f));
 
-        var hit = EntityPicker.Pick(view, mouse, PickRadius, bodies, id => boxes[id], PadPx, MinPx);
+        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => boxes[id], PadPx, MinPx);
 
         Assert.Equal(new PickHit(1, 0f), hit);
     }
@@ -99,7 +99,7 @@ public class EntityPickerTests
         };
         var mouse = view.Project(new Vector3(1.6f, 1f, 0f));
 
-        var hit = EntityPicker.Pick(view, mouse, PickRadius, bodies, _ => small, PadPx, MinPx);
+        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, _ => small, PadPx, MinPx);
 
         Assert.Equal(2, hit.Id);
         Assert.True(hit.Pixels > 0f);
@@ -130,7 +130,7 @@ public class EntityPickerTests
                     : view.Project(anchor) + new Vector2(random.NextSingle() * 400 - 200, random.NextSingle() * 400 - 200);
 
                 var expected = Reference(view, mouse, PickRadius, bodies, id => boxes[id]);
-                var actual = EntityPicker.Pick(view, mouse, PickRadius, bodies, id => boxes[id], PadPx, MinPx);
+                var actual = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => boxes[id], PadPx, MinPx);
 
                 Assert.Equal(expected, actual);
             }
@@ -150,7 +150,7 @@ public class EntityPickerTests
         var asked = new List<int>();
         var mouse = view.Project(new Vector3(6f, 1f, 0f));
 
-        var hit = EntityPicker.Pick(view, mouse, PickRadius, bodies, id => { asked.Add(id); return box; }, PadPx, MinPx);
+        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => { asked.Add(id); return box; }, PadPx, MinPx);
 
         Assert.Equal(new PickHit(2, 0f), hit);
         Assert.Equal(new[] { 2 }, asked);
@@ -165,5 +165,25 @@ public class EntityPickerTests
 
         Assert.Equal(3f, corner.X, 4);
         Assert.Equal(-3f, corner.Z, 4);
+    }
+
+    [Fact]
+    public void OnlyTheNearestCoveringBodyIsMeasured()
+    {
+        var view = View(new Vector3(0, 2, 12), new Vector3(0, 2, 0));
+        var box = new Aabb(new Vector3(-0.3f, 0, -0.3f), new Vector3(0.6f, 1.8f, 0.6f));
+        var bodies = new List<PickBody>
+        {
+            new(1, new Vector3(0, 0, -4), 0f, BoundOf(box)),
+            new(2, new Vector3(0, 0, 4), 0f, BoundOf(box)),
+            new(3, new Vector3(0, 0, 0), 0f, BoundOf(box)),
+        };
+        var asked = new List<int>();
+        var mouse = view.Project(new Vector3(0f, 1f, 4f));
+
+        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => { asked.Add(id); return box; }, PadPx, MinPx);
+
+        Assert.Equal(new PickHit(2, 0f), hit);
+        Assert.Equal(new[] { 2 }, asked);
     }
 }

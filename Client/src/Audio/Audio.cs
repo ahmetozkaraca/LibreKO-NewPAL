@@ -15,16 +15,21 @@ public partial class Audio : Node
     private const int Pool3D = 48;
     private const int Pool2D = 12;
     private const float BgmFade = 2.0f;
+    private const double FinishGrace = 0.25;
+    private const double UnknownLength = 5.0;
     private static readonly StringName UiClickMeta = "uiclick";
 
     public static Audio? I { get; private set; }
 
     private readonly Dictionary<string, AudioStream> _streams = new();
-    private readonly Dictionary<int, int> _live = new();
+    private readonly SoundAdmission _admission = new();
+    private readonly VoiceSlots _slots3 = new();
+    private readonly List<AudioStream?> _streams3 = new();
+    private readonly VoiceSlots _slots2 = new();
+    private readonly Dictionary<AudioStream, double> _lengths = new();
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly List<AudioStreamPlayer3D> _pool3 = new();
     private readonly List<AudioStreamPlayer> _pool2 = new();
-    private readonly List<int> _sound3 = new();
-    private readonly List<int> _sound2 = new();
     private AudioStreamPlayer _bgmA = null!;
     private AudioStreamPlayer _bgmB = null!;
     private AudioStreamPlayer _ambience = null!;
@@ -33,6 +38,8 @@ public partial class Audio : Node
     private string _bgmFile = "";
     private float _fade;
     private Node3D? _listener;
+    private Vector3 _listenerPos;
+    private bool _hasListener;
 
     public string PlayingBgm => _bgmFile;
 
@@ -156,6 +163,9 @@ public partial class Audio : Node
 
     public override void _Process(double delta)
     {
+        _admission.BeginFrame();
+        _hasListener = _listener != null && GodotObject.IsInstanceValid(_listener);
+        if (_hasListener) _listenerPos = _listener!.GlobalPosition;
         if (_bgmFile.Length == 0 && _fade <= 0f) return;
         float dt = (float)delta;
         var rising = _bgmUseA ? _bgmA : _bgmB;
@@ -191,61 +201,50 @@ public partial class Audio : Node
 
     private void Play3DInternal(int soundId, SoundCatalog.Entry e, Vector3 pos)
     {
-        if (_listener != null && GodotObject.IsInstanceValid(_listener)
-            && _listener.GlobalPosition.DistanceSquaredTo(pos) > MaxAudible * MaxAudible)
-            return;
-        if (!Reserve(soundId, e.Instances)) return;
-        int slot = Take3D();
-        if (slot < 0) { Release(soundId); return; }
-        var stream = Stream(e.File, looping: false);
-        if (stream == null) { Release(soundId); return; }
+        if (_hasListener && _listenerPos.DistanceSquaredTo(pos) > MaxAudible * MaxAudible) return;
+        double now = _clock.Elapsed.TotalSeconds;
+        if (!_admission.Admit(soundId, e.Instances, now)) return;
+        int slot = Take3D(now);
+        var stream = slot < 0 ? null : Stream(e.File, looping: false);
+        if (stream == null) { _admission.Release(soundId); return; }
         var p = _pool3[slot];
-        p.Stream = stream;
+        if (_streams3[slot] != stream)
+        {
+            _streams3[slot] = stream;
+            p.Stream = stream;
+        }
         p.GlobalPosition = pos;
-        _sound3[slot] = soundId;
+        _slots3.Occupy(slot, soundId, now + LengthOf(stream) + FinishGrace);
         p.Play();
     }
 
     private void Play2DInternal(int soundId, SoundCatalog.Entry e, string bus)
     {
-        if (!Reserve(soundId, e.Instances)) return;
-        int slot = Take2D();
-        if (slot < 0) { Release(soundId); return; }
-        var stream = Stream(e.File, looping: false);
-        if (stream == null) { Release(soundId); return; }
+        double now = _clock.Elapsed.TotalSeconds;
+        if (!_admission.Admit(soundId, e.Instances, now)) return;
+        int slot = Take2D(now);
+        var stream = slot < 0 ? null : Stream(e.File, looping: false);
+        if (stream == null) { _admission.Release(soundId); return; }
         var p = _pool2[slot];
         p.Stream = stream;
         p.Bus = bus;
-        _sound2[slot] = soundId;
+        _slots2.Occupy(slot, soundId, now + LengthOf(stream) + FinishGrace);
         p.Play();
     }
 
-    private bool Reserve(int soundId, int cap)
+    private double LengthOf(AudioStream stream)
     {
-        _live.TryGetValue(soundId, out int n);
-        if (n >= cap) return false;
-        _live[soundId] = n + 1;
-        return true;
+        if (_lengths.TryGetValue(stream, out double length)) return length;
+        length = stream.GetLength();
+        if (length <= 0) length = UnknownLength;
+        _lengths[stream] = length;
+        return length;
     }
 
-    private void Release(int soundId)
+    private int Take3D(double now)
     {
-        if (_live.TryGetValue(soundId, out int n))
-            _live[soundId] = Mathf.Max(0, n - 1);
-    }
-
-    private void OnFinished(List<int> sounds, int slot)
-    {
-        if (sounds[slot] == 0) return;
-        Release(sounds[slot]);
-        sounds[slot] = 0;
-    }
-
-    private int Take3D()
-    {
-        for (int i = 0; i < _pool3.Count; i++)
-            if (!_pool3[i].Playing) { OnFinished(_sound3, i); return i; }
-        if (_pool3.Count >= Pool3D) return -1;
+        int free = _slots3.Take(now, _admission);
+        if (free >= 0 || _pool3.Count >= Pool3D) return free;
         var np = new AudioStreamPlayer3D
         {
             Bus = BusSfx,
@@ -254,24 +253,22 @@ public partial class Audio : Node
             AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
         };
         AddChild(np);
-        int slot = _pool3.Count;
-        np.Finished += () => OnFinished(_sound3, slot);
+        int slot = _slots3.Add();
+        np.Finished += () => _admission.Release(_slots3.Free(slot));
         _pool3.Add(np);
-        _sound3.Add(0);
+        _streams3.Add(null);
         return slot;
     }
 
-    private int Take2D()
+    private int Take2D(double now)
     {
-        for (int i = 0; i < _pool2.Count; i++)
-            if (!_pool2[i].Playing) { OnFinished(_sound2, i); return i; }
-        if (_pool2.Count >= Pool2D) return -1;
+        int free = _slots2.Take(now, _admission);
+        if (free >= 0 || _pool2.Count >= Pool2D) return free;
         var np = new AudioStreamPlayer { Bus = BusUi };
         AddChild(np);
-        int slot = _pool2.Count;
-        np.Finished += () => OnFinished(_sound2, slot);
+        int slot = _slots2.Add();
+        np.Finished += () => _admission.Release(_slots2.Free(slot));
         _pool2.Add(np);
-        _sound2.Add(0);
         return slot;
     }
 

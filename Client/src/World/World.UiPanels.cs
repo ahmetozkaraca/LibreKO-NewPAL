@@ -29,6 +29,7 @@ public partial class World
 
     private MiniMap _miniMap = null!;
     private readonly List<MiniMap.Blip> _blipScratch = new();
+    private readonly HashSet<int> _blipParty = new();
     private const float QuestTargetBlipRadius = 4.5f;
     private Label _kcLabel = null!;
 
@@ -137,6 +138,9 @@ public partial class World
         bool wholeZone = _fullMapShown;
         if (!wholeZone && !_miniMap.IsVisibleInTree()) return;
         _blipScratch.Clear();
+        _blipParty.Clear();
+        var party = Net.I.Party;
+        for (int i = 0; i < party.Count; i++) _blipParty.Add(party[i].CharId);
         float reach = _miniMap.ViewRadius;
         foreach (var kv in _ents)
         {
@@ -145,7 +149,7 @@ public partial class World
             float kx = e.KoX, kz = e.KoZ;
             bool questTarget = e.IsNpc && !e.Dead && _questTargetNpcs.Contains(e.NpcId);
             bool selected = kv.Key == _selectedId;
-            bool edge = questTarget || selected || IsPartyMember(kv.Key);
+            bool edge = questTarget || selected || _blipParty.Contains(kv.Key);
             if (!wholeZone && !edge && (Mathf.Abs(kx - _myKoX) > reach || Mathf.Abs(kz - _myKoZ) > reach))
                 continue;
             Color col;
