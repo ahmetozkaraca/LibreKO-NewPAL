@@ -517,7 +517,7 @@ public sealed class PhantomCrowd(
         if (pace <= 0f) return;
         var step = PhantomWalker.Step(session.X, session.Z, phantom.TargetX, phantom.TargetZ, stride * pace);
         byte echo = phantom.Moving ? WorldMovementService.MoveEchoMove : WorldMovementService.MoveEchoStart;
-        short speed = (short)(settings.Value.AntiCheat.Movement.RunSpeed * pace * WorldMovementService.PositionScale);
+        short speed = (short)(settings.Value.AntiCheat.Movement.RunSpeed * WorldMovementService.PositionScale);
         if (step.Arrived)
         {
             echo = WorldMovementService.MoveEchoFinish;
