@@ -1,4 +1,5 @@
-﻿﻿using Godot;
+﻿using System.Collections.Generic;
+using Godot;
 using LibreKO.Domain;
 
 namespace LibreKO;
@@ -11,19 +12,33 @@ public static class WeaponBones
 
     public static int For(Skeleton3D skel, bool right, int itemId)
     {
-        if (!right && ItemData.Get(itemId)?.Kind == ItemData.Kind.Shield)
-            return Find(skel, LeftForearm);
-
-        int wrist = Find(skel, right ? RightWrist : LeftWrist);
-        if (wrist < 0) return -1;
-        var kids = skel.GetBoneChildren(wrist);
-        return kids.Length > 0 ? kids[0] : wrist;
+        int count = skel.GetBoneCount();
+        var names = new string[count];
+        var parents = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            names[i] = skel.GetBoneName(i);
+            parents[i] = skel.GetBoneParent(i);
+        }
+        return For(names, parents, right, itemId);
     }
 
-    private static int Find(Skeleton3D skel, string key)
+    public static int For(IReadOnlyList<string> names, IReadOnlyList<int> parents, bool right, int itemId)
     {
-        for (int i = 0; i < skel.GetBoneCount(); i++)
-            if (skel.GetBoneName(i).Replace(" ", "").ToLower() == key) return i;
+        if (!right && ItemData.Get(itemId)?.Kind == ItemData.Kind.Shield)
+            return Find(names, LeftForearm);
+
+        int wrist = Find(names, right ? RightWrist : LeftWrist);
+        if (wrist < 0) return -1;
+        for (int i = 0; i < parents.Count; i++)
+            if (parents[i] == wrist) return i;
+        return wrist;
+    }
+
+    private static int Find(IReadOnlyList<string> names, string key)
+    {
+        for (int i = 0; i < names.Count; i++)
+            if (names[i].Replace(" ", "").ToLower() == key) return i;
         return -1;
     }
 }

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using Godot;
+using LibreKO.Crowd;
 
 namespace LibreKO;
 
@@ -15,13 +16,12 @@ public partial class World
 
     private sealed class Ent
     {
+        public int Id;
         public Node3D Body = null!;
+        public Node3D? Rig;
         public Skeleton3D? Skeleton;
-        public StaticBody3D? Collider;
         public Label3D? NameTag;
         public PlateStack? Plate;
-        public Node3D? HpBar;
-        public MeshInstance3D? HpFill;
         public Node3D? IndicatorFx;
         public string IndicatorName = "";
         public Node3D? RoleFx;
@@ -76,8 +76,6 @@ public partial class World
         public AttachmentTier Tier;
         public bool TierStale;
         public int LodSlot;
-        public bool NameShown;
-        public bool HpShown;
         public float Alpha = 1f;
         public bool Parked;
         public string? StepClip;
@@ -86,6 +84,15 @@ public partial class World
         public int StepPhase;
         public int StrikeTarget = -1;
         public double AnimAccum;
+        public float Scale = 1f;
+        public CrowdModel? CrowdModel;
+        public int CrowdSlot = -1;
+        public readonly List<int> CrowdBuckets = new();
+        public readonly CrowdAnimator Motion = new();
+        public int CrowdFrame = -1;
+        public bool WantDetailed;
+        public bool BodyStale;
+        public double TierChangedAt = double.NegativeInfinity;
 
         public bool AnimPaused => Rate == AnimationRate.Paused;
     }
@@ -112,7 +119,6 @@ public partial class World
     private float _spawnFocusX, _spawnFocusZ;
     private ulong _entityFrame;
 
-    private const float NameTagDist = 10f;
     private void OnSpawn(EntitySnapshot info)
     {
         if (info.Id == _myId)
@@ -197,7 +203,7 @@ public partial class World
     {
         if (_ents.ContainsKey(id)) return true;
         pending.Paths ??= SpawnPaths(pending.Info);
-        if (!ScenesReady(pending.Paths)) return false;
+        if (!ScenesReady(pending.Paths) || CrowdPending(pending.Info)) return false;
         BuildEntity(pending.Info);
         return true;
     }
@@ -215,6 +221,11 @@ public partial class World
         Diag.Slow($"model load {label} model={info.ModelId} race={info.Race}", loadWatch);
         float lift = scene != null || mapObject ? 0f : CapsuleHalf;
         var pos = GroundFor(info.X, info.Z, info.Y, lift, out bool grounded);
+        if (scene != null && TryBuildCrowdEntity(info, scene, label, pos, grounded))
+        {
+            Diag.Slow($"crowd entity {label} model={info.ModelId} npc={info.IsNpc}", watch);
+            return;
+        }
 
         Node3D body;
         AnimationPlayer? anim = null;
@@ -256,23 +267,36 @@ public partial class World
                 AttachHandFx(body, info.Gear, info.Race, _zone);
             }
         }
-        ApplyEntityRenderCost(body);
+        ApplyEntityRenderCost(body, ShadowsFor(info.Id));
 
         string modelStem = mapObject ? MapObjectStem
             : scene == null ? "(capsule fallback)"
             : info.IsNpc ? (_mobIndex != null && _mobIndex.TryGetValue(info.ModelId, out var ms) ? ms + ".glb" : "(model)")
             : "(race rig)";
-        var radii = BodyRadii(body);
+        var ent = NewEnt(info, body, pos, grounded, lift, scene != null ? spawnYaw : 0f, modelStem);
+        (ent.Radius, ent.BoundRadius) = RadiiOf(BodyBounds(body));
+        ent.Anim = anim;
+        ent.WingAnims = wingAnims;
+        ent.Flinch = flinch;
+        ent.Skeleton = scene != null ? FindFirst<Skeleton3D>(body) : null;
+        ent.DefaultParts = defaultParts;
+        _ents[info.Id] = ent;
+        FinishEntity(ent, info, body);
+        Diag.Slow($"entity {label} model={info.ModelId} npc={info.IsNpc}", watch);
+    }
+
+    private static Ent NewEnt(EntitySnapshot info, Node3D body, Vector3 pos, bool grounded, float lift, float yaw,
+                              string modelStem)
+    {
         int lodSlot = (int)((uint)info.Id % EntityLod.PassSlots);
-        var ent = new Ent
+        return new Ent
         {
-            Body = body, Anim = anim, WingAnims = wingAnims, Flinch = flinch,
-            Skeleton = scene != null ? FindFirst<Skeleton3D>(body) : null,
-            Pos = pos, Yaw = scene != null ? spawnYaw : 0f,
+            Id = info.Id, Body = body,
+            Pos = pos, Yaw = yaw,
             Target = pos, HasTarget = true, Grounded = grounded, Speed = 0f, Lift = lift,
             KoX = info.X, KoZ = info.Z, KoY = info.Y,
             IsNpc = info.IsNpc, IsMonster = info.IsMonster, Attackable = info.Attackable,
-            Name = label, Level = info.Level, Radius = radii.Footprint, BoundRadius = radii.Bound,
+            Name = EntityLabel(info), Level = info.Level,
             ModelId = info.ModelId, Size = info.Size, Nation = info.Nation,
             NpcId = info.NpcId, NpcType = info.NpcType,
             Race = info.Race, Face = info.Face, Hair = info.Hair,
@@ -280,13 +304,15 @@ public partial class World
             KnightsId = info.KnightsId, ClanGrade = info.ClanGrade,
             IsGm = info.IsGm, HelmetHidden = info.HelmetHidden,
             Gear = info.Gear.Length > 0 ? (int[])info.Gear.Clone() : System.Array.Empty<int>(),
-            DefaultParts = defaultParts,
             SpawnX = info.X, SpawnZ = info.Z, SpawnY = info.Y, SpawnDir = info.Dir,
-            ModelStem = modelStem, TargetYaw = spawnYaw,
+            ModelStem = modelStem, TargetYaw = yaw,
             LodSlot = lodSlot,
             AnimAccum = EntityLod.ThrottledStep * lodSlot / EntityLod.PassSlots,
         };
-        _ents[info.Id] = ent;
+    }
+
+    private void FinishEntity(Ent ent, EntitySnapshot info, Node3D body)
+    {
         ApplyGmFx(info.Id, Net.I.GmFxVisible(info.Id, info.IsGm));
         RefreshEntityCollision(ent);
         if (!info.IsNpc)
@@ -316,7 +342,6 @@ public partial class World
         if (ent.Gathering && !info.Dead) BeginRemoteGather(info.Id, ent.GatherFishing);
         RefreshNpcQuestMarker(ent);
         AttachPendingStall(info.Id);
-        Diag.Slow($"entity {label} model={info.ModelId} npc={info.IsNpc}", watch);
     }
 
     private static string EntityLabel(EntitySnapshot info) =>
@@ -334,23 +359,16 @@ public partial class World
         e.Flinch?.Stop();
         if (settled) e.Hp = 0;
         RefreshEntityCollision(e);
-        double len = PlayActionOn(e.Anim, DeathClips);
-        e.ActionUntil = Now() + Mathf.Max((float)len, 3.0f);
+        double now = Now();
+        var crowd = CrowdDeckOf(e, now);
+        double len = e.Anim != null ? PlayActionOn(new PlayerDeck(e.Anim), DeathClips)
+            : crowd is { } deck ? PlayActionOn(deck, DeathClips) : 0;
+        e.ActionUntil = now + Mathf.Max((float)len, 3.0f);
         e.ActionRank = ActionRankDeath;
         e.ActionClip = "dead";
-        if (settled && e.Anim != null && len > 0) e.Anim.Advance(len);
-    }
-
-    private static readonly Dictionary<float, CapsuleShape3D> BlockerShapes = new();
-
-    private static StaticBody3D AttachBodyCollider(Node3D body, float radius, float lift)
-    {
-        if (!BlockerShapes.TryGetValue(radius, out var shape))
-            BlockerShapes[radius] = shape = CapsuleShape(radius);
-        var collider = new StaticBody3D { CollisionMask = 0 };
-        collider.AddChild(BodyCapsule(shape, lift));
-        body.AddChild(collider);
-        return collider;
+        if (!settled || len <= 0) return;
+        if (e.Anim != null) e.Anim.Advance(len);
+        else if (crowd != null) e.Motion.Skip(len);
     }
 
     public System.Collections.Generic.List<string> MapObjectReport()
@@ -370,17 +388,7 @@ public partial class World
     private static bool BlocksMovement(Ent e) =>
         !e.Dead && (e.IsNpc ? e.NpcType == NpcTypes.Scarecrow : e.Attackable);
 
-    private static void RefreshEntityCollision(Ent e)
-    {
-        bool blocks = BlocksMovement(e);
-        if (e.Collider == null)
-        {
-            if (!blocks || !GodotObject.IsInstanceValid(e.Body)) return;
-            e.Collider = AttachBodyCollider(e.Body, e.IsNpc ? e.Radius : PlayerCapsuleRadius, e.Lift);
-        }
-        if (!GodotObject.IsInstanceValid(e.Collider)) return;
-        e.Collider.CollisionLayer = blocks ? BlockerCollisionLayer : 0u;
-    }
+    private void RefreshEntityCollision(Ent e) => _blockersDue = true;
 
     private const float MoveFacingEpsSq = 0.04f;
     private const float MoveFacingWarpSq = 900f;
@@ -404,13 +412,19 @@ public partial class World
     private static void SetEntityPosition(Ent e, Vector3 pos)
     {
         e.Pos = pos;
-        e.Body.Position = pos;
+        e.BodyStale = true;
     }
 
     private static void SetEntityYaw(Ent e, float yawDegrees)
     {
         e.Yaw = yawDegrees;
-        e.Body.RotationDegrees = new Vector3(0, yawDegrees, 0);
+        e.BodyStale = true;
+    }
+
+    private static void FlushBody(Ent e)
+    {
+        e.Body.Transform = new Transform3D(Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(e.Yaw), 0f)), e.Pos);
+        e.BodyStale = false;
     }
 
     private static void FaceEntity(Ent e, float yawDegrees, bool immediate)
@@ -512,21 +526,25 @@ public partial class World
         !e.Dead && e.HasTarget && e.Speed > 0.1f
         && e.Pos.DistanceTo(e.Target) > MoveArriveEps;
 
-    private const float EntityRenderDist = 160f;
     private const float EntityRenderFade = 30f;
+    private const int ReapPerFrame = 8;
 
     private void ReapplyEntityRanges()
     {
-        foreach (var e in _ents.Values) ApplyEntityRenderCost(e.Body);
-        _parked.ForEach(e => ApplyEntityRenderCost(e.Body));
+        foreach (var e in _ents.Values) ApplyEntityRenderCost(e.Body, ShadowsFor(e.Id));
+        _parked.ForEach(e => ApplyEntityRenderCost(e.Body, ShadowsFor(e.Id)));
     }
 
-    private static void ApplyEntityRenderCost(Node3D body)
+    private static bool ShadowsFor(int id) =>
+        CrowdSettings.CharacterShadows == ShadowCasters.All
+        || (CrowdSettings.CharacterShadows == ShadowCasters.Party && IsPartyMember(id));
+
+    private static void ApplyEntityRenderCost(Node3D body, bool shadows)
     {
         foreach (var mi in FindAll<MeshInstance3D>(body))
         {
-            mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-            mi.VisibilityRangeEnd = EntityRenderDist * Config.ViewDistance;
+            mi.CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
+            mi.VisibilityRangeEnd = CrowdSettings.CharacterDistance;
             mi.VisibilityRangeEndMargin = EntityRenderFade;
             mi.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
         }
@@ -535,14 +553,27 @@ public partial class World
     private void TickEntities(float dt, double now, Vector3 selfPos, Vector3 camPos, Vector3 camForward)
     {
         _entityFrame++;
-        float nameDist2 = NameTagDist * NameTagDist;
-        float renderDist = EntityRenderDist * Config.ViewDistance;
+        CrowdFrame(now, selfPos);
+        float nameDist2 = CrowdSettings.NameplateDistance * CrowdSettings.NameplateDistance;
+        float renderDist = CrowdSettings.CharacterDistance;
+        var poses = _crowd != null ? _crowd.Entities : Span<float>.Empty;
+        int players = 0, detailed = 0, crowd = 0;
         foreach (var e in _ents.Values)
         {
             if (e.HasTarget && e.Speed > 0f && !e.Dead && e.Pos != e.Target)
                 SetEntityPosition(e, e.Pos.MoveToward(e.Target, e.Speed * dt));
 
             if (e.Yaw != e.TargetYaw) TickEntityFacing(e, dt);
+            bool nodes = NodeVisual(e);
+            if (!e.IsNpc) players++;
+            if (nodes) detailed++;
+            else crowd++;
+            if (e.BodyStale)
+            {
+                if (nodes) FlushBody(e);
+                else SyncCrowdBody(e, selfPos);
+            }
+            if (e.Anim != null && !GodotObject.IsInstanceValid(e.Anim)) e.Anim = null;
 
             var toEntity = e.Pos - camPos;
             float camDist2 = toEntity.LengthSquared();
@@ -554,8 +585,8 @@ public partial class World
 
             if (e.NameTag != null) UpdateEntityPlate(e, e.Pos.DistanceSquaredTo(selfPos) <= nameDist2);
 
-            if (e.Anim == null || e.AnimPaused) continue;
-            if (!e.Dead && now >= e.ActionUntil)
+            bool animates = e.Anim != null ? !e.AnimPaused : InCrowd(e);
+            if (animates && !e.Dead && now >= e.ActionUntil)
             {
                 if (e.ActionClip != null) { e.ActionClip = null; e.Clip = null; }
                 bool moving = EntityMoving(e);
@@ -563,27 +594,29 @@ public partial class World
                     ? e.Backwards ? "walk_reverse" : e.Speed >= RunThreshold ? "run" : "walk"
                     : e.Sitting ? "sit" : "idle", now);
             }
-            if (e.Rate == AnimationRate.Full) continue;
+            if (e.CrowdSlot >= 0) WriteCrowdPose(e, now, poses);
+            if (e.Anim == null || e.AnimPaused || e.Rate == AnimationRate.Full) continue;
             e.AnimAccum += dt;
-            if (e.AnimAccum < EntityLod.StepFor(e.Rate)) continue;
+            if (e.Rate == AnimationRate.OffScreen || e.AnimAccum < EntityLod.ThrottledStep) continue;
             e.Anim.Advance(e.AnimAccum);
             AdvanceWings(e, e.AnimAccum);
             e.AnimAccum = 0;
         }
+        BlockerTick(now, selfPos);
+        SubmitCrowd();
+        CrowdStats.NearbyPlayers = players;
+        CrowdStats.DetailedCharacters = detailed;
+        CrowdStats.CrowdCharacters = crowd;
     }
 
     private static void UpdateEntityPlate(Ent e, bool near)
     {
-        if (near != e.NameShown)
-        {
-            e.NameShown = near;
-            if (e.Plate != null) e.Plate.SetVisible(near);
-            else e.NameTag!.Visible = near;
-        }
+        if (e.Plate == null) return;
+        var filter = PlateFilter.Current;
+        bool nameShown = PlateRules.ShowsName(PlateRules.KindOf(e.IsNpc, e.IsMonster, e.Attackable), near, filter);
         bool hpShown = near && !e.Dead;
-        if (e.HpBar == null || hpShown == e.HpShown) return;
-        e.HpShown = hpShown;
-        e.HpBar.Visible = hpShown;
+        if (!nameShown && !hpShown) return;
+        e.Plate.Drive(e.Pos, e.Alpha >= StealthCullAlpha ? e.Alpha : 0f, nameShown, hpShown);
     }
 
     private static void UpdateEntityAnimRate(Ent e, float camDist2, bool inView, float renderDist)
@@ -591,6 +624,12 @@ public partial class World
         if (e.Anim == null) return;
         var rate = EntityLod.RateFor(camDist2, inView, renderDist, e.Rate);
         if (rate == e.Rate) return;
+        if (rate == AnimationRate.Full && e.AnimAccum > 0)
+        {
+            e.Anim.Advance(e.AnimAccum);
+            AdvanceWings(e, e.AnimAccum);
+            e.AnimAccum = 0;
+        }
         e.Rate = rate;
         SyncAnimActive(e);
     }
@@ -713,6 +752,11 @@ public partial class World
 
     private void RedressEntity(Ent e)
     {
+        if (e.CrowdSlot >= 0)
+        {
+            ApplyCrowdLook(e);
+            if (e.Rig == null) e.HitFxBox = ScaledBounds(e.CrowdModel!, e.Scale);
+        }
         if (e.Anim == null || e.DefaultParts.Count == 0)
             return;
         RestorePartDefaults(e.Body, e.DefaultParts);
@@ -723,7 +767,7 @@ public partial class World
         System.Array.Clear(e.WingClips);
         AttachHandFx(e.Body, e.Gear, e.Race, _zone);
         RearmWornLook(e.Body, e.Gear);
-        ApplyEntityRenderCost(e.Body);
+        ApplyEntityRenderCost(e.Body, ShadowsFor(e.Id));
         e.HitFxBox = null;
         e.TierStale = true;
     }
@@ -757,12 +801,13 @@ public partial class World
     {
         if (_parked.Count == 0) return;
         _parkedExpired.Clear();
-        _parked.TakeExpired(now, _parkedExpired);
+        _parked.TakeExpired(now, _parkedExpired, ReapPerFrame);
         foreach (var e in _parkedExpired) DisposeEntity(e);
     }
 
-    private static void DisposeEntity(Ent e)
+    private void DisposeEntity(Ent e)
     {
+        ReleaseCrowd(e);
         ForgetAnimations(e.Anim);
         ForgetAnimations(e.RigAnim);
         if (e.WingAnims != null)
@@ -800,6 +845,7 @@ public partial class World
         e.TargetYaw = info.IsNpc ? SpawnYaw(info) : 180f - info.Dir;
         SetEntityYaw(e, e.TargetYaw);
         if (e.NameTag != null) e.NameTag.Modulate = NameColor(info);
+        e.Plate?.Refresh();
         e.Plate?.SetClan(info.ClanName);
         e.Plate?.SetTitle(TitleTextOf(info.TitleId));
         if (!info.IsNpc)
@@ -844,43 +890,11 @@ public partial class World
         if (e.Body.Visible != shown) e.Body.Visible = shown;
     }
 
-    private const float EntHpBarW = 0.9f, EntHpBarH = 0.075f;
-    private const float EntHpBarLift = 0.18f;
-    private const string HpBarShader = "hp_bar";
-    private static readonly Color HpBarBackColor = new(0, 0, 0, 0.55f);
-    private static readonly Color HpBarFillColor = new(0.85f, 0.16f, 0.14f);
-    private static readonly StringName HpBarFillParam = new("fill");
-    private static QuadMesh? _hpBarMesh;
-    private static ShaderMaterial? _hpBarMaterial;
-
-    private static MeshInstance3D HpBarQuad() => new()
+    private static void UpdateEntHpBar(Ent e)
     {
-        Mesh = _hpBarMesh ??= new QuadMesh { Size = new Vector2(EntHpBarW, EntHpBarH) },
-        MaterialOverride = _hpBarMaterial ??= HpBarMaterial(),
-        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-    };
-
-    private static ShaderMaterial HpBarMaterial()
-    {
-        var material = Shaders.Material(HpBarShader);
-        material.SetShaderParameter("back_color", HpBarBackColor);
-        material.SetShaderParameter("fill_color", HpBarFillColor);
-        return material;
-    }
-
-    private void UpdateEntHpBar(Ent e)
-    {
-        if (e.NameTag == null || e.MaxHp <= 0) return;
+        if (e.Plate == null || e.MaxHp <= 0) return;
         if (e.IsNpc && !e.Attackable) return;
-        if (e.HpBar == null)
-        {
-            e.HpFill = HpBarQuad();
-            e.HpBar = new Node3D { Position = e.NameTag.Position + new Vector3(0, EntHpBarLift, 0), Visible = false };
-            e.HpBar.AddChild(e.HpFill);
-            e.Body.AddChild(e.HpBar);
-            e.HpShown = false;
-        }
-        e.HpFill!.SetInstanceShaderParameter(HpBarFillParam, Mathf.Clamp(e.Hp / (float)e.MaxHp, 0f, 1f));
+        e.Plate.SetHp(e.Hp / (float)e.MaxHp);
     }
 
     private void ApplyEntityTitle(Ent ent, int titleId)
@@ -965,7 +979,11 @@ public partial class World
         }
     }
 
-    private static (float Footprint, float Bound) BodyRadii(Node3D body)
+    private const float DefaultFootprint = 0.9f, DefaultBound = 1.0f;
+    private const float FootprintMin = 0.45f, FootprintMax = 6f;
+    private const float BoundMin = 0.7f, BoundMax = 10f;
+
+    private static Aabb? BodyBounds(Node3D body)
     {
         Aabb? merged = null;
 
@@ -982,10 +1000,15 @@ public partial class World
         }
 
         Walk(body);
-        if (!merged.HasValue) return (0.9f, 1.0f);
-        var s = merged.Value.Size;
-        return (Mathf.Clamp(Mathf.Max(s.X, s.Z) * 0.5f, 0.45f, 6f),
-                Mathf.Clamp(s.Length() * 0.5f, 0.7f, 10f));
+        return merged;
+    }
+
+    private static (float Footprint, float Bound) RadiiOf(Aabb? bounds)
+    {
+        if (bounds is not { } box) return (DefaultFootprint, DefaultBound);
+        var s = box.Size;
+        return (Mathf.Clamp(Mathf.Max(s.X, s.Z) * 0.5f, FootprintMin, FootprintMax),
+                Mathf.Clamp(s.Length() * 0.5f, BoundMin, BoundMax));
     }
 
     private Color PlayerNameColor(int nation) =>

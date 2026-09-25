@@ -26,7 +26,6 @@ public static class EntityLod
     public const float AnimFullRange = 45f;
     public const float AnimPauseHysteresis = 12f;
     public const double ThrottledStep = 0.1;
-    public const double OffScreenStep = 0.2;
 
     public const float ViewConeCos = 0.26f;
     public const float ViewMargin = 1f;
@@ -45,12 +44,9 @@ public static class EntityLod
     {
         float pause = current == AnimationRate.Paused ? renderDistance - AnimPauseHysteresis : renderDistance;
         if (pause <= 0f || distanceSq > pause * pause) return AnimationRate.Paused;
-        if (distanceSq > AnimFullRange * AnimFullRange) return AnimationRate.Throttled;
-        return inView ? AnimationRate.Full : AnimationRate.OffScreen;
+        if (!inView) return AnimationRate.OffScreen;
+        return distanceSq > AnimFullRange * AnimFullRange ? AnimationRate.Throttled : AnimationRate.Full;
     }
-
-    public static double StepFor(AnimationRate rate) =>
-        rate == AnimationRate.OffScreen ? OffScreenStep : ThrottledStep;
 
     public static bool InView(Vector3 toEntity, Vector3 cameraForward, float radius) =>
         toEntity.Dot(cameraForward) >= toEntity.Length() * ViewConeCos - radius - ViewMargin;

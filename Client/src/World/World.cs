@@ -48,6 +48,7 @@ public partial class World : Node3D, IWorldContext
         if (!await LoadStep("Preparing…", 0.04f, "Lighting and sky")) return;
 
         BuildEnvironment();
+        CrowdInit();
         Config.ApplyGraphicsToViewport();
         Cape.Enabled = Config.Capes;
         Config.GraphicsChanged += OnGraphicsChanged;
@@ -358,6 +359,7 @@ public partial class World : Node3D, IWorldContext
     {
         HudLayout.EditMode = false;
         GameCursor.Disable();
+        CrowdDispose();
         Net.I.EntitySpawnEvent -= OnSpawn;
         Net.I.EntityMoveEvent -= OnMove;
         Net.I.EntityRotateEvent -= OnRotate;

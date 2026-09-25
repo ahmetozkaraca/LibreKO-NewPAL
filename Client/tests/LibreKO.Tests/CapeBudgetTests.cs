@@ -7,10 +7,14 @@ namespace LibreKO.Tests;
 
 public class CapeBudgetTests
 {
-    private static bool[] Choose(params ClothCandidate[] candidates)
+    private const int Quota = 10;
+
+    private static bool[] Choose(params ClothCandidate[] candidates) => Choose(Quota, candidates);
+
+    private static bool[] Choose(int quota, params ClothCandidate[] candidates)
     {
         var simulate = new bool[candidates.Length];
-        CapeBudget.Choose(candidates, simulate, new List<int>());
+        CapeBudget.Choose(candidates, quota, simulate, new List<int>());
         return simulate;
     }
 
@@ -20,14 +24,14 @@ public class CapeBudgetTests
     [Fact]
     public void OnlyTheNearestCapesAreSimulated()
     {
-        var candidates = Enumerable.Range(1, CapeBudget.MaxSimulated + 3)
+        var candidates = Enumerable.Range(1, Quota + 3)
             .Select(i => At(i))
             .Reverse()
             .ToArray();
 
         var simulate = Choose(candidates);
 
-        Assert.Equal(CapeBudget.MaxSimulated, simulate.Count(s => s));
+        Assert.Equal(Quota, simulate.Count(s => s));
         Assert.False(simulate[0]);
         Assert.True(simulate[^1]);
     }
@@ -61,7 +65,7 @@ public class CapeBudgetTests
     [Fact]
     public void ARunningCapeIsNotBumpedByOneBarelyCloser()
     {
-        var candidates = Enumerable.Range(1, CapeBudget.MaxSimulated - 1).Select(i => At(i)).ToList();
+        var candidates = Enumerable.Range(1, Quota - 1).Select(i => At(i)).ToList();
         candidates.Add(At(15f, active: true));
         candidates.Add(At(14.5f));
 
@@ -74,13 +78,13 @@ public class CapeBudgetTests
     [Fact]
     public void TheLocalCapeKeepsSimulatingInACrowd()
     {
-        var candidates = Enumerable.Range(1, CapeBudget.MaxSimulated + 5).Select(i => At(i * 0.5f)).ToList();
+        var candidates = Enumerable.Range(1, Quota + 5).Select(i => At(i * 0.5f)).ToList();
         candidates.Add(At(CapeBudget.Range * 0.5f, priority: true));
 
         var simulate = Choose(candidates.ToArray());
 
         Assert.True(simulate[^1]);
-        Assert.Equal(CapeBudget.MaxSimulated, simulate.Count(s => s));
+        Assert.Equal(Quota, simulate.Count(s => s));
     }
 
     [Fact]
@@ -89,5 +93,14 @@ public class CapeBudgetTests
         var simulate = Choose(At(3f, eligible: false, priority: true), At(5f));
 
         Assert.Equal(new[] { false, true }, simulate);
+    }
+
+    [Fact]
+    public void TheQuotaFollowsTheSetting()
+    {
+        var candidates = Enumerable.Range(1, 6).Select(i => At(i)).ToArray();
+
+        Assert.Equal(3, Choose(3, candidates).Count(s => s));
+        Assert.Empty(Choose(0, candidates).Where(s => s));
     }
 }

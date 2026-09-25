@@ -51,9 +51,16 @@ public partial class World
     {
         if (scale <= 0f) scale = 1f;
         var body = new Node3D();
-
-        var visual = new Node3D { Name = ModelNodeName, Scale = new Vector3(scale, scale, scale) };
+        var (visual, anim) = MakeRig(scene, scale);
         body.AddChild(visual);
+        body.AddChild(NameLabel(name, ModelTopY(visual) * scale + NameLift));
+        return (body, anim);
+    }
+
+    private static (Node3D Visual, AnimationPlayer? Anim) MakeRig(PackedScene scene, float scale)
+    {
+        if (scale <= 0f) scale = 1f;
+        var visual = new Node3D { Name = ModelNodeName, Scale = new Vector3(scale, scale, scale) };
         var inst = scene.Instantiate<Node3D>();
         inst.RotationDegrees = new Vector3(0, 180, 0);
         visual.AddChild(inst);
@@ -62,9 +69,7 @@ public partial class World
         var anim = FindFirst<AnimationPlayer>(inst);
         if (anim != null)
             BindAnimations(anim, scene.ResourcePath.GetBaseName() + AnimMetaSuffix, BodyClipUse);
-
-        body.AddChild(NameLabel(name, ModelTopY(inst) * scale + 0.35f));
-        return (body, anim);
+        return (visual, anim);
     }
 
     private static void PrepareScene(PackedScene scene, Node instance)
@@ -209,19 +214,78 @@ public partial class World
         return [.. slots];
     }
 
-    private static string? AnimationNameAt(AnimationPlayer anim, int sourceIndex)
+    private interface IClipDeck
     {
-        if (TrackOf(anim) is { } track)
-            return track.Clips.ByIndex.TryGetValue(sourceIndex, out var exact) ? exact.Name : null;
-        var list = anim.GetAnimationList();
-        return sourceIndex > 0 && sourceIndex < list.Length ? list[sourceIndex].ToString() : null;
+        AnimClips? Clips { get; }
+        string Current { get; }
+        bool CurrentLoops { get; }
+        string LastLoop { get; }
+        bool Has(string name);
+        string? NameAt(int index);
+        string PlayTracked(string name, double blend, bool loop);
+        double? Length(string name);
+        void Queue(string name, double blend);
     }
 
+    private readonly struct PlayerDeck : IClipDeck
+    {
+        private readonly AnimationPlayer _anim;
+
+        public PlayerDeck(AnimationPlayer anim) => _anim = anim;
+
+        public AnimClips? Clips => TrackOf(_anim)?.Clips;
+
+        public string Current => _anim.CurrentAnimation;
+
+        public bool CurrentLoops
+        {
+            get
+            {
+                string current = Current;
+                return current.Length > 0 && _anim.GetAnimation(current) is { LoopMode: not Animation.LoopModeEnum.None };
+            }
+        }
+
+        public string LastLoop => TrackOf(_anim)?.Loop ?? "";
+
+        public bool Has(string name) => _anim.HasAnimation(name);
+
+        public string? NameAt(int index)
+        {
+            var list = _anim.GetAnimationList();
+            return index > 0 && index < list.Length ? list[index].ToString() : null;
+        }
+
+        public string PlayTracked(string name, double blend, bool loop) => World.PlayTracked(_anim, name, blend, loop);
+
+        public double? Length(string name) => _anim.GetAnimation(name)?.Length;
+
+        public void Queue(string name, double blend)
+        {
+            if (_anim.PlaybackDefaultBlendTime != blend) _anim.PlaybackDefaultBlendTime = blend;
+            _anim.Queue(name);
+        }
+    }
+
+    private static string? AnimationNameAt(AnimationPlayer anim, int sourceIndex) =>
+        AnimationNameAt(new PlayerDeck(anim), sourceIndex);
+
+    private static string? AnimationNameAt<T>(T deck, int sourceIndex) where T : IClipDeck =>
+        deck.Clips is { } clips
+            ? clips.ByIndex.TryGetValue(sourceIndex, out var exact) ? exact.Name : null
+            : deck.NameAt(sourceIndex);
+
     private static AnimMeta? AnimationMetaAt(AnimationPlayer anim, int sourceIndex) =>
-        TrackOf(anim) is { } track && track.Clips.ByIndex.TryGetValue(sourceIndex, out var meta) ? meta : null;
+        AnimationMetaAt(new PlayerDeck(anim), sourceIndex);
+
+    private static AnimMeta? AnimationMetaAt<T>(T deck, int sourceIndex) where T : IClipDeck =>
+        deck.Clips is { } clips && clips.ByIndex.TryGetValue(sourceIndex, out var meta) ? meta : null;
 
     private static AnimMeta? AnimationMetaFor(AnimationPlayer anim, string name) =>
-        TrackOf(anim) is { } track && track.Clips.ByName.TryGetValue(name, out var meta) ? meta : null;
+        AnimationMetaFor(new PlayerDeck(anim), name);
+
+    private static AnimMeta? AnimationMetaFor<T>(T deck, string name) where T : IClipDeck =>
+        deck.Clips is { } clips && clips.ByName.TryGetValue(name, out var meta) ? meta : null;
 
     internal static bool TraceWindow(AnimationPlayer anim, string clip,
                                      out float t0, out float t1, out float fps)
@@ -288,38 +352,44 @@ public partial class World
     private static void PlayClip(Ent e, string state, double now)
     {
         bool stance = !e.IsNpc && state == "idle" && (e.CombatStance || now < e.CombatStanceUntil);
-        PlayClipOn(
-            e.Anim,
-            ref e.Clip,
-            state,
-            stance ? StanceIdleClips(e.Gear) : null,
-            stance ? StanceIdleSlot(e.Gear) : -1);
+        string[]? idle = stance ? StanceIdleClips(e.Gear) : null;
+        int idleSlot = stance ? StanceIdleSlot(e.Gear) : -1;
+        if (e.Anim != null) PlayClipOn(new PlayerDeck(e.Anim), ref e.Clip, state, idle, idleSlot);
+        else if (CrowdDeckOf(e, now) is { } deck) PlayClipOn(deck, ref e.Clip, state, idle, idleSlot);
     }
 
     private static void PlayClipOn(
         AnimationPlayer? anim, ref string? clip, string state, string[]? idleOverride = null,
         int idleSlot = -1)
     {
-        if (anim == null || clip == state) return;
+        if (anim != null) PlayClipOn(new PlayerDeck(anim), ref clip, state, idleOverride, idleSlot);
+    }
+
+    private static void PlayClipOn<T>(T deck, ref string? clip, string state, string[]? idleOverride, int idleSlot)
+        where T : IClipDeck
+    {
+        if (clip == state) return;
         string[] requested = state == "idle" && idleOverride != null ? idleOverride : ClipsFor(state);
         string? name = null;
         if (idleOverride != null)
         {
-            if (idleSlot >= 0) name = AnimationNameAt(anim, idleSlot);
-            name ??= Pick(anim, requested);
+            if (idleSlot >= 0) name = AnimationNameAt(deck, idleSlot);
+            name ??= Pick(deck, requested);
         }
         if (name == null && LocomotionSlot(state) is var slot && slot >= 0)
-            name = AnimationNameAt(anim, slot);
-        name ??= Pick(anim, requested) ?? AnimationNameAt(anim, 0) ?? Pick(anim, idleOverride ?? IdleClips);
-        if (name == null || !anim.HasAnimation(name)) return;
+            name = AnimationNameAt(deck, slot);
+        name ??= Pick(deck, requested) ?? AnimationNameAt(deck, 0) ?? Pick(deck, idleOverride ?? IdleClips);
+        if (name == null || !deck.Has(name)) return;
 
-        PlayTracked(anim, name, AnimationMetaFor(anim, name)?.Blend ?? AnimBlend, loop: true);
+        deck.PlayTracked(name, AnimationMetaFor(deck, name)?.Blend ?? AnimBlend, loop: true);
         clip = state;
     }
 
-    private static string? Pick(AnimationPlayer ap, string[] names)
+    private static string? Pick(AnimationPlayer ap, string[] names) => Pick(new PlayerDeck(ap), names);
+
+    private static string? Pick<T>(T deck, string[] names) where T : IClipDeck
     {
-        foreach (var n in names) if (ap.HasAnimation(n)) return n;
+        foreach (var n in names) if (deck.Has(n)) return n;
         return null;
     }
 

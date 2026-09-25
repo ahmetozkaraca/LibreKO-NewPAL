@@ -19,6 +19,7 @@ public static class CrowdSettings
     public const float NameplateDistanceMin = 10f;
     public const float NameplateDistanceMax = 120f;
     public const int SimulatedCapesMax = 30;
+    public const float DefaultNameplateDistance = 40f;
 
     public static int MaxVisiblePlayers { get; private set; } = 500;
     public static int DetailedCharacters { get; private set; } = 40;
@@ -29,7 +30,7 @@ public static class CrowdSettings
     public static FxQuality AllyFx { get; private set; } = FxQuality.Full;
     public static FxQuality EnemyFx { get; private set; } = FxQuality.Full;
     public static float ParticleDensity { get; private set; } = 1f;
-    public static float NameplateDistance { get; private set; } = 40f;
+    public static float NameplateDistance { get; private set; } = DefaultNameplateDistance;
     public static bool ShowOwnName { get; private set; } = true;
     public static bool ShowPlayerNames { get; private set; } = true;
     public static bool ShowNpcNames { get; private set; } = true;
@@ -38,23 +39,41 @@ public static class CrowdSettings
 
     public static event Action? Changed;
 
+    public static CrowdOptions Clamp(CrowdOptions o) => o with
+    {
+        MaxVisiblePlayers = Math.Clamp(o.MaxVisiblePlayers, MaxVisiblePlayersMin, MaxVisiblePlayersMax),
+        DetailedCharacters = Math.Clamp(o.DetailedCharacters, DetailedCharactersMin, DetailedCharactersMax),
+        CharacterDistance = Math.Clamp(o.CharacterDistance, CharacterDistanceMin, CharacterDistanceMax),
+        CharacterShadows = Enum.IsDefined(o.CharacterShadows) ? o.CharacterShadows : ShadowCasters.Self,
+        SelfFx = Known(o.SelfFx),
+        PartyFx = Known(o.PartyFx),
+        AllyFx = Known(o.AllyFx),
+        EnemyFx = Known(o.EnemyFx),
+        ParticleDensity = Math.Clamp(o.ParticleDensity, ParticleDensityMin, ParticleDensityMax),
+        NameplateDistance = Math.Clamp(o.NameplateDistance, NameplateDistanceMin, NameplateDistanceMax),
+        SimulatedCapes = Math.Clamp(o.SimulatedCapes, 0, SimulatedCapesMax),
+    };
+
+    private static FxQuality Known(FxQuality quality) => Enum.IsDefined(quality) ? quality : FxQuality.Full;
+
     public static void Apply(CrowdOptions o)
     {
-        MaxVisiblePlayers = Math.Clamp(o.MaxVisiblePlayers, MaxVisiblePlayersMin, MaxVisiblePlayersMax);
-        DetailedCharacters = Math.Clamp(o.DetailedCharacters, DetailedCharactersMin, DetailedCharactersMax);
-        CharacterDistance = Math.Clamp(o.CharacterDistance, CharacterDistanceMin, CharacterDistanceMax);
-        CharacterShadows = o.CharacterShadows;
-        SelfFx = o.SelfFx;
-        PartyFx = o.PartyFx;
-        AllyFx = o.AllyFx;
-        EnemyFx = o.EnemyFx;
-        ParticleDensity = Math.Clamp(o.ParticleDensity, ParticleDensityMin, ParticleDensityMax);
-        NameplateDistance = Math.Clamp(o.NameplateDistance, NameplateDistanceMin, NameplateDistanceMax);
-        ShowOwnName = o.ShowOwnName;
-        ShowPlayerNames = o.ShowPlayerNames;
-        ShowNpcNames = o.ShowNpcNames;
-        ShowMonsterNames = o.ShowMonsterNames;
-        SimulatedCapes = Math.Clamp(o.SimulatedCapes, 0, SimulatedCapesMax);
+        var c = Clamp(o);
+        MaxVisiblePlayers = c.MaxVisiblePlayers;
+        DetailedCharacters = c.DetailedCharacters;
+        CharacterDistance = c.CharacterDistance;
+        CharacterShadows = c.CharacterShadows;
+        SelfFx = c.SelfFx;
+        PartyFx = c.PartyFx;
+        AllyFx = c.AllyFx;
+        EnemyFx = c.EnemyFx;
+        ParticleDensity = c.ParticleDensity;
+        NameplateDistance = c.NameplateDistance;
+        ShowOwnName = c.ShowOwnName;
+        ShowPlayerNames = c.ShowPlayerNames;
+        ShowNpcNames = c.ShowNpcNames;
+        ShowMonsterNames = c.ShowMonsterNames;
+        SimulatedCapes = c.SimulatedCapes;
         Changed?.Invoke();
     }
 

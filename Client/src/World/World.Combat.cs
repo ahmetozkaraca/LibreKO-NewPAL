@@ -104,8 +104,11 @@ public partial class World
     {
         _corpseScratch.Clear();
         foreach (var (id, e) in _ents)
+        {
+            if (_corpseScratch.Count >= ReapPerFrame) break;
             if (e.Dead && e.CorpseRemoveAt > 0 && now >= e.CorpseRemoveAt)
                 _corpseScratch.Add(id);
+        }
         foreach (var id in _corpseScratch)
         {
             if (!_ents.TryGetValue(id, out var e)) continue;
@@ -331,6 +334,7 @@ public partial class World
 
     private void OnAttack(int attackType, int result, int attackerId, int targetId)
     {
+        NoteAttacker(attackerId, targetId);
         if (result == AttackResultHit) PlayStruck(targetId);
         if (attackerId != _myId && _ents.TryGetValue(attackerId, out var a))
         {
@@ -342,6 +346,7 @@ public partial class World
 
     private void OnMagic(int sub, int skillId, int casterId, int targetId, short[] data)
     {
+        NoteAttacker(casterId, targetId);
         var s = SkillData.Get(skillId);
         var cast = new FxCast(casterId, skillId, FxRelationOf(casterId, targetId));
         switch (sub)
@@ -675,13 +680,12 @@ public partial class World
     private int[]? GearOf(int entityId) =>
         entityId == _myId ? SelfGear() : _ents.TryGetValue(entityId, out var e) ? e.Gear : null;
 
-    private static double PlayActionOn(AnimationPlayer? anim, int action, string[] fallback)
+    private static double PlayActionOn<T>(T deck, int action, string[] fallback) where T : IClipDeck
     {
-        if (anim == null) return 0;
-        string? indexed = AnimationNameAt(anim, action);
-        if (indexed != null && anim.HasAnimation(indexed))
-            return StartAction(anim, indexed, AnimationMetaAt(anim, action)?.Blend ?? ActionClip.DefaultBlend);
-        return PlayActionOn(anim, fallback);
+        string? indexed = AnimationNameAt(deck, action);
+        if (indexed != null && deck.Has(indexed))
+            return StartAction(deck, indexed, AnimationMetaAt(deck, action)?.Blend ?? ActionClip.DefaultBlend);
+        return PlayActionOn(deck, fallback);
     }
 
     private const float ProjectileFxHeight = 1.2f;
