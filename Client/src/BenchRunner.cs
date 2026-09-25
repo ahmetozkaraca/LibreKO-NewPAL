@@ -97,6 +97,8 @@ public partial class BenchRunner : Node
         if (_plan.Crowd <= 0) return;
         Net.I.SendChat($"{CrowdCommand} {CrowdOff}", GeneralChat);
         Net.I.SendChat($"{CrowdCommand} {_plan.Crowd}", GeneralChat);
+        foreach (string step in _plan.CrowdSetup ?? [])
+            Net.I.SendChat($"{CrowdCommand} {step}", GeneralChat);
         _summoned = true;
     }
 
@@ -233,6 +235,7 @@ public partial class BenchRunner : Node
                 physics_engine = ProjectSettings.GetSetting(PhysicsEngineSetting).AsString(),
             },
             crowd_requested = _plan.Crowd,
+            crowd_setup = _plan.CrowdSetup ?? [],
             warmup_seconds = _plan.WarmupSeconds,
             frames = new
             {

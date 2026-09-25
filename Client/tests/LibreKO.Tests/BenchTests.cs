@@ -106,4 +106,12 @@ public class BenchTests
         Assert.Equal(45.0, plan.RecordSeconds, Tolerance);
         Assert.Equal(120, plan.Crowd);
     }
+
+    [Fact]
+    public void CrowdSetupStepsAreSplitAndTrimmed()
+    {
+        var plan = BenchPlan.FromArgs(new[] { "--bench-crowd-setup=skills mixed; rate 1 ;;sync on" })!;
+
+        Assert.Equal(new[] { "skills mixed", "rate 1", "sync on" }, plan.CrowdSetup);
+    }
 }

@@ -164,6 +164,14 @@ public class PhantomCrowdTests : GameTestBase
     }
 
     [Fact]
+    public void APhantomWalksAtItsCurrentSpeedAndStandsWhenHeld()
+    {
+        PhantomWalker.Pace(100).Should().Be(1f);
+        PhantomWalker.Pace(50).Should().Be(0.5f);
+        PhantomWalker.Pace(0).Should().Be(0f);
+    }
+
+    [Fact]
     public void RandomPointsStayInsideTheRadius()
     {
         var random = new Random(7);
