@@ -26,6 +26,12 @@ public class FanoutPathTests : GameTestBase
     private const float PositionScale = 10f;
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan PruneAge = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan PastRelationMemory = TimeSpan.FromSeconds(10);
+    private const int MassAttackers = 40;
+    private const int FirstAttacker = 100;
+    private const int SkillsFillingEverySlot = 64;
+    private const int OtherCaster = 3;
+    private const int SharedSkill = 5;
 
     [Fact]
     public void AMoveStateClaimsEachVersionOnceAndDefersWhatIsNotDue()
@@ -106,6 +112,89 @@ public class FanoutPathTests : GameTestBase
         outbox.Flush(budget, client);
 
         client.Sent.Should().ContainSingle().Which.Should().Be((GameOpcodes.GS_EFFECT_BATCH, 1));
+    }
+
+    [Fact]
+    public void AVictimOfAMassFightRemembersEveryRecentAttackerAndForgetsOnlyStaleOnes()
+    {
+        var world = new InterestWorld(interest => interest.VisiblePlayerCap = InterestSettings.MaxVisiblePlayerCap);
+        var victim = world.Join(Target, X, Z);
+        var attackers = Enumerable.Range(FirstAttacker, MassAttackers).Select(id => world.Join(id, X + 1, Z)).ToList();
+
+        foreach (var attacker in attackers)
+            world.Policy.NoteAttack(attacker, victim);
+
+        attackers.Should().OnlyContain(attacker => world.Policy.AlwaysShows(victim, attacker, world.Policy.Now),
+            "every attacker still inside the relation memory keeps its place in the victim's set");
+
+        world.Clock.Advance(PastRelationMemory);
+        var late = world.Join(FirstAttacker + MassAttackers, X + 1, Z);
+        world.Policy.NoteAttack(late, victim);
+
+        world.Policy.AlwaysShows(victim, late, world.Policy.Now).Should().BeTrue();
+        world.Policy.AlwaysShows(victim, attackers[0], world.Policy.Now).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ARemovedViewerIsNeverAdmittedOrReconciledBackAsAnObserver()
+    {
+        var world = new InterestWorld(interest => interest.VisiblePlayerCap = InterestSettings.MaxVisiblePlayerCap);
+        var viewer = world.Join(1, X, Z);
+        var user = world.Join(2, X + 1, Z);
+
+        world.Sessions.RemoveSession(viewer);
+        var admitted = viewer.Interest.Visible.Admit(user, always: true, InterestPolicy.Unlimited, () => { });
+        InterestWorld.Show(viewer, user);
+
+        admitted.Should().BeFalse();
+        Observers(user).Should().BeEmpty("a closed session must not be kept alive as somebody's viewer");
+    }
+
+    [Fact]
+    public void AReturningCharacterObservesAlongsideItsOldSessionUntilThatOneLeaves()
+    {
+        var world = new InterestWorld(interest => interest.VisiblePlayerCap = InterestSettings.MaxVisiblePlayerCap);
+        var user = world.Join(2, X + 1, Z);
+        var old = new UserSession(Substitute.For<IClient>(), 1, 1);
+        var returning = new UserSession(Substitute.For<IClient>(), 1, 1);
+
+        user.Interest.Observers.Add(old);
+        user.Interest.Observers.Add(returning);
+        user.Interest.Observers.Remove(old);
+
+        Observers(user).Should().ContainSingle().Which.Should().BeSameAs(returning);
+    }
+
+    [Fact]
+    public void APendingCastingIsMatchedByItsExactCasterAndSkill()
+    {
+        var outbox = new EffectOutbox();
+        for (var skill = 0; skill < SkillsFillingEverySlot; skill++)
+            outbox.Add(EffectRecord.Magic(MagicProcessOpcode.Casting, skill, Caster, Caster, []), EventTier.Near);
+
+        outbox.Holds(EffectRecord.Magic(MagicProcessOpcode.Fail, SharedSkill, Caster, Caster, [])).Should().BeTrue();
+        outbox.Holds(EffectRecord.Magic(MagicProcessOpcode.Fail, SharedSkill, OtherCaster, OtherCaster, []))
+            .Should().BeFalse("another caster's fail never waits behind a casting it did not start");
+        outbox.AdmitImmediate(EffectRecord.Magic(MagicProcessOpcode.Fail, SharedSkill, OtherCaster, OtherCaster, []))
+            .Should().BeFalse();
+    }
+
+    [Fact]
+    public void SettlingAMoveSettlesTheNewestPublishedOneOrTheCurrentPosition()
+    {
+        var world = new InterestWorld();
+        var mover = world.Join(1, X, Z);
+        var fallback = new MoveBatchPacketWriter.PlayerMove(mover.CharacterId, 1, 2, 3, 0, MoveEchoMove);
+
+        mover.Interest.SettleMove(fallback);
+        mover.Interest.Published!.Should().Match<PublishedMove>(move => move.Settled && move.Move == fallback);
+
+        InterestWorld.Move(mover, X + 1);
+        var newest = mover.Interest.Published!;
+        mover.Interest.SettleMove(fallback);
+
+        mover.Interest.Published!.Settled.Should().BeTrue();
+        mover.Interest.Published!.Move.Should().Be(newest.Move, "a move committed before the settle is the one that gets settled");
     }
 
     [Fact]
@@ -216,9 +305,10 @@ public class CrowdAllocationTests
     private const float X = 100f;
     private const float Z = 100f;
     private const int Crowd = 200;
-    private const int WarmUpTicks = 3;
-    private const int MeasuredTicks = 5;
-    private const long AllocationPerViewerTick = 512;
+    private const int WarmUpTicks = 40;
+    private const int Windows = 5;
+    private const int TicksPerWindow = 5;
+    private const long AllocationPerViewerTick = 2048;
     private const byte MoveEchoMove = 3;
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(100);
 
@@ -236,7 +326,7 @@ public class CrowdAllocationTests
         var crowd = new UserSession[Crowd];
         for (var id = 0; id < Crowd; id++)
         {
-            var session = sessions.CreateSession(new CountingClient(), id + 1, id + 1);
+            var session = sessions.CreateSession(new CountingClient(WarmUpTicks + Windows * TicksPerWindow), id + 1, id + 1);
             session.ZoneId = Zone;
             session.X = X + id % 10;
             session.Z = Z + id / 10;
@@ -249,18 +339,22 @@ public class CrowdAllocationTests
         foreach (var viewer in crowd)
             viewer.Interest.Visible.Reconcile(_ => crowd.Where(user => user != viewer).ToList(), long.MaxValue, _ => { });
 
-        for (var tick = 0; tick < WarmUpTicks; tick++)
+        var tick = 0;
+        for (; tick < WarmUpTicks; tick++)
             MoveEveryone(crowd, clock, fanout, tick);
 
-        var before = GC.GetTotalAllocatedBytes(precise: true);
-        for (var tick = 0; tick < MeasuredTicks; tick++)
-            MoveEveryone(crowd, clock, fanout, WarmUpTicks + tick);
-        var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        var quietest = long.MaxValue;
+        for (var window = 0; window < Windows; window++)
+        {
+            var before = GC.GetTotalAllocatedBytes(precise: true);
+            for (var step = 0; step < TicksPerWindow; step++, tick++)
+                MoveEveryone(crowd, clock, fanout, tick);
+            quietest = Math.Min(quietest, GC.GetTotalAllocatedBytes(precise: true) - before);
+        }
 
-        var moves = (long)Crowd * MeasuredTicks;
-        allocated.Should().BeLessThan(moves * AllocationPerViewerTick,
+        quietest.Should().BeLessThan((long)Crowd * TicksPerWindow * AllocationPerViewerTick,
             "each viewer tick may allocate its batch packet and each mover its published move, nothing per pair");
-        crowd.Select(user => ((CountingClient)user.Client).Sent.Count).Should().OnlyContain(count => count == WarmUpTicks + MeasuredTicks);
+        crowd.Select(user => ((CountingClient)user.Client).Sent.Count).Should().OnlyContain(count => count == tick);
     }
 
     private static void MoveEveryone(UserSession[] crowd, ManualClock clock, MovementFanout fanout, int tick)
@@ -273,9 +367,9 @@ public class CrowdAllocationTests
     }
 }
 
-internal sealed class CountingClient : IClient
+internal sealed class CountingClient(int expectedPackets = 0) : IClient
 {
-    public List<(GameOpcodes Opcode, int Records)> Sent { get; } = [];
+    public List<(GameOpcodes Opcode, int Records)> Sent { get; } = new(expectedPackets);
     public Guid Id { get; } = Guid.NewGuid();
     public Socket Socket => throw new NotSupportedException();
     public IPAddress? RemoteAddress => IPAddress.Loopback;

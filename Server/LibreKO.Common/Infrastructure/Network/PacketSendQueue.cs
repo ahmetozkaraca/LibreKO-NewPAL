@@ -24,6 +24,8 @@ public sealed class PacketSendQueue : IValueTaskSource<bool>
 
     public int Count => Volatile.Read(ref _count);
 
+    public bool IsCompleted => _completed;
+
     public bool TryEnqueue(Packet packet)
     {
         if (_completed || Interlocked.Increment(ref _count) > Capacity)

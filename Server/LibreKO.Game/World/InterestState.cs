@@ -1,14 +1,16 @@
 ﻿using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Protocol.Writers;
 
 namespace LibreKO.Game.World;
 
 public sealed class InterestState
 {
-    public const int RememberedAttackers = 8;
+    private const int InitialAttackers = 8;
+    private const int NoSlot = -1;
 
     private readonly Lock _attackerSync = new();
-    private readonly int[] _attackerIds = new int[RememberedAttackers];
-    private readonly long[] _attackedAt = new long[RememberedAttackers];
+    private int[] _attackerIds = new int[InitialAttackers];
+    private long[] _attackedAt = new long[InitialAttackers];
     private int _attackerCount;
     private TargetMark? _target;
     private PublishedMove? _published;
@@ -38,10 +40,17 @@ public sealed class InterestState
 
     public void Publish(PublishedMove move) => Volatile.Write(ref _published, move);
 
-    public void SettleMove()
+    public void SettleMove(MoveBatchPacketWriter.PlayerMove? fallback = null)
     {
-        if (Published is { Settled: false } published)
-            Publish(published.AsSettled());
+        while (true)
+        {
+            var published = Published;
+            var settled = published?.AsSettled()
+                ?? (fallback is { } move ? new PublishedMove(move, settled: true) : null);
+            if (settled == null || ReferenceEquals(settled, published)
+                || ReferenceEquals(Interlocked.CompareExchange(ref _published, settled, published), published))
+                return;
+        }
     }
 
     public PublishedMove? TakeUnbroadcast()
@@ -69,16 +78,22 @@ public sealed class InterestState
     public bool Targets(int id, long since) =>
         Volatile.Read(ref _target) is { } mark && mark.Id == id && mark.At >= since;
 
-    public void NoteAttacker(int attackerId, long now)
+    public void NoteAttacker(int attackerId, long now, long forgetBefore)
     {
         using var scope = _attackerSync.EnterScope();
         var slot = Array.IndexOf(_attackerIds, attackerId, 0, _attackerCount);
-        if (slot < 0)
+        if (slot == NoSlot)
+            slot = ForgottenAttacker(forgetBefore);
+        if (slot == NoSlot)
         {
-            if (_attackerCount < RememberedAttackers)
-                slot = _attackerCount++;
-            else
-                slot = OldestAttacker();
+            if (_attackerCount == _attackerIds.Length)
+            {
+                Array.Resize(ref _attackerIds, _attackerCount * 2);
+                Array.Resize(ref _attackedAt, _attackerCount * 2);
+            }
+
+            slot = _attackerCount;
+            Volatile.Write(ref _attackerCount, _attackerCount + 1);
         }
 
         _attackerIds[slot] = attackerId;
@@ -95,16 +110,15 @@ public sealed class InterestState
         return slot >= 0 && _attackedAt[slot] >= since;
     }
 
-    private int OldestAttacker()
+    private int ForgottenAttacker(long forgetBefore)
     {
-        var oldest = 0;
-        for (var slot = 1; slot < RememberedAttackers; slot++)
+        for (var slot = 0; slot < _attackerCount; slot++)
         {
-            if (_attackedAt[slot] < _attackedAt[oldest])
-                oldest = slot;
+            if (_attackedAt[slot] < forgetBefore)
+                return slot;
         }
 
-        return oldest;
+        return NoSlot;
     }
 
     private sealed record TargetMark(int Id, long At);

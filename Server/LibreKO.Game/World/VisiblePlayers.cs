@@ -40,6 +40,7 @@ public sealed class VisiblePlayers
     private bool[] _announced = new bool[InitialCapacity];
     private int _count;
     private long _refreshAt = NeverReconciled;
+    private bool _released;
 
     public VisiblePlayers(UserSession owner, Action<int> forgotten)
     {
@@ -81,6 +82,9 @@ public sealed class VisiblePlayers
     public bool Admit(UserSession user, bool always, int cap, Action show)
     {
         using var scope = _sync.EnterScope();
+        if (_released)
+            return false;
+
         if (!_slots.TryGetValue(user.CharacterId, out var slot))
         {
             if (!always && _count >= cap)
@@ -128,6 +132,12 @@ public sealed class VisiblePlayers
             byId.TryAdd(user.CharacterId, user);
 
         using var scope = _sync.EnterScope();
+        if (_released)
+        {
+            byId.Clear();
+            return;
+        }
+
         var removed = t_removed ??= [];
         removed.Clear();
         for (var slot = _count - 1; slot >= 0; slot--)
@@ -166,11 +176,12 @@ public sealed class VisiblePlayers
         using var scope = _sync.EnterScope();
         for (var slot = 0; slot < _count; slot++)
         {
-            _users[slot].Interest.Observers.Remove(_owner.CharacterId);
+            _users[slot].Interest.Observers.Remove(_owner);
             _forgotten(_users[slot].CharacterId);
         }
 
         Clear();
+        _released = true;
         Volatile.Write(ref _refreshAt, NeverReconciled);
     }
 
@@ -224,7 +235,7 @@ public sealed class VisiblePlayers
         if (!_slots.Remove(characterId, out var slot))
             return;
 
-        _users[slot].Interest.Observers.Remove(_owner.CharacterId);
+        _users[slot].Interest.Observers.Remove(_owner);
         _forgotten(characterId);
         var last = --_count;
         if (slot != last)

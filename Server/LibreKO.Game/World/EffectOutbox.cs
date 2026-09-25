@@ -115,7 +115,19 @@ public sealed class EffectOutbox
         }
     }
 
-    private bool IsPending(long key) => Volatile.Read(ref _pendingCasts[SlotOf(key)]) > 0;
+    private bool IsPending(long key)
+    {
+        if (Volatile.Read(ref _pendingCasts[SlotOf(key)]) <= 0)
+            return false;
+
+        foreach (var (record, _) in _incoming)
+        {
+            if (IsCasting(record) && CastKey(record) == key)
+                return true;
+        }
+
+        return false;
+    }
 
     private static int SlotOf(long key) => (int)((ulong)key.GetHashCode() % PendingCastSlots);
 

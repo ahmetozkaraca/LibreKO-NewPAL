@@ -33,8 +33,7 @@ public sealed class MovementFanout(SessionManager sessionManager, InterestPolicy
 
     public void Discard(UserSession mover)
     {
-        var published = mover.Interest.Published;
-        mover.Interest.Publish(published?.AsSettled() ?? new PublishedMove(PlayerMoveOf(mover), settled: true));
+        mover.Interest.SettleMove(PlayerMoveOf(mover));
         if (!policy.TracksVisibility)
             return;
 

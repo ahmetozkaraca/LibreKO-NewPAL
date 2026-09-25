@@ -91,7 +91,7 @@ public sealed class PhantomClient : IClient
         if (Interlocked.CompareExchange(ref _writerStarted, 1, 0) == 0)
             _ = Task.Run(() => _queue.DrainAsync(_pump, () => !IsConnected, Frame, Discard));
 
-        if (!_queue.TryEnqueue(packet))
+        if (!_queue.TryEnqueue(packet) && !_queue.IsCompleted)
         {
             Interlocked.Increment(ref _overflows);
             Disconnect();

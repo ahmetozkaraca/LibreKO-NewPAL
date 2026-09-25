@@ -109,7 +109,7 @@ public class Client(
 
         EnsureSendLoopStarted();
 
-        if (!sendQueue.TryEnqueue(packet))
+        if (!sendQueue.TryEnqueue(packet) && !sendQueue.IsCompleted)
         {
             logger.LogWarning("Send queue overflow ({Capacity} packets); disconnecting client {ClientId}", PacketSendQueue.Capacity, Id);
             Disconnect();

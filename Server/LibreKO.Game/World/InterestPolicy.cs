@@ -177,7 +177,7 @@ public sealed class InterestPolicy(IOptions<GameServerSettings> settings, TimePr
     public void NoteAttack(UserSession attacker, UserSession victim)
     {
         var now = Now;
-        victim.Interest.NoteAttacker(attacker.CharacterId, now);
+        victim.Interest.NoteAttacker(attacker.CharacterId, now, RelationSince(now));
         if (TracksVisibility)
             victim.Interest.Visible.RefreshUnlessShown(attacker.CharacterId, now);
     }

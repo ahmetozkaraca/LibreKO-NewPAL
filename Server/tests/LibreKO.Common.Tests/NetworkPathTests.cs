@@ -127,6 +127,8 @@ public class NetworkPathTests
         var closed = new PacketSendQueue();
         closed.Complete();
         closed.TryEnqueue(MovePacket()).Should().BeFalse();
+        closed.IsCompleted.Should().BeTrue("a refusal after completion is a disconnect, not an overflow");
+        full.IsCompleted.Should().BeFalse();
     }
 
     [Fact]

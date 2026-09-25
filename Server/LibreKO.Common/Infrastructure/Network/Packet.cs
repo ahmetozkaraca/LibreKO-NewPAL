@@ -11,6 +11,7 @@ public class Packet
 
     private const int FirstGrowth = 64;
     private const int CompressionThreshold = 500;
+    private const int CompressedHeaderSize = 2 * sizeof(int) + sizeof(uint);
     private const int MaxPooledLength = ushort.MaxValue + 1;
     private const int PooledPerSize = 4096;
 
@@ -223,7 +224,7 @@ public class Packet
 
         uint crc = Crc32.Compute(raw);
 
-        var result = new Packet(GameOpcodes.GS_COMPRESS_PACKET, 3 * sizeof(int) + compressedLength);
+        var result = new Packet(GameOpcodes.GS_COMPRESS_PACKET, CompressedHeaderSize + compressedLength);
         result.WriteInt(compressedLength);
         result.WriteInt(inLength);
         result.WriteUInt(crc);
