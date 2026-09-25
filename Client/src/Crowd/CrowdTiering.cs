@@ -9,6 +9,7 @@ public static class CrowdTiering
     public const float KeepBias = 0.5f;
     public const double PassInterval = 0.25;
     public const double MinDwellSeconds = 5.0;
+    public const ulong BodySweepFrames = 61;
 
     private const float SettlingRank = -1f;
     private const float CoolingRank = float.MaxValue;
@@ -25,6 +26,8 @@ public static class CrowdTiering
         ranked.Sort((a, b) => Rank(candidates[a]).CompareTo(Rank(candidates[b])));
         for (int k = 0; k < ranked.Count && k < quota; k++) detailed[ranked[k]] = true;
     }
+
+    public static bool BodySweepDue(int id, ulong frame) => ((ulong)(uint)id + frame) % BodySweepFrames == 0;
 
     private static float Rank(TierCandidate c) =>
         c.Recent ? c.Detailed ? SettlingRank : CoolingRank

@@ -272,7 +272,7 @@ public partial class World
     private void AimAttack(double now)
     {
         if (_selectedId >= 0 && _ents.TryGetValue(_selectedId, out var e))
-            FaceSelfToward(e.Body.Position);
+            FaceSelfToward(e.Pos);
         else if (_faceDir.LengthSquared() >= 0.01f)
             _self.RotationDegrees = new Vector3(0, 180f - Coord.KoHeading(-_faceDir.X, _faceDir.Z), 0);
         _attackLungeDir = Vector3.Zero;
@@ -324,11 +324,11 @@ public partial class World
     }
 
     private bool InRange(int id, float radius) =>
-        _ents.TryGetValue(id, out var e) && e.Body.GlobalPosition.DistanceTo(_self.GlobalPosition) <= radius;
+        _ents.TryGetValue(id, out var e) && e.Pos.DistanceTo(_self.GlobalPosition) <= radius;
 
     private bool InBasicAttackRange(int id) =>
         _ents.TryGetValue(id, out var e)
-        && e.Body.GlobalPosition.DistanceTo(_self.GlobalPosition) <= BasicAttackRange(e);
+        && e.Pos.DistanceTo(_self.GlobalPosition) <= BasicAttackRange(e);
 
     private const int AttackResultHit = 1;
 

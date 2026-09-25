@@ -120,8 +120,6 @@ public sealed class CrowdRenderer : IDisposable
         return id;
     }
 
-    public int MemberCount(int bucket) => _buckets.TryGetValue(bucket, out var b) ? b.Members.Count : 0;
-
     public void SetMember(int bucket, int slot, uint param)
     {
         if (!_buckets.TryGetValue(bucket, out var b)) return;
@@ -199,6 +197,7 @@ public sealed class CrowdRenderer : IDisposable
             {
                 for (int s = 0; s < b.Surfaces && s < b.Materials.Length; s++)
                     RenderingServer.InstanceSetSurfaceOverrideMaterial(b.Instance, s, b.Materials[s].GetRid());
+                RenderingServer.InstanceSetVisible(b.Instance, true);
             }
             if (b.Members.Dirty)
             {
@@ -251,7 +250,9 @@ public sealed class CrowdRenderer : IDisposable
         b.Multimesh = multimesh;
         b.Allocated = size;
         b.AllocVersion++;
-        if (b.Surfaces > 1) b.MaterialDelay = SurfaceMaterialDelay;
+        if (b.Surfaces <= 1) return;
+        b.MaterialDelay = SurfaceMaterialDelay;
+        RenderingServer.InstanceSetVisible(b.Instance, false);
     }
 
     private void ApplyShadows(Bucket b) =>

@@ -50,7 +50,7 @@ public partial class World
         public readonly List<int> BakedClip = new();
         public readonly Dictionary<Skin, ImageTexture> Binds = new();
         public ImageTexture? SkinlessBinds;
-        public Task<BakedModel>? Baking;
+        public Task<(BakedModel Model, Image Pose, int RowsPerBlock)>? Baking;
         public BakedModel? Baked;
         public ImageTexture? Pose;
         public int RowsPerBlock;
@@ -177,10 +177,14 @@ public partial class World
         model.Baking = Task.Run(() =>
         {
             uint key = CrowdBaker.CacheKey(path, source);
-            if (CrowdBaker.LoadCached(path, key) is { } cached) return cached;
-            var baked = CrowdBaker.Bake(source);
-            CrowdBaker.SaveCached(path, key, baked);
-            return baked;
+            var baked = CrowdBaker.LoadCached(path, key);
+            if (baked == null)
+            {
+                baked = CrowdBaker.Bake(source);
+                CrowdBaker.SaveCached(path, key, baked);
+            }
+            var (pose, rows) = CrowdBaker.PoseImage(baked);
+            return (baked, pose, rows);
         });
     }
 
@@ -192,8 +196,11 @@ public partial class World
             model.Baking = null;
             if (task.IsCompletedSuccessfully)
             {
-                model.Baked = task.Result;
-                (model.Pose, model.RowsPerBlock) = CrowdBaker.PoseTexture(task.Result);
+                var (baked, pose, rows) = task.Result;
+                model.Baked = baked;
+                model.Pose = ImageTexture.CreateFromImage(pose);
+                model.RowsPerBlock = rows;
+                return;
             }
             else
             {

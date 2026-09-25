@@ -162,7 +162,7 @@ public static class CrowdBaker
         return new BakedModel(source.BoneNames, source.Parents, clips, globals);
     }
 
-    public static (ImageTexture Texture, int RowsPerBlock) PoseTexture(BakedModel model)
+    public static (Image Image, int RowsPerBlock) PoseImage(BakedModel model)
     {
         int rows = Math.Clamp(model.FrameCount, 1, MaxTextureRows);
         int blocks = Math.Max(1, (model.FrameCount + rows - 1) / rows);
@@ -178,8 +178,7 @@ public static class CrowdBaker
         }
         var bytes = new byte[data.Length * sizeof(float)];
         Buffer.BlockCopy(data, 0, bytes, 0, bytes.Length);
-        var image = Image.CreateFromData(width, rows, false, Image.Format.Rgbaf, bytes);
-        return (ImageTexture.CreateFromImage(image), rows);
+        return (Image.CreateFromData(width, rows, false, Image.Format.Rgbaf, bytes), rows);
     }
 
     public static ImageTexture BindTexture(IReadOnlyList<(int Bone, Transform3D InverseBind)> binds)

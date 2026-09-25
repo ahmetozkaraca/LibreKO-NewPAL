@@ -16,7 +16,7 @@ public partial class World : Node3D, IWorldContext
     Node3D IWorldContext.Root => this;
     int IWorldContext.SelfCharId => _myId;
     Node3D? IWorldContext.BodyOf(int charId) =>
-        charId == _myId ? _self : _ents.TryGetValue(charId, out var e) ? e.Body : null;
+        charId == _myId ? _self : _ents.TryGetValue(charId, out var e) ? FollowedBody(e) : null;
     float IWorldContext.HeadHeight(int charId) => HeadHeightOf(charId);
     double IWorldContext.Now => Now();
 
@@ -130,6 +130,7 @@ public partial class World : Node3D, IWorldContext
             AttachHandFx(_self, info.Gear, info.Race, _zone);
         }
         _selfVisual = selfVisual;
+        ApplySelfShadows();
         DressSelfCape();
         _selfStandingVisualTransform = selfVisual.Transform;
         _lastKoX = info.X; _lastKoZ = info.Z;

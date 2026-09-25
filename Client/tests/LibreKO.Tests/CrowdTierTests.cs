@@ -122,6 +122,22 @@ public class CrowdAnimatorTests
     }
 
     [Fact]
+    public void EveryStartedClipCountsAsANewPlayForEventTiming()
+    {
+        var motion = new CrowdAnimator();
+        motion.Play(Swing, 0, now: 0.0);
+        motion.Queue(Idle);
+        motion.Play(Swing, 0, now: 0.5);
+
+        Assert.Equal(1, motion.Plays);
+        motion.Play(Swing, 0, now: 2.0);
+        Assert.Equal(2, motion.Plays);
+        motion.Queue(Idle);
+        motion.Sample(3.5);
+        Assert.Equal(3, motion.Plays);
+    }
+
+    [Fact]
     public void LoopMarksAreKeptForTheReturnClip()
     {
         var motion = new CrowdAnimator();
@@ -193,6 +209,19 @@ public class CrowdTieringTests
     }
 
     [Fact]
+    public void AnchorSweepsSpreadEvenlyAcrossFrames()
+    {
+        var ids = Enumerable.Range(9000, 1000).ToArray();
+        int most = 0;
+        for (ulong frame = 0; frame < CrowdTiering.BodySweepFrames; frame++)
+            most = Math.Max(most, ids.Count(id => CrowdTiering.BodySweepDue(id, frame)));
+
+        Assert.True(most <= 1000 / (int)CrowdTiering.BodySweepFrames + 1, $"{most} anchors in one frame");
+        Assert.All(ids, id => Assert.Equal(1, Enumerable.Range(0, (int)CrowdTiering.BodySweepFrames)
+            .Count(f => CrowdTiering.BodySweepDue(id, (ulong)f))));
+    }
+
+    [Fact]
     public void CharactersWithoutACrowdModelStayDetailed()
     {
         var detailed = Choose(0, new TierCandidate(100f, false, false, CrowdCapable: false), At(1));
@@ -239,7 +268,6 @@ public class CrowdMembersTests
         Assert.False(members.Remove(1));
 
         Assert.Equal(new uint[] { 3, 30, 2, 20 }, members.Packed.ToArray());
-        Assert.True(members.Contains(3));
         members.Remove(3);
         Assert.Equal(new uint[] { 2, 20 }, members.Packed.ToArray());
     }
@@ -265,7 +293,6 @@ public class CrowdMembersTests
 
         Assert.Equal(a, pool.Take());
         Assert.Equal(2, pool.HighWater);
-        Assert.Equal(2, pool.InUse);
         Assert.NotEqual(a, b);
         Assert.Throws<ArgumentOutOfRangeException>(() => pool.Release(5));
     }

@@ -271,7 +271,7 @@ public partial class World
         if (!_stalls.TryGetValue(id, out var stall)) return false;
 
         Select(id, target);
-        if (_self != null && FlatDistance(_self.Position, target.Body.Position) > TradeRange)
+        if (_self != null && FlatDistance(_self.Position, target.Pos) > TradeRange)
         {
             CombatNotice("You are too far from that shop.");
             return true;

@@ -92,6 +92,12 @@ public partial class World
         public int CrowdFrame = -1;
         public bool WantDetailed;
         public bool BodyStale;
+        public int BodyCarried;
+        public bool Transformed;
+        public string[]? RigPaths;
+        public bool RenderShadows;
+        public float RenderDistance = -1f;
+        public double BodyFollowUntil;
         public double TierChangedAt = double.NegativeInfinity;
 
         public bool AnimPaused => Rate == AnimationRate.Paused;
@@ -281,6 +287,7 @@ public partial class World
         ent.Skeleton = scene != null ? FindFirst<Skeleton3D>(body) : null;
         ent.DefaultParts = defaultParts;
         _ents[info.Id] = ent;
+        _anchors.Bodies[body] = ent;
         FinishEntity(ent, info, body);
         Diag.Slow($"entity {label} model={info.ModelId} npc={info.IsNpc}", watch);
     }
@@ -531,8 +538,18 @@ public partial class World
 
     private void ReapplyEntityRanges()
     {
-        foreach (var e in _ents.Values) ApplyEntityRenderCost(e.Body, ShadowsFor(e.Id));
-        _parked.ForEach(e => ApplyEntityRenderCost(e.Body, ShadowsFor(e.Id)));
+        foreach (var e in _ents.Values) RefreshEntityRenderCost(e);
+        _parked.ForEach(RefreshEntityRenderCost);
+        ApplySelfShadows();
+    }
+
+    private static void RefreshEntityRenderCost(Ent e)
+    {
+        bool shadows = ShadowsFor(e.Id);
+        if (!NodeVisual(e) || (shadows == e.RenderShadows && e.RenderDistance == CrowdSettings.CharacterDistance)) return;
+        ApplyEntityRenderCost(e.Body, shadows);
+        e.RenderShadows = shadows;
+        e.RenderDistance = CrowdSettings.CharacterDistance;
     }
 
     private static bool ShadowsFor(int id) =>
@@ -571,7 +588,7 @@ public partial class World
             if (e.BodyStale)
             {
                 if (nodes) FlushBody(e);
-                else SyncCrowdBody(e, selfPos);
+                else SyncCrowdBody(e, now);
             }
             if (e.Anim != null && !GodotObject.IsInstanceValid(e.Anim)) e.Anim = null;
 
@@ -752,6 +769,7 @@ public partial class World
 
     private void RedressEntity(Ent e)
     {
+        e.RigPaths = null;
         if (e.CrowdSlot >= 0)
         {
             ApplyCrowdLook(e);
@@ -767,7 +785,8 @@ public partial class World
         System.Array.Clear(e.WingClips);
         AttachHandFx(e.Body, e.Gear, e.Race, _zone);
         RearmWornLook(e.Body, e.Gear);
-        ApplyEntityRenderCost(e.Body, ShadowsFor(e.Id));
+        e.RenderDistance = -1f;
+        RefreshEntityRenderCost(e);
         e.HitFxBox = null;
         e.TierStale = true;
     }
@@ -786,12 +805,13 @@ public partial class World
         bool hasStall = _stalls.ContainsKey(id);
         ForgetStall(id);
         EndRemoteGather(id);
-        if (hasStall || redressPending || e.RigAnim != null)
+        if (hasStall || redressPending || e.RigAnim != null || e.Transformed)
         {
             DisposeEntity(e);
             return;
         }
         e.Parked = true;
+        if (_crowd != null && e.CrowdSlot >= 0) CrowdPacking.Hide(_crowd.Entities, e.CrowdSlot);
         e.Body.ProcessMode = ProcessModeEnum.Disabled;
         RefreshBodyVisible(e);
         _parked.Park(id, e, Now());
@@ -808,6 +828,7 @@ public partial class World
     private void DisposeEntity(Ent e)
     {
         ReleaseCrowd(e);
+        _anchors.Bodies.Remove(e.Body);
         ForgetAnimations(e.Anim);
         ForgetAnimations(e.RigAnim);
         if (e.WingAnims != null)

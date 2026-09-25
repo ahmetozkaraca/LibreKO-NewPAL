@@ -138,7 +138,6 @@ public class CrowdPoseTests
 
         Near(new Vector3(40, 1, 0), model.BoneGlobal(40, model.BoneIndex("Head")).Origin);
         Assert.Equal(-1, model.BoneIndex("Tail"));
-        Assert.Equal(1, model.ClipIndex("hit"));
     }
 
     [Fact]

@@ -9,7 +9,7 @@ public partial class World
 {
     private const double RecentAttackerSeconds = 10.0;
     private const int DemotionsPerFrame = 4;
-    private const float BodySyncDistance = 12f;
+    private const double BodyFollowSeconds = 2.0;
     private static readonly StringName CrowdShineGlobal = new("crowd_shine");
 
     private static bool _crowdShineAdded;
@@ -24,11 +24,34 @@ public partial class World
     private readonly List<Ent> _demotions = new();
     private bool[] _tierWant = Array.Empty<bool>();
     private double _tierPassAt;
-    private readonly Godot.Collections.Array<Plane> _crowdFrustumScratch = new();
-    private readonly List<Plane> _crowdFrustum = new();
+    private static readonly Projection.Planes[] CrowdFrustumPlanes =
+    {
+        Projection.Planes.Near, Projection.Planes.Far, Projection.Planes.Left,
+        Projection.Planes.Top, Projection.Planes.Right, Projection.Planes.Bottom,
+    };
+    private readonly Plane[] _crowdFrustum = new Plane[CrowdFrustumPlanes.Length];
+
+    private sealed class EntAnchorSource : IFxAnchorSource
+    {
+        public readonly Dictionary<Node3D, Ent> Bodies = new(ReferenceEqualityComparer.Instance);
+
+        public bool TryAnchor(Node3D node, out Transform3D world)
+        {
+            if (Bodies.TryGetValue(node, out var e))
+            {
+                world = EntityXform(e);
+                return true;
+            }
+            world = default;
+            return false;
+        }
+    }
+
+    private readonly EntAnchorSource _anchors = new();
 
     private void CrowdInit()
     {
+        FxFollow.Source = _anchors;
         if (!CrowdRenderer.Supported) return;
         if (!_crowdShineAdded)
         {
@@ -42,6 +65,7 @@ public partial class World
 
     private void CrowdDispose()
     {
+        if (FxFollow.Source == _anchors) FxFollow.Source = null;
         CrowdSettings.Changed -= OnCrowdSettingsChanged;
         _crowd?.Dispose();
         _crowd = null;
@@ -77,12 +101,65 @@ public partial class World
         (ent.Radius, ent.BoundRadius) = RadiiOf(ScaledBounds(model, scale));
         ent.HitFxBox = ScaledBounds(model, scale);
         ent.CrowdSlot = _crowd.TakeSlot();
+        body.ChildEnteredTree += child => CarryBody(ent, child);
+        body.ChildExitingTree += child => DropCarried(ent, child);
         _ents[info.Id] = ent;
+        _anchors.Bodies[body] = ent;
         ApplyCrowdLook(ent);
         FinishEntity(ent, info, body);
         _tierPassAt = 0;
         return true;
     }
+
+    private static void CarryBody(Ent e, Node child)
+    {
+        if (child is FxInstance) return;
+        e.BodyCarried++;
+        if (child.Name == TransformNodeName) e.Transformed = true;
+        FlushBody(e);
+    }
+
+    private static void DropCarried(Ent e, Node child)
+    {
+        if (child is FxInstance) return;
+        e.BodyCarried--;
+        if (child.Name != TransformNodeName) return;
+        e.Transformed = false;
+        if (e.Rig != null) return;
+        ForgetAnimations(e.Anim);
+        e.Anim = null;
+        e.Clip = null;
+    }
+
+    private void OnPartyRosterChanged()
+    {
+        _tierPassAt = 0;
+        ReapplyEntityRanges();
+    }
+
+    private void ApplySelfShadows()
+    {
+        if (_selfVisual == null || !GodotObject.IsInstanceValid(_selfVisual)) return;
+        var cast = CrowdSettings.CharacterShadows == ShadowCasters.Off
+            ? GeometryInstance3D.ShadowCastingSetting.Off
+            : GeometryInstance3D.ShadowCastingSetting.On;
+        foreach (var mi in FindAll<MeshInstance3D>(_selfVisual))
+            if (mi.CastShadow != cast) mi.CastShadow = cast;
+    }
+
+    private Node3D FollowedBody(Ent e)
+    {
+        if (NodeVisual(e)) return e.Body;
+        e.BodyFollowUntil = Now() + BodyFollowSeconds;
+        if (e.BodyStale) FlushBody(e);
+        return e.Body;
+    }
+
+    private Node3D? FxBodyOf(int charId) =>
+        charId == _myId ? _self : _ents.TryGetValue(charId, out var e) ? e.Body : null;
+
+    private static Transform3D EntityXform(Ent e) =>
+        new(Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(e.Yaw), 0f)), e.Pos);
 
     private static Aabb ScaledBounds(CrowdModel model, float scale) =>
         new(model.Bounds.Position * scale, model.Bounds.Size * scale);
@@ -148,7 +225,8 @@ public partial class World
         _tierEnts.Clear();
         foreach (var (id, e) in _ents)
         {
-            if (e.CrowdModel is not { Ready: true } || e.Parked || e.RigAnim != null || (e.Anim != null && e.Rig == null))
+            if (e.CrowdModel is not { Ready: true } || e.Parked || e.RigAnim != null || e.Transformed
+                || (e.Anim != null && e.Rig == null))
                 continue;
             bool forced = id == _selectedId || IsPartyMember(id) || _recentAttackers.ContainsKey(id);
             bool recent = now - e.TierChangedAt < CrowdTiering.MinDwellSeconds;
@@ -207,10 +285,11 @@ public partial class World
 
     private string[] RigPaths(Ent e)
     {
+        if (e.RigPaths != null) return e.RigPaths;
         _lookPaths.Clear();
         if (BodyScenePath(e.IsNpc, e.IsNpc ? e.ModelId : e.Race) is { } body) _lookPaths.Add(body);
         CollectLookPaths(_lookPaths, e.IsNpc, e.Race, e.Face, e.Hair, e.Gear, e.HelmetHidden, e.NpcType, e.NpcId, e.ClanGrade);
-        return _lookPaths.ToArray();
+        return e.RigPaths = _lookPaths.ToArray();
     }
 
     private void PromoteEntity(Ent e)
@@ -258,13 +337,15 @@ public partial class World
             Array.Clear(e.WingClips);
             AttachHandFx(e.Body, e.Gear, e.Race, _zone);
         }
-        ApplyEntityRenderCost(e.Body, ShadowsFor(e.Id));
+        e.RenderDistance = -1f;
+        RefreshEntityRenderCost(e);
     }
 
     private void DemoteEntity(Ent e)
     {
         double now = Now();
         e.TierChangedAt = now;
+        Cape.On(e.Body)?.Remove();
         if (e.Anim != null) SyncMotionFromRig(e.Anim, e, now);
         ForgetAnimations(e.Anim);
         if (e.WingAnims != null)
@@ -324,27 +405,17 @@ public partial class World
         var shine = new Vector4(ItemShine.Envelope(1, now, 0), ItemShine.Envelope(2, now, 0),
                                 ItemShine.Envelope(3, now, 0), ItemShine.Envelope(4, now, 0));
         RenderingServer.GlobalShaderParameterSet(CrowdShineGlobal, shine);
-        _crowdFrustumScratch.Clear();
-        _crowdFrustumScratch.AddRange(_camera.GetFrustum());
-        _crowdFrustum.Clear();
-        foreach (var plane in _crowdFrustumScratch) _crowdFrustum.Add(plane);
+        var eye = _camera.GlobalTransform;
+        var projection = _camera.GetCameraProjection();
+        for (int k = 0; k < CrowdFrustumPlanes.Length; k++)
+            _crowdFrustum[k] = eye * projection.GetProjectionPlane(CrowdFrustumPlanes[k]);
         _crowd.Submit(_camera.GlobalTransform, _crowdFrustum, CrowdSettings.CharacterDistance);
     }
 
-    private void SyncCrowdBody(Ent e, Vector3 selfPos)
+    private void SyncCrowdBody(Ent e, double now)
     {
-        bool near = e.Pos.DistanceSquaredTo(selfPos) <= BodySyncDistance * BodySyncDistance;
-        if (near || e.Id == _selectedId || EntityLod.PassDue(e.LodSlot, _entityFrame)) FlushBody(e);
-    }
-
-    private bool TryCrowdBoneGlobal(Ent e, string bone, out Transform3D xform)
-    {
-        xform = default;
-        if (!InCrowd(e) || e.CrowdModel!.Baked is not { } baked) return false;
-        int index = baked.BoneIndex(bone);
-        if (index < 0 || e.CrowdFrame < 0 || e.CrowdFrame >= baked.FrameCount) return false;
-        xform = CrowdPacking.EntityTransform(e.Pos, Mathf.DegToRad(e.Yaw), e.Scale)
-                * e.CrowdModel.SkeletonBase * baked.BoneGlobal(e.CrowdFrame, index);
-        return true;
+        if (e.BodyCarried > 0 || now < e.BodyFollowUntil || e.Id == _selectedId
+            || CrowdTiering.BodySweepDue(e.Id, _entityFrame))
+            FlushBody(e);
     }
 }

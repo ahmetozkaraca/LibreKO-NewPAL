@@ -188,7 +188,7 @@ public partial class World
         return false;
     }
 
-    private bool ScenesReady(string[] paths)
+    private bool ScenesReady(IReadOnlyList<string> paths)
     {
         bool ready = true;
         foreach (string path in paths)

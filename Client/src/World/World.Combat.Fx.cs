@@ -115,7 +115,7 @@ public partial class World
         if (e.HitFxBox is { } cached) return cached;
         bool first = true;
         var box = new Aabb();
-        var inv = e.Body.GlobalTransform.AffineInverse();
+        var inv = EntityXform(e).AffineInverse();
         foreach (var mi in FindAll<MeshInstance3D>(e.Body))
         {
             if (mi.Mesh == null || !mi.Visible) continue;
@@ -137,12 +137,12 @@ public partial class World
             box.Size.X * (0.5f + (GD.Randf() - 0.5f) * 0.55f),
             box.Size.Y * Mathf.Lerp(0.30f, 0.85f, GD.Randf()),
             box.Size.Z * (0.5f + (GD.Randf() - 0.5f) * 0.55f));
-        return e.Body.GlobalTransform * p;
+        return EntityXform(e) * p;
     }
 
     private void SpawnFxOn(int id, string fxName, float y)
     {
-        if (((IWorldContext)this).BodyOf(id) is not { } parent) return;
+        if (FxBodyOf(id) is not { } parent) return;
         Fx.Spawn(fxName, parent, new Vector3(0, y, 0), oneShot: true);
     }
 
@@ -164,8 +164,8 @@ public partial class World
         if (from == null || to == null)
         {
             int anchorId = targetId == 0 ? cast.Caster : targetId;
-            if (((IWorldContext)this).BodyOf(anchorId) is not { } parent) return;
-            var grade = CastFxGrade(cast, parent.GlobalPosition, fxName, merge: false);
+            if (FxBodyOf(anchorId) is not { } parent) return;
+            var grade = CastFxGrade(cast, FxFollow.Global(parent).Origin, fxName, merge: false);
             Fx.Place(fxName, parent, new Vector3(0, ProjectileFxHeight, 0), oneShot: true, 1f, false, grade, budgeted: true,
                 CastAudience(cast));
             return;
@@ -194,8 +194,8 @@ public partial class World
     {
         if (targetId >= 0 && SkillFxTarget.IsTerrain(targetPart))
         {
-            if (((IWorldContext)this).BodyOf(targetId == 0 ? cast.Caster : targetId) is not { } body) return false;
-            var at = body.GlobalPosition + new Vector3(0, 0.15f, 0);
+            if (FxBodyOf(targetId == 0 ? cast.Caster : targetId) is not { } body) return false;
+            var at = FxFollow.Global(body).Origin + new Vector3(0, 0.15f, 0);
             Fx.Place(fxName, this, at, oneShot: true, 1f, false, CastFxGrade(cast, at, fxName, merge: true), budgeted: true,
                 CastAudience(cast));
             return true;
@@ -221,8 +221,8 @@ public partial class World
     private void SpawnOwnedFx(int entityId, int phase, string fxName, int encodedPart, FxCast cast,
         bool oneShot = false)
     {
-        if (((IWorldContext)this).BodyOf(entityId) is not { } body) return;
-        var grade = CastFxGrade(cast, body.GlobalPosition, fxName, merge: oneShot);
+        if (FxBodyOf(entityId) is not { } body) return;
+        var grade = CastFxGrade(cast, FxFollow.Global(body).Origin, fxName, merge: oneShot);
         if (grade == FxGrade.Skip) return;
         int value = Mathf.Abs(encodedPart);
         int first = value % 1000;
@@ -244,6 +244,8 @@ public partial class World
             node.PinBone(skel, part, skel, Vector3.Zero, Vector3.Back);
         else if (skel != null)
             node.Pin(body, skel, Vector3.Zero, Vector3.Back);
+        else if (!worldSentinel && ent != null && TryCrowdBoneLocal(ent, part, out var boneAt))
+            node.Position = boneAt;
         if (oneShot) return;
 
         node.BundleLife = node.BundleLife > FxPartDef.Epsilon ? Mathf.Min(node.BundleLife, CastFxMaxLife) : CastFxMaxLife;

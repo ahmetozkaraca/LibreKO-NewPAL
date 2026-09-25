@@ -390,7 +390,7 @@ public partial class World
         {
             if (ent.IsNpc || ent.Dead || id == _myId) continue;
             if (!_stalls.ContainsKey(id)) continue;
-            float distance = ent.Body.Position.DistanceTo(_self.Position);
+            float distance = ent.Pos.DistanceTo(_self.Position);
             if (distance >= bestDistance) continue;
             bestDistance = distance;
             bestId = id;

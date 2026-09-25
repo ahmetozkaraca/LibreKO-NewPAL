@@ -15,8 +15,6 @@ public sealed class CrowdMembers
     public int Capacity => _packed.Length / 2;
     public ReadOnlySpan<uint> Packed => _packed.AsSpan(0, Count * 2);
 
-    public bool Contains(int slot) => _index.ContainsKey(slot);
-
     public void Set(int slot, uint param)
     {
         if (!_index.TryGetValue(slot, out int at))
@@ -52,7 +50,6 @@ public sealed class SlotPool
     private readonly Stack<int> _free = new();
 
     public int HighWater { get; private set; }
-    public int InUse => HighWater - _free.Count;
 
     public int Take() => _free.Count > 0 ? _free.Pop() : HighWater++;
 

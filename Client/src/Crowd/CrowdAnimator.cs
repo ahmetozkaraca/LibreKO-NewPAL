@@ -28,6 +28,7 @@ public sealed class CrowdAnimator
     public double DefaultBlend { get; set; }
     public ClipSpec Assigned => _current;
     public int LastLoop { get; private set; } = NoClip;
+    public int Plays { get; private set; }
 
     public bool Playing(double now) => _current.Key != NoClip && (_current.Loops || now - _start < _current.Length);
 
@@ -109,6 +110,7 @@ public sealed class CrowdAnimator
         }
         _current = clip;
         _start = now;
+        Plays++;
     }
 
     private float PreviousWeight(double now)

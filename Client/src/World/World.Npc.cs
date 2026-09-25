@@ -80,7 +80,7 @@ public partial class World
             if (!e.IsNpc || e.Dead || e.Attackable) continue;
             if (nameFragment.Length > 0
                 && !e.Name.Contains(nameFragment, System.StringComparison.OrdinalIgnoreCase)) continue;
-            float d = FlatDistance(_self.Position, e.Body.Position);
+            float d = FlatDistance(_self.Position, e.Pos);
             if (d < bestDist) { bestDist = d; bestId = id; }
         }
         if (bestId < 0) return false;
@@ -93,7 +93,7 @@ public partial class World
         if (_selfDead) return;
         if (!_ents.TryGetValue(npcUniqueId, out var e) || !e.IsNpc || e.Dead || e.Attackable) return;
 
-        if (FlatDistance(_self.Position, e.Body.Position) > NpcInteractRange) return;
+        if (FlatDistance(_self.Position, e.Pos) > NpcInteractRange) return;
 
         StopForNpcTalk(e);
 
@@ -112,7 +112,7 @@ public partial class World
     {
         StopForInteraction();
 
-        Vector3 toNpc = e.Body.Position - _self.Position;
+        Vector3 toNpc = e.Pos - _self.Position;
         toNpc.Y = 0;
         if (toNpc.LengthSquared() <= 0.0004f) return;
         _faceDir = toNpc.Normalized();
@@ -133,7 +133,7 @@ public partial class World
 
         bool inRange = _ents.TryGetValue(_npcTalkId, out var e)
                        && !e.Dead
-                       && FlatDistance(_self.Position, e.Body.Position) <= NpcInteractRange;
+                       && FlatDistance(_self.Position, e.Pos) <= NpcInteractRange;
         if (inRange) return;
 
         CloseInteractionDialogs();

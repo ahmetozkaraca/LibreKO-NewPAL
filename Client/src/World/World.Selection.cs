@@ -170,7 +170,7 @@ public partial class World
     {
         if (_selectedId >= 0 && _ents.TryGetValue(_selectedId, out var e) && Selectable(e))
         {
-            var p = e.Body.Position;
+            var p = e.Pos;
             var feet = new Vector3(p.X, p.Y - e.Lift, p.Z);
             TargetSymbol.Place(_selRing, feet, e.BoundRadius, GroundNormalAt(feet));
         }
@@ -182,6 +182,7 @@ public partial class World
     }
 
     private readonly List<PickBody> _pickBodies = new();
+    private readonly EntityPicker _picker = new();
     private Func<int, Aabb>? _pickBoxOf;
 
     private ScreenProjector CameraView() => new(
@@ -198,7 +199,7 @@ public partial class World
             if (Selectable(kv.Value))
                 _pickBodies.Add(new PickBody(kv.Key, kv.Value.Pos, kv.Value.Yaw, kv.Value.BoundRadius));
 
-        var hit = EntityPicker.Pick(CameraView(), mouse, radius, _pickBodies,
+        var hit = _picker.Pick(CameraView(), mouse, radius, _pickBodies,
             _pickBoxOf ??= entityId => EntityLocalBox(_ents[entityId]), BodyPickPadPx, BodyPickMinPx);
         pixels = hit.Pixels;
         if (hit.Id < 0 || !_ents.TryGetValue(hit.Id, out var picked)) return null;
@@ -487,7 +488,7 @@ public partial class World
             var e = kv.Value;
             if (e.Dead || e.Attackable != hostile) continue;
             if (!hostile && !e.IsNpc) continue;
-            float d = e.Body.Position.DistanceTo(_self.Position);
+            float d = e.Pos.DistanceTo(_self.Position);
             if (d < bestD) { bestD = d; best = e; bestId = kv.Key; }
         }
         if (best != null) Select(bestId, best);
@@ -497,7 +498,7 @@ public partial class World
     {
         if (_self == null || _selfDead || _selfMoving || IsRootedByCast()) return;
         if (_selectedId < 0 || !_ents.TryGetValue(_selectedId, out var e)) return;
-        FaceSelfToward(e.Body.Position);
+        FaceSelfToward(e.Pos);
         SendHeadingIfChanged(_myKoX, _myKoZ);
     }
 

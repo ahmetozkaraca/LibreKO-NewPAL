@@ -17,7 +17,6 @@ public sealed class BakedModel
 
     private const uint Magic = 0x4B4F4342;
 
-    private readonly Dictionary<string, int> _clipIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _boneIndex = new(StringComparer.Ordinal);
 
     public BakedModel(string[] boneNames, int[] parents, IReadOnlyList<BakedClip> clips, float[] globals)
@@ -30,7 +29,6 @@ public sealed class BakedModel
         FrameCount = clips.Count == 0 ? 0 : clips[^1].First + clips[^1].Frames;
         if (globals.Length != FrameCount * BoneCount * BonePose.FloatsPerMatrix)
             throw new ArgumentException("pose data does not match the clip table");
-        for (int i = 0; i < clips.Count; i++) _clipIndex[clips[i].Name] = i;
         for (int i = 0; i < boneNames.Length; i++) _boneIndex.TryAdd(boneNames[i], i);
     }
 
@@ -43,8 +41,6 @@ public sealed class BakedModel
 
     public static int FramesFor(double length) =>
         (int)Math.Floor(Math.Max(0.0, length) * FramesPerSecond + 1e-4) + 1;
-
-    public int ClipIndex(string name) => _clipIndex.TryGetValue(name, out int i) ? i : -1;
 
     public int BoneIndex(string name) => _boneIndex.TryGetValue(name, out int i) ? i : -1;
 
