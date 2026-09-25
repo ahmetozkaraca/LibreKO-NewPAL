@@ -60,7 +60,7 @@ public partial class World
     private void ApplySleepState(int charId, bool asleep)
     {
         if (_sleepFx.Remove(charId, out var running) && IsInstanceValid(running))
-            running.QueueFree();
+            Fx.Recycle(running);
 
         if (!asleep
             || !_ents.TryGetValue(charId, out var e)
@@ -68,9 +68,9 @@ public partial class World
             || Fx.NameForId(SleepFxId) is not { } fxName)
             return;
 
-        var fx = Fx.Spawn(fxName, e.Body, new Vector3(0, HeadHeightOf(charId) + SleepFxLift, 0));
-        if (fx != null)
-            _sleepFx[charId] = fx;
+        if (Fx.Spawn(fxName, e.Body, new Vector3(0, HeadHeightOf(charId) + SleepFxLift, 0)) is not FxInstance fx) return;
+        fx.MarkPersistent();
+        _sleepFx[charId] = fx;
     }
 
     private void ApplyCombatStanceState(int charId, bool ready)
@@ -143,9 +143,11 @@ public partial class World
         e.Sitting = sitting;
         e.Clip = null;
 
-        if (e.Anim != null && Pick(e.Anim, sitting ? SitDownClips : StandUpClips) != null)
+        var clips = sitting ? SitDownClips : StandUpClips;
+        if ((e.Anim != null && Pick(e.Anim, clips) != null)
+            || (CrowdDeckOf(e, Now()) is { } deck && Pick(deck, clips) != null))
         {
-            PlayEntityAction(e, sitting ? SitDownClips : StandUpClips, ActionRankPosture);
+            PlayEntityAction(e, clips, ActionRankPosture);
             return;
         }
 

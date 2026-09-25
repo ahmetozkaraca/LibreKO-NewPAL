@@ -8,111 +8,135 @@ public class FxBudgetTests
     private const float SmoothFrame = 1f / 60f;
     private const float SlowFrame = 1f / 20f;
     private const float CappedFrame = 1f / 30f;
-    private const float FiftyHzFrame = 1f / 50f;
     private const float HighRefreshFrame = 1f / 144f;
 
-    private static FxGrade OtherNearby(FxBudget budget, Config.OthersFxLevel level = Config.OthersFxLevel.Full) =>
-        budget.Decide(FxRelation.Other, Near, onScreen: true, level);
+    private static FxGrade EnemyNearby(FxBudget budget, FxQuality quality = FxQuality.Full) =>
+        budget.Decide(FxAudience.Enemy, Near, onScreen: true, quality);
+
+    [Theory]
+    [InlineData(FxQuality.Full, FxGrade.Full)]
+    [InlineData(FxQuality.Reduced, FxGrade.Lite)]
+    [InlineData(FxQuality.Minimal, FxGrade.Core)]
+    [InlineData(FxQuality.Off, FxGrade.Skip)]
+    public void EachQualityMapsToItsGrade(FxQuality quality, FxGrade grade)
+    {
+        Assert.Equal(grade, FxGrades.Of(quality));
+        Assert.Equal(grade, new FxBudget().Decide(FxAudience.Self, 500f, onScreen: false, quality));
+    }
 
     [Fact]
-    public void OwnEffectsAreAlwaysFullEvenWhenOthersAreOff()
+    public void LighterGradesThinTheirParticles()
+    {
+        Assert.Equal(1f, FxGrades.Density(FxGrade.Full));
+        Assert.True(FxGrades.Density(FxGrade.Lite) < 1f);
+        Assert.True(FxGrades.Density(FxGrade.Core) < FxGrades.Density(FxGrade.Lite));
+        Assert.Equal(0f, FxGrades.Density(FxGrade.Skip));
+    }
+
+    [Fact]
+    public void OwnEffectsIgnoreDistanceScreenAndCaps()
     {
         var budget = new FxBudget();
         budget.AddLive(FxBudget.LivePartCap * 2);
 
-        Assert.Equal(FxGrade.Full, budget.Decide(FxRelation.Own, 500f, onScreen: false, Config.OthersFxLevel.Off));
+        Assert.Equal(FxGrade.Full, budget.Decide(FxAudience.Self, 500f, onScreen: false, FxQuality.Full));
     }
 
     [Fact]
-    public void OffHidesAlliesAndStrangers()
+    public void OffHidesThatAudienceOnly()
     {
         var budget = new FxBudget();
 
-        Assert.Equal(FxGrade.Skip, budget.Decide(FxRelation.Ally, Near, true, Config.OthersFxLevel.Off));
-        Assert.Equal(FxGrade.Skip, OtherNearby(budget, Config.OthersFxLevel.Off));
+        Assert.Equal(FxGrade.Skip, EnemyNearby(budget, FxQuality.Off));
+        Assert.Equal(FxGrade.Full, budget.Decide(FxAudience.Ally, Near, true, FxQuality.Full));
     }
 
     [Fact]
-    public void ReducedGivesOthersTheLiteVariant()
+    public void OthersOffScreenOrFarAwayAreSkippedButThePartyIsNot()
     {
         var budget = new FxBudget();
 
-        Assert.Equal(FxGrade.Lite, budget.Decide(FxRelation.Ally, Near, true, Config.OthersFxLevel.Reduced));
-        Assert.Equal(FxGrade.Lite, OtherNearby(budget, Config.OthersFxLevel.Reduced));
-        Assert.Equal(FxGrade.Full, OtherNearby(budget));
+        Assert.Equal(FxGrade.Skip, budget.Decide(FxAudience.Ally, Near, onScreen: false, FxQuality.Full));
+        Assert.Equal(FxGrade.Skip, budget.Decide(FxAudience.Enemy, FxBudget.OthersRange + 1f, true, FxQuality.Full));
+        Assert.Equal(FxGrade.Full, budget.Decide(FxAudience.Party, FxBudget.OthersRange + 1f, false, FxQuality.Full));
     }
 
     [Fact]
-    public void StrangersOffScreenOrFarAwayAreSkipped()
+    public void OthersAreCappedPerFrame()
     {
         var budget = new FxBudget();
+        for (int i = 0; i < budget.PerFrameCap; i++)
+            Assert.Equal(FxGrade.Full, EnemyNearby(budget));
 
-        Assert.Equal(FxGrade.Skip, budget.Decide(FxRelation.Other, Near, onScreen: false, Config.OthersFxLevel.Full));
-        Assert.Equal(FxGrade.Skip,
-            budget.Decide(FxRelation.Other, FxBudget.OthersRange + 1f, onScreen: true, Config.OthersFxLevel.Full));
-        Assert.Equal(FxGrade.Full,
-            budget.Decide(FxRelation.Ally, FxBudget.OthersRange + 1f, onScreen: false, Config.OthersFxLevel.Full));
-    }
-
-    [Fact]
-    public void StrangersAreCappedPerFrame()
-    {
-        var budget = new FxBudget();
-        for (int i = 0; i < FxBudget.OthersPerFrame; i++)
-            Assert.Equal(FxGrade.Full, OtherNearby(budget));
-
-        Assert.Equal(FxGrade.Skip, OtherNearby(budget));
-        Assert.Equal(FxGrade.Full, budget.Decide(FxRelation.Ally, Near, true, Config.OthersFxLevel.Full));
+        Assert.Equal(FxGrade.Skip, EnemyNearby(budget));
+        Assert.Equal(FxGrade.Full, budget.Decide(FxAudience.Party, Near, true, FxQuality.Full));
 
         budget.BeginFrame(SmoothFrame, SmoothFrame);
-        Assert.Equal(FxGrade.Full, OtherNearby(budget));
+        Assert.Equal(FxGrade.Full, EnemyNearby(budget));
     }
 
     [Fact]
-    public void ReducedHasALowerPerFrameCap()
-    {
-        var budget = new FxBudget();
-        for (int i = 0; i < FxBudget.ReducedOthersPerFrame; i++)
-            Assert.Equal(FxGrade.Lite, OtherNearby(budget, Config.OthersFxLevel.Reduced));
-
-        Assert.Equal(FxGrade.Skip, OtherNearby(budget, Config.OthersFxLevel.Reduced));
-    }
-
-    [Fact]
-    public void StrangersAreDroppedBeforeAlliesWhenManyPartsAreLive()
+    public void OthersAreDroppedBeforeThePartyWhenManyPartsAreLive()
     {
         var budget = new FxBudget();
         budget.AddLive((int)(FxBudget.LivePartCap * FxBudget.OthersShareOfCap));
 
-        Assert.Equal(FxGrade.Skip, OtherNearby(budget));
-        Assert.Equal(FxGrade.Full, budget.Decide(FxRelation.Ally, Near, true, Config.OthersFxLevel.Full));
+        Assert.Equal(FxGrade.Skip, EnemyNearby(budget));
+        Assert.Equal(FxGrade.Full, budget.Decide(FxAudience.Party, Near, true, FxQuality.Full));
 
         budget.AddLive(FxBudget.LivePartCap);
-        Assert.Equal(FxGrade.Skip, budget.Decide(FxRelation.Ally, Near, true, Config.OthersFxLevel.Full));
+        Assert.Equal(FxGrade.Skip, budget.Decide(FxAudience.Party, Near, true, FxQuality.Full));
 
         budget.RemoveLive(FxBudget.LivePartCap * 2);
         Assert.Equal(0, budget.LiveParts);
-        Assert.Equal(FxGrade.Full, OtherNearby(budget));
+        Assert.Equal(FxGrade.Full, EnemyNearby(budget));
     }
 
     [Fact]
-    public void SlowFramesStepOthersDownAndFastFramesBringThemBack()
+    public void SlowFramesDegradeOneStepAtATimeAndNeverTurnOthersOff()
     {
         var budget = new FxBudget();
         RunFor(budget, SlowFrame, FxAutoDegrade.StepDownSeconds * 1.5f);
 
-        Assert.Equal(Config.OthersFxLevel.Reduced, budget.Effective(Config.OthersFxLevel.Full));
-        Assert.Equal(FxGrade.Lite, OtherNearby(budget));
+        Assert.Equal(1, budget.DegradeLevel);
+        Assert.Equal(FxGrade.Full, EnemyNearby(budget));
+        Assert.True(budget.Density(FxAudience.Enemy) < 1f);
 
-        RunFor(budget, SlowFrame, FxAutoDegrade.StepDownSeconds * 1.5f);
-        Assert.Equal(Config.OthersFxLevel.Off, budget.Effective(Config.OthersFxLevel.Full));
-        Assert.Equal(FxGrade.Full, budget.Decide(FxRelation.Own, Near, true, Config.OthersFxLevel.Full));
+        RunFor(budget, SlowFrame, FxAutoDegrade.StepDownSeconds * (FxAutoDegrade.MaxLevel + 2));
+        Assert.Equal(FxAutoDegrade.MaxLevel, budget.DegradeLevel);
+        budget.BeginFrame(SlowFrame, SmoothFrame);
+        Assert.Equal(FxGrade.Core, EnemyNearby(budget));
+        Assert.Equal(FxGrade.Core, budget.Decide(FxAudience.Ally, Near, true, FxQuality.Full));
+        Assert.Equal(FxGrade.Full, budget.Decide(FxAudience.Party, Near, true, FxQuality.Full));
+        Assert.Equal(FxGrade.Full, budget.Decide(FxAudience.Self, Near, true, FxQuality.Full));
+        Assert.Equal(1f, budget.Density(FxAudience.Party));
+    }
+
+    [Fact]
+    public void EnemiesDegradeBeforeAllies()
+    {
+        var degrade = new FxAutoDegrade();
+        for (int level = 0; level <= FxAutoDegrade.MaxLevel; level++)
+        {
+            Assert.True(degrade.Floor(FxAudience.Enemy) >= degrade.Floor(FxAudience.Ally));
+            Assert.Equal(FxQuality.Full, degrade.Floor(FxAudience.Party));
+            Assert.NotEqual(FxQuality.Off, degrade.Floor(FxAudience.Enemy));
+            RunFor(degrade, SlowFrame, FxAutoDegrade.StepDownSeconds * 1.1f, SmoothFrame);
+        }
+    }
+
+    [Fact]
+    public void FastFramesRecoverOneStepAtATime()
+    {
+        var budget = new FxBudget();
+        RunFor(budget, SlowFrame, FxAutoDegrade.StepDownSeconds * 2.5f);
+        Assert.Equal(2, budget.DegradeLevel);
 
         RunFor(budget, SmoothFrame, FxAutoDegrade.StepUpSeconds * 1.5f);
-        Assert.Equal(Config.OthersFxLevel.Reduced, budget.Effective(Config.OthersFxLevel.Full));
+        Assert.Equal(1, budget.DegradeLevel);
 
         RunFor(budget, SmoothFrame, FxAutoDegrade.StepUpSeconds * 1.5f);
-        Assert.Equal(Config.OthersFxLevel.Full, budget.Effective(Config.OthersFxLevel.Full));
+        Assert.Equal(0, budget.DegradeLevel);
     }
 
     [Fact]
@@ -123,48 +147,31 @@ public class FxBudgetTests
         degrade.Observe(2f, SmoothFrame);
         for (int i = 0; i < 60; i++) degrade.Observe(SmoothFrame, SmoothFrame);
 
-        Assert.Equal(Config.OthersFxLevel.Full, degrade.Level);
-    }
-
-    [Theory]
-    [InlineData(CappedFrame)]
-    [InlineData(FiftyHzFrame)]
-    public void FramesAtALowTargetRateAreNotMistakenForSlowFrames(float target)
-    {
-        var budget = new FxBudget();
-        RunFor(budget, target, FxAutoDegrade.StepUpSeconds * 3f, target);
-
-        Assert.Equal(Config.OthersFxLevel.Full, budget.Effective(Config.OthersFxLevel.Full));
+        Assert.Equal(0, degrade.Level);
     }
 
     [Fact]
-    public void FramesWellBelowALowTargetStillDegradeAndRecoverAtTheTarget()
+    public void FramesAtTheTargetRateAreNotMistakenForSlowFrames()
     {
         var budget = new FxBudget();
-        RunFor(budget, SlowFrame, FxAutoDegrade.StepDownSeconds * 2.5f, CappedFrame);
+        RunFor(budget, CappedFrame, FxAutoDegrade.StepUpSeconds * 3f, CappedFrame);
 
-        Assert.Equal(Config.OthersFxLevel.Reduced, budget.Effective(Config.OthersFxLevel.Full));
-
-        RunFor(budget, CappedFrame, FxAutoDegrade.StepUpSeconds * 1.5f, CappedFrame);
-        Assert.Equal(Config.OthersFxLevel.Full, budget.Effective(Config.OthersFxLevel.Full));
+        Assert.Equal(0, budget.DegradeLevel);
     }
 
     [Fact]
-    public void TheSameFramesDegradeWhenTheTargetIsHigher()
+    public void AHighTargetIsHonouredWithHysteresis()
     {
-        var budget = new FxBudget();
-        RunFor(budget, CappedFrame, FxAutoDegrade.StepDownSeconds * 2f);
+        var degrade = new FxAutoDegrade();
+        float slightlySlow = HighRefreshFrame * (FxAutoDegrade.TargetBudgetRatio + FxAutoDegrade.TargetRecoverRatio) / 2f;
+        RunFor(degrade, slightlySlow, FxAutoDegrade.StepDownSeconds * 4f, HighRefreshFrame);
+        Assert.Equal(0, degrade.Level);
 
-        Assert.Equal(Config.OthersFxLevel.Reduced, budget.Effective(Config.OthersFxLevel.Full));
-    }
+        RunFor(degrade, SmoothFrame, FxAutoDegrade.StepDownSeconds * 1.5f, HighRefreshFrame);
+        Assert.Equal(1, degrade.Level);
 
-    [Fact]
-    public void AHighTargetDoesNotTightenTheBudget()
-    {
-        var budget = new FxBudget();
-        RunFor(budget, SmoothFrame, FxAutoDegrade.StepUpSeconds * 3f, HighRefreshFrame);
-
-        Assert.Equal(Config.OthersFxLevel.Full, budget.Effective(Config.OthersFxLevel.Full));
+        RunFor(degrade, slightlySlow, FxAutoDegrade.StepUpSeconds * 3f, HighRefreshFrame);
+        Assert.Equal(1, degrade.Level);
     }
 
     [Fact]
@@ -172,51 +179,45 @@ public class FxBudgetTests
     {
         var budget = new FxBudget();
 
-        Assert.Equal(Config.OthersFxLevel.Reduced, budget.Effective(Config.OthersFxLevel.Reduced));
+        Assert.Equal(FxQuality.Reduced, budget.Effective(FxAudience.Enemy, FxQuality.Reduced));
+        Assert.Equal(FxQuality.Off, budget.Effective(FxAudience.Enemy, FxQuality.Off));
     }
 
     [Fact]
-    public void SuspendedFramesNeverDegrade()
+    public void SuspendedFramesNeverDegradeAndSuspendClearsADegrade()
     {
         var budget = new FxBudget();
+        RunFor(budget, SlowFrame, FxAutoDegrade.StepDownSeconds * 1.5f);
+        Assert.Equal(1, budget.DegradeLevel);
+
         budget.Suspend();
+        Assert.Equal(0, budget.DegradeLevel);
         RunFor(budget, SlowFrame, FxAutoDegrade.StepDownSeconds * 3f);
-
-        Assert.Equal(Config.OthersFxLevel.Full, budget.Effective(Config.OthersFxLevel.Full));
+        Assert.Equal(0, budget.DegradeLevel);
 
         budget.Resume();
         RunFor(budget, SlowFrame, FxAutoDegrade.StepDownSeconds * 1.5f);
-        Assert.Equal(Config.OthersFxLevel.Reduced, budget.Effective(Config.OthersFxLevel.Full));
+        Assert.Equal(1, budget.DegradeLevel);
     }
 
     [Fact]
-    public void SuspendClearsADegradeAndResumeWhileSamplingKeepsIt()
+    public void DegradingLowersThePerFrameCap()
     {
         var budget = new FxBudget();
-        RunFor(budget, SlowFrame, FxAutoDegrade.StepDownSeconds * 1.5f);
-        budget.Resume();
+        int full = budget.PerFrameCap;
+        RunFor(budget, SlowFrame, FxAutoDegrade.StepDownSeconds * (FxAutoDegrade.MaxLevel + 2));
 
-        Assert.Equal(Config.OthersFxLevel.Reduced, budget.Effective(Config.OthersFxLevel.Full));
-
-        budget.Suspend();
-        Assert.Equal(Config.OthersFxLevel.Full, budget.Effective(Config.OthersFxLevel.Full));
-    }
-
-    [Fact]
-    public void SuspendStillCapsStrangersPerFrame()
-    {
-        var budget = new FxBudget();
-        budget.Suspend();
-        for (int i = 0; i < FxBudget.OthersPerFrame; i++) OtherNearby(budget);
-
-        Assert.Equal(FxGrade.Skip, OtherNearby(budget));
-
-        budget.BeginFrame(SlowFrame, SmoothFrame);
-        Assert.Equal(FxGrade.Full, OtherNearby(budget));
+        Assert.True(budget.PerFrameCap < full);
+        Assert.True(budget.PerFrameCap >= 1);
     }
 
     private static void RunFor(FxBudget budget, float frame, float seconds, float target = SmoothFrame)
     {
         for (float t = 0f; t < seconds; t += frame) budget.BeginFrame(frame, target);
+    }
+
+    private static void RunFor(FxAutoDegrade degrade, float frame, float seconds, float target)
+    {
+        for (float t = 0f; t < seconds; t += frame) degrade.Observe(frame, target);
     }
 }

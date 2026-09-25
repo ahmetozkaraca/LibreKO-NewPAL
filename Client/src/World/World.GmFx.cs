@@ -5,6 +5,8 @@ namespace LibreKO;
 
 public partial class World
 {
+    private const int GmAuraFxId = 32160;
+
     private void GmFxInit()
     {
         Net.I.GmFxEvent += ApplyGmFx;
@@ -29,12 +31,12 @@ public partial class World
         if (current != null)
         {
             if (enabled) return;
-            body.RemoveChild(current);
-            current.QueueFree();
+            Fx.Recycle(current);
         }
-        if (!enabled || Fx.NameForId(32160) is not { } fxName) return;
+        if (!enabled || Fx.NameForId(GmAuraFxId) is not { } fxName) return;
         if (Fx.Spawn(fxName, body, Vector3.Zero) is not FxInstance aura) return;
         aura.Name = name;
+        aura.MarkPersistent();
         aura.Pin(body, FindFirst<Skeleton3D>(body) ?? body, Vector3.Zero, Vector3.Back);
     }
 }

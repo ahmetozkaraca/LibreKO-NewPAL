@@ -15,14 +15,71 @@ public sealed class FxDefinition
     public float CentreY;
     public FxPartDef[] Parts = System.Array.Empty<FxPartDef>();
 
-    public float OneShotLife(bool lite)
+    public const float MeshReach = 2f;
+
+    public float OneShotLife(FxGrade grade)
     {
         float end = 0f;
         foreach (var part in Parts)
-            if (!lite || !part.LiteSkips)
+            if (Shows(part, grade))
                 end = Mathf.Max(end, part.OneShotEnd);
         float life = Life > FxPartDef.Epsilon ? Mathf.Min(Life, end) : end;
         return Mathf.Max(MinOneShotLife, life);
+    }
+
+    public FxPartDef? CorePart
+    {
+        get
+        {
+            FxPartDef? particles = null;
+            foreach (var part in Parts)
+            {
+                if (part.Kind == FxPartKind.Billboard) return part;
+                if (part.Kind == FxPartKind.Particles) particles ??= part;
+            }
+            return particles;
+        }
+    }
+
+    public bool Shows(FxPartDef part, FxGrade grade) => grade switch
+    {
+        FxGrade.Full => true,
+        FxGrade.Lite => !part.LiteSkips,
+        FxGrade.Core => part == CorePart,
+        _ => false,
+    };
+
+    public Aabb Bounds(float scale)
+    {
+        Aabb? all = null;
+        foreach (var part in Parts)
+        {
+            Aabb? box = part.Kind switch
+            {
+                FxPartKind.Particles => part.ParticleBounds(scale),
+                FxPartKind.Billboard or FxPartKind.Ground => part.BillboardBounds(scale),
+                FxPartKind.Mesh => MeshBounds(part, scale),
+                _ => null,
+            };
+            if (box is { } b) all = all is { } a ? a.Merge(b) : b;
+        }
+        return all ?? new Aabb(-Vector3.One, Vector3.One * 2f);
+    }
+
+    public float Radius(float scale)
+    {
+        var box = Bounds(scale);
+        var lo = box.Position.Abs();
+        var hi = (box.Position + box.Size).Abs();
+        return lo.Max(hi).Length();
+    }
+
+    private static Aabb MeshBounds(FxPartDef part, float scale)
+    {
+        var unit = part.UnitScale.Abs() * scale;
+        float reach = MeshReach * Mathf.Max(1f, Mathf.Max(unit.X, Mathf.Max(unit.Y, unit.Z)));
+        var half = new Vector3(reach, reach, reach);
+        return new Aabb(part.InitPos * 2f - half, half * 2f);
     }
 }
 

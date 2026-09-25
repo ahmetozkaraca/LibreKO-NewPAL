@@ -43,8 +43,7 @@ public partial class World
         PrepareScene(scene, mesh);
         attach.AddChild(mesh);
 
-        var glow = Fx.Spawn(ClanGauntletFx, attach, g.Pos, oneShot: false);
-        if (glow != null) CullAttachedFx(glow);
+        Fx.Spawn(ClanGauntletFx, attach, g.Pos, oneShot: false);
     }
 
     private string? ClanGauntletPath(int race, int clanGrade, out ClanGauntlet gauntlet)

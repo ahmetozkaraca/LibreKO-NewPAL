@@ -60,9 +60,7 @@ public partial class World
                 var attach = new BoneAttachment3D { Name = $"{HandFxNodePrefix}{hand}_{part.Fx}" };
                 skel.AddChild(attach);
                 attach.BoneIdx = part.Bone;
-                var spawned = Fx.Spawn(part.Fx, attach, part.Pos, oneShot: false,
-                                       sizeScale: part.Scale);
-                if (spawned != null) CullAttachedFx(spawned);
+                Fx.Spawn(part.Fx, attach, part.Pos, oneShot: false, sizeScale: part.Scale);
             }
         }
     }

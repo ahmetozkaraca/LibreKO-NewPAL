@@ -3,23 +3,19 @@ using Godot;
 
 namespace LibreKO;
 
-internal interface IFxPart
-{
-    FxPartDef Def { get; }
-    bool Animated { get; }
-    void Launch(double spawnAt);
-    void Advance(float age);
-    void Retime(double spawnAt);
-    void Close();
-    void Reveal(double now);
-}
+internal readonly record struct FxPartRecord(FxBucket Bucket, int Id, float End);
 
-internal readonly record struct FxPoolKey(FxDefinition Def, float Scale, bool Additive, bool Lite);
-
-public partial class FxInstance : Node3D, IFxTickSlot
+public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
 {
     private const float DefaultArriveRadius = 0.6f;
     private const float DefaultMaxFlightTime = 4f;
+    private const float TeleportDistance = 6f;
+    private const float MaxDriftSpeed = 30f;
+    private const int SeedRange = 65536;
+    private const int OwnerSearchDepth = 8;
+    private const float DirectionEpsilon = 1e-8f;
+    private const float AxisSnap = 1e-4f;
+    private const float AxisEpsilon = 1e-12f;
 
     public float BundleLife;
     public float AuthoredVelocity;
@@ -37,45 +33,87 @@ public partial class FxInstance : Node3D, IFxTickSlot
     public float ArriveRadius = DefaultArriveRadius;
     public float MaxFlightTime = DefaultMaxFlightTime;
 
-    internal FxPoolKey Key;
     internal bool Poolable;
     internal bool Parked;
+    internal bool Owned;
 
-    private readonly List<IFxPart> _parts = new();
-    private bool[] _done = System.Array.Empty<bool>();
-    private int _animated;
-    private float _nextEnd = float.PositiveInfinity;
+    private readonly List<FxPartRecord> _records = new();
+    private FxDefinition? _def;
+    private FxGrade _grade = FxGrade.Full;
+    private FxAudience _audience;
+    private float _sizeScale = 1f;
+    private bool _forceAdditive;
+    private bool _budgeted;
+    private int _budgetParts;
+    private float _boundsRadius;
+    private int _slot = -1;
+    private float _fade = 1f;
     private double _spawnAt;
     private double _lastTick;
     private double _heldAt;
     private bool _held;
-    private float _flightAge;
-    private int _budgetParts;
-    private bool _counted;
-    private Node? _anchor;
+    private float _nextEnd = float.PositiveInfinity;
+    private bool _visibleInTree = true;
+    private bool _capAllowed = true;
+    private bool _markedPersistent;
+    private bool _capForced;
     private bool _near = true;
     private double _nextDetail;
-    private Transform3D _followed;
+    private Node3D? _anchor;
+    private Transform3D _local = Transform3D.Identity;
+    private bool _localDirty = true;
+    private Skeleton3D? _followSkeleton;
+    private int _followBone = -1;
+    private Transform3D _flight = Transform3D.Identity;
+    private float _flightAge;
+    private Aabb? _scatter;
     private int _tickSlot = -1;
+    private int _capSlot = -1;
 
     int IFxTickSlot.TickSlot { get => _tickSlot; set => _tickSlot = value; }
+    int IFxCapped.CapSlot { get => _capSlot; set => _capSlot = value; }
+    Vector3 IFxCapped.CapPosition => _slot >= 0 ? FxRenderer.Slots.World[_slot].Origin : Vector3.Zero;
+    bool IFxCapped.CapForced => _capForced;
+    bool IFxCapped.CapExcluded => !_visibleInTree;
 
-    internal void AddPart(Node3D node)
+    internal bool Shown => _slot >= 0 && FxRenderer.Slots.Shown[_slot];
+
+    public float Fade
     {
-        if (node is not IFxPart part) return;
-        _parts.Add(part);
-        AddChild(node);
+        get => _fade;
+        set
+        {
+            _fade = Mathf.Clamp(value, 0f, 1f);
+            if (_slot < 0) return;
+            FxRenderer.Slots.Alpha[_slot] = _fade;
+            RefreshShown();
+            Touch();
+        }
     }
 
-    internal void Launch(Vector3 position, float life, bool poolable, bool budgeted)
+    public FxInstance()
     {
-        TopLevel = false;
+        SetNotifyLocalTransform(true);
+    }
+
+    internal void Launch(FxDefinition def, Vector3 position, float life, bool poolable, bool budgeted, FxGrade grade,
+        float sizeScale, bool forceAdditive, FxAudience audience)
+    {
         Transform = new Transform3D(Basis.Identity, position);
         Visible = true;
         ProcessMode = ProcessModeEnum.Inherit;
+        _def = def;
+        _grade = grade;
+        _audience = audience;
+        _sizeScale = sizeScale;
+        _forceAdditive = forceAdditive;
+        _budgeted = budgeted;
+        _boundsRadius = def.Radius(sizeScale);
+        AuthoredVelocity = def.Velocity;
         BundleLife = life;
         Poolable = poolable;
         Parked = false;
+        Owned = false;
         FollowNode = null;
         FacingNode = null;
         FollowOffset = Vector3.Zero;
@@ -88,93 +126,281 @@ public partial class FxInstance : Node3D, IFxTickSlot
         ArriveRadius = DefaultArriveRadius;
         MaxFlightTime = DefaultMaxFlightTime;
         _flightAge = 0f;
+        _followSkeleton = null;
+        _followBone = -1;
+        _scatter = null;
+        _fade = 1f;
         _held = false;
         _near = true;
-        _followed = default;
-        _budgetParts = budgeted ? _parts.Count : 0;
+        _nextDetail = 0;
+        _capAllowed = true;
+        _markedPersistent = false;
+        _localDirty = true;
         _spawnAt = FxClock.Now;
         _lastTick = _spawnAt;
-        if (_done.Length != _parts.Count) _done = new bool[_parts.Count];
-        _animated = 0;
-        _nextEnd = float.PositiveInfinity;
-        for (int i = 0; i < _parts.Count; i++)
-        {
-            _done[i] = false;
-            var part = _parts[i];
-            if (part is GeometryInstance3D geometry) ClearBorrowedLook(geometry);
-            part.Launch(_spawnAt);
-            if (part.Animated) _animated++;
-            _nextEnd = Mathf.Min(_nextEnd, part.Def.VisibleEnd);
-        }
     }
 
-    private static void ClearBorrowedLook(GeometryInstance3D geometry)
+    internal void MarkPersistent()
     {
-        if (geometry.Transparency != 0f) geometry.Transparency = 0f;
-        if (geometry.VisibilityRangeEnd != 0f) geometry.VisibilityRangeEnd = 0f;
+        _markedPersistent = true;
+        if (_slot >= 0 && !_budgeted && !Owned) FxSystem.Capped.Add(this);
     }
 
-    internal void Reveal()
-    {
-        Hold();
-        foreach (var part in _parts) part.Reveal(FxClock.Now);
-    }
+    internal void Scatter(Aabb box) => _scatter = box;
 
-    internal void OwnAnchor(Node anchor) => _anchor = anchor;
-
-    internal void DropAnchor()
+    public void Pin(Node3D anchor, Node3D facing, Vector3 offset, Vector3 direction, bool inheritScale = true)
     {
-        if (_anchor != null && IsInstanceValid(_anchor) && !_anchor.IsQueuedForDeletion())
-            _anchor.QueueFree();
-        _anchor = null;
-    }
-
-    public void Pin(Node3D anchor, Node3D facing, Vector3 offset, Vector3 direction,
-        bool inheritScale = true)
-    {
-        TopLevel = true;
         FollowNode = anchor;
         FacingNode = facing;
         FollowOffset = offset;
         FollowDirection = direction;
         InheritFollowScale = inheritScale;
-        Follow();
+        Refresh();
+    }
+
+    public void PinBone(Skeleton3D skeleton, int bone, Node3D facing, Vector3 offset, Vector3 direction)
+    {
+        _followSkeleton = skeleton;
+        _followBone = bone;
+        FollowNode = skeleton;
+        FacingNode = facing;
+        FollowOffset = offset;
+        FollowDirection = direction;
+        InheritFollowScale = true;
+        Refresh();
+    }
+
+    public void AimAlong(Vector3 direction)
+    {
+        if (_slot < 0) return;
+        var world = FxRenderer.Slots.World[_slot];
+        _flight = new Transform3D(AimBasis(direction).Scaled(world.Basis.Scale), world.Origin);
+        Store(_flight, 0f);
     }
 
     public static Basis AimBasis(Vector3 dir)
     {
-        if (dir.LengthSquared() < 1e-8f) return Basis.Identity;
+        if (dir.LengthSquared() < DirectionEpsilon) return Basis.Identity;
         dir = dir.Normalized();
         Vector3 fwd = Vector3.Back;
         Vector3 cross = fwd.Cross(dir);
-        Vector3 axis = new(Mathf.Snapped(cross.X, 1e-4f), Mathf.Snapped(cross.Y, 1e-4f), Mathf.Snapped(cross.Z, 1e-4f));
-        if (axis.LengthSquared() < 1e-12f) axis = Vector3.Up;
+        Vector3 axis = new(Mathf.Snapped(cross.X, AxisSnap), Mathf.Snapped(cross.Y, AxisSnap), Mathf.Snapped(cross.Z, AxisSnap));
+        if (axis.LengthSquared() < AxisEpsilon) axis = Vector3.Up;
         return new Basis(axis.Normalized(), Mathf.Acos(Mathf.Clamp(fwd.Dot(dir), -1f, 1f)));
+    }
+
+    internal void SyncNodeTransform()
+    {
+        if (_slot < 0 || !IsInsideTree()) return;
+        if (FollowNode != null || FlightSpeed > 0f) GlobalTransform = FxRenderer.Slots.World[_slot];
     }
 
     public override void _EnterTree()
     {
+        if (_def == null || Parked) return;
+        _anchor = GetParentOrNull<Node3D>();
+        _visibleInTree = IsVisibleInTree();
+        _slot = FxRenderer.Slots.Allocate();
+        var slots = FxRenderer.Slots;
+        slots.Spawn[_slot] = (float)_spawnAt;
+        slots.Alpha[_slot] = _fade;
+        slots.Density[_slot] = FxSystem.DensityFor(_audience, _budgeted);
+        _local = Transform;
+        _localDirty = false;
+        var world = FollowNode != null ? Follow() : Anchored();
+        slots.World[_slot] = world;
+        slots.Radius[_slot] = _boundsRadius * MaxScale(world.Basis);
+        _flight = world;
+        BuildRecords();
         FxSystem.Roots.Add(this);
-        if (_budgetParts > 0 && !_counted)
-        {
-            FxSystem.Budget.AddLive(_budgetParts);
-            _counted = true;
-        }
+        if (!_budgeted && !Owned && (_markedPersistent || (BundleLife <= FxPartDef.Epsilon && CharacterAttached())))
+            FxSystem.Capped.Add(this);
         if (!CanProcess()) Hold();
+        RefreshShown();
     }
 
     public override void _ExitTree()
     {
+        if (_slot < 0) return;
         FxSystem.Roots.Remove(this);
-        if (!_counted) return;
-        FxSystem.Budget.RemoveLive(_budgetParts);
-        _counted = false;
+        FxSystem.Capped.Remove(this);
+        foreach (var record in _records) FxRenderer.Remove(record.Bucket, record.Id);
+        if (_budgetParts > 0) FxSystem.Budget.RemoveLive(_budgetParts);
+        _budgetParts = 0;
+        _records.Clear();
+        FxRenderer.Slots.Release(_slot);
+        _slot = -1;
+        _anchor = null;
     }
 
     public override void _Notification(int what)
     {
-        if (what == NotificationPaused) Hold();
-        else if (what == NotificationUnpaused) Resume();
+        switch (what)
+        {
+            case (int)NotificationLocalTransformChanged:
+                _localDirty = true;
+                break;
+            case (int)NotificationVisibilityChanged:
+                _visibleInTree = IsVisibleInTree();
+                RefreshShown();
+                break;
+            case (int)NotificationPaused or (int)NotificationDisabled:
+                Hold();
+                break;
+            case (int)NotificationUnpaused or (int)NotificationEnabled:
+                Resume();
+                break;
+            case (int)NotificationPredelete:
+                FxRegistry.Untrack(this);
+                break;
+        }
+    }
+
+    void IFxCapped.SetCapAllowed(bool allowed) => SetCapAllowed(allowed);
+
+    internal void SetCapAllowed(bool allowed)
+    {
+        if (_capAllowed == allowed) return;
+        _capAllowed = allowed;
+        RefreshShown();
+    }
+
+    internal void RefreshDensity()
+    {
+        if (_slot < 0) return;
+        float density = FxSystem.DensityFor(_audience, _budgeted);
+        if (FxRenderer.Slots.Density[_slot] == density) return;
+        FxRenderer.Slots.Density[_slot] = density;
+        Touch();
+    }
+
+    internal void Tick(double now)
+    {
+        if (_held || _slot < 0) return;
+        float age = (float)(now - _spawnAt);
+        if (BundleLife > FxPartDef.Epsilon && age > BundleLife)
+        {
+            Fx.Release(this);
+            return;
+        }
+        if (age >= _nextEnd) DropEnded(age);
+        if (!FxRenderer.Slots.Shown[_slot] && FlightSpeed <= 0f) return;
+        if (now >= _nextDetail)
+        {
+            _nextDetail = now + FxSystem.DetailInterval;
+            _near = FxSystem.NearPoint(FxRenderer.Slots.World[_slot].Origin, _near);
+        }
+        float delta = (float)(now - _lastTick);
+        if (!_near && delta < FxSystem.FarTickStep) return;
+        _lastTick = now;
+        Transform3D world;
+        if (FlightSpeed > 0f)
+        {
+            if (!Fly(delta, out world)) return;
+        }
+        else world = FollowNode != null ? Follow() : Anchored();
+        Store(world, delta);
+    }
+
+    private void BuildRecords()
+    {
+        var def = _def!;
+        float seed = GD.Randi() % SeedRange;
+        _budgetParts = 0;
+        _nextEnd = float.PositiveInfinity;
+        var scenario = GetWorld3D().Scenario;
+        foreach (var part in def.Parts)
+        {
+            if (!def.Shows(part, _grade)) continue;
+            bool additive = part.Additive || _forceAdditive;
+            float density = part.Kind == FxPartKind.Particles ? FxGrades.Density(_grade) : 1f;
+            switch (part.Kind)
+            {
+                case FxPartKind.Billboard or FxPartKind.Ground or FxPartKind.Particles:
+                    if (FxMaterials.Part(part, additive) is not { } mat) break;
+                    var mesh = part.Kind switch
+                    {
+                        FxPartKind.Particles => FxMeshes.Particles(part.ParticleAmount),
+                        FxPartKind.Ground => FxMeshes.Fan(part.MirroredQuarterUv),
+                        _ => FxMeshes.Quad,
+                    };
+                    AddRecord(scenario, mat, mesh, part, !additive && !part.SrcColorOverInv, seed, density);
+                    break;
+                case FxPartKind.Mesh:
+                    if (part.MeshRef == null || Fx.Shape(part.MeshRef) is not { } shape) break;
+                    for (int i = 0; i < shape.Surfaces.Length; i++)
+                        if (FxMaterials.Surface(part, shape, i, additive) is { } surfaceMat)
+                            AddRecord(scenario, surfaceMat, FxMeshes.Surface(shape, i), part, !additive && !part.SrcColorOverInv,
+                                seed, density);
+                    break;
+            }
+        }
+        if (_budgeted && _records.Count > 0)
+        {
+            _budgetParts = _records.Count;
+            FxSystem.Budget.AddLive(_budgetParts);
+        }
+    }
+
+    private void AddRecord(Rid scenario, ShaderMaterial material, Mesh mesh, FxPartDef part, bool backToFront,
+        float seed, float density)
+    {
+        var bucket = FxRenderer.Bucket(scenario, material, mesh, backToFront);
+        int id = FxRenderer.Add(bucket, _slot, _sizeScale, seed, density);
+        float end = part.VisibleEnd;
+        _records.Add(new FxPartRecord(bucket, id, end));
+        _nextEnd = Mathf.Min(_nextEnd, end);
+    }
+
+    private void DropEnded(float age)
+    {
+        float next = float.PositiveInfinity;
+        for (int i = _records.Count - 1; i >= 0; i--)
+        {
+            var record = _records[i];
+            if (age < record.End)
+            {
+                next = Mathf.Min(next, record.End);
+                continue;
+            }
+            FxRenderer.Remove(record.Bucket, record.Id);
+            _records.RemoveAt(i);
+            if (_budgetParts <= 0) continue;
+            _budgetParts--;
+            FxSystem.Budget.RemoveLive(1);
+        }
+        _nextEnd = next;
+    }
+
+    private bool CharacterAttached()
+    {
+        Node? node = GetParent();
+        for (int depth = 0; node != null && depth < OwnerSearchDepth; depth++, node = node.GetParent())
+        {
+            if (node == FxSystem.LocalBody)
+            {
+                _capForced = true;
+                return true;
+            }
+            if (node is BoneAttachment3D or Skeleton3D || FxSystem.IsCharacterBody(node))
+            {
+                _capForced = IsUnderLocalBody(node);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsUnderLocalBody(Node from)
+    {
+        var body = FxSystem.LocalBody;
+        return body != null && IsInstanceValid(body) && body.IsAncestorOf(from);
+    }
+
+    private void Refresh()
+    {
+        if (_slot < 0) return;
+        Store(FollowNode != null ? Follow() : Anchored(), 0f);
     }
 
     private void Hold()
@@ -191,80 +417,102 @@ public partial class FxInstance : Node3D, IFxTickSlot
         double shift = FxClock.Now - _heldAt;
         _spawnAt += shift;
         _lastTick += shift;
-        foreach (var part in _parts) part.Retime(_spawnAt);
+        if (_slot < 0) return;
+        FxRenderer.Slots.Spawn[_slot] = (float)_spawnAt;
+        Touch();
     }
 
-    internal void Tick(double now)
+    private void RefreshShown()
     {
-        if (_held || Fx.ShuttingDown) return;
-        bool busy = _animated > 0 || FollowNode != null || FlightSpeed > 0f;
-        if (busy && now >= _nextDetail)
+        if (_slot < 0) return;
+        bool shown = _visibleInTree && _capAllowed && _fade > 0f && _records.Count > 0;
+        if (FxRenderer.Slots.Shown[_slot] == shown) return;
+        FxRenderer.Slots.Shown[_slot] = shown;
+        if (shown && FlightSpeed <= 0f) Refresh();
+        Touch();
+    }
+
+    private void Touch()
+    {
+        foreach (var record in _records) FxRenderer.Touch(record.Bucket);
+    }
+
+    private Transform3D Anchored()
+    {
+        if (_localDirty)
         {
-            _nextDetail = now + FxSystem.DetailInterval;
-            _near = FxSystem.Near(this, _near);
+            _local = Transform;
+            _localDirty = false;
         }
-        float delta = (float)(now - _lastTick);
-        if (busy && !_near && delta < FxSystem.FarTickStep) return;
-        _lastTick = now;
-        if (FollowNode != null) Follow();
-        else if (FlightSpeed > 0f && Fly(delta)) return;
-        float age = (float)(now - _spawnAt);
-        if (_animated > 0 || age >= _nextEnd) AdvanceParts(age);
-        if (BundleLife > FxPartDef.Epsilon && age > BundleLife) Fx.Release(this);
+        var local = _local;
+        if (_scatter is { } box) local.Origin = box.Position + box.Size * new Vector3(System.Random.Shared.NextSingle(), System.Random.Shared.NextSingle(), System.Random.Shared.NextSingle());
+        return _anchor != null && IsInstanceValid(_anchor) ? FxFollow.Global(_anchor) * local : local;
     }
 
-    private void AdvanceParts(float age)
+    private Transform3D Follow()
     {
-        float next = float.PositiveInfinity;
-        for (int i = 0; i < _parts.Count; i++)
+        Transform3D anchor;
+        if (_followSkeleton != null && IsInstanceValid(_followSkeleton) && _followBone >= 0)
+            anchor = FxFollow.Bone(_followSkeleton, _followBone);
+        else if (FollowNode != null && IsInstanceValid(FollowNode))
+            anchor = FxFollow.Global(FollowNode);
+        else
         {
-            if (_done[i]) continue;
-            var part = _parts[i];
-            float end = part.Def.VisibleEnd;
-            if (age >= end)
-            {
-                part.Close();
-                _done[i] = true;
-                if (part.Animated) _animated--;
-                continue;
-            }
-            if (part.Animated) part.Advance(age);
-            next = Mathf.Min(next, end);
+            FollowNode = null;
+            _followSkeleton = null;
+            return Anchored();
         }
-        _nextEnd = next;
-    }
-
-    private void Follow()
-    {
-        if (FollowNode == null) return;
-        if (!IsInstanceValid(FollowNode)) { FollowNode = null; return; }
         var facing = FacingNode != null && IsInstanceValid(FacingNode)
-            ? FacingNode.GlobalBasis * FollowDirection
-            : GlobalBasis.Z;
-        var basis = AimBasis(facing);
-        float scale = InheritFollowScale ? FollowNode.GlobalBasis.Scale.Y : 1f;
+            ? FxFollow.Global(FacingNode).Basis * FollowDirection
+            : FxRenderer.Slots.World[_slot].Basis.Z;
+        float scale = InheritFollowScale ? anchor.Basis.Scale.Y : 1f;
         if (scale <= FxPartDef.Epsilon) scale = 1f;
-        var want = new Transform3D(basis.Scaled(Vector3.One * scale), FollowNode.ToGlobal(FollowOffset));
-        if (want == _followed) return;
-        _followed = want;
-        GlobalTransform = want;
+        return new Transform3D(AimBasis(facing).Scaled(Vector3.One * scale), anchor * FollowOffset);
     }
 
-    private bool Fly(float delta)
+    private bool Fly(float delta, out Transform3D world)
     {
         _flightAge += delta;
         Vector3 aim = HomingTarget != null && IsInstanceValid(HomingTarget)
-            ? HomingTarget.GlobalPosition + new Vector3(0, HomingHeight, 0)
+            ? FxFollow.Global(HomingTarget).Origin + new Vector3(0, HomingHeight, 0)
             : HomingPoint;
-        Vector3 at = GlobalPosition;
+        Vector3 at = _flight.Origin;
         Vector3 to = aim - at;
         if (to.Length() <= ArriveRadius || _flightAge > MaxFlightTime)
         {
+            world = _flight;
             Fx.Release(this);
-            return true;
+            return false;
         }
         Vector3 dir = to.Normalized();
-        GlobalTransform = new Transform3D(AimBasis(dir).Scaled(GlobalBasis.Scale), at + dir * FlightSpeed * delta);
-        return false;
+        _flight = new Transform3D(AimBasis(dir).Scaled(_flight.Basis.Scale), at + dir * FlightSpeed * delta);
+        world = _flight;
+        return true;
+    }
+
+    private void Store(Transform3D world, float delta)
+    {
+        var slots = FxRenderer.Slots;
+        var current = slots.World[_slot];
+        if (world == current)
+        {
+            if (slots.Drift[_slot] == Vector3.Zero) return;
+            slots.Drift[_slot] = Vector3.Zero;
+            Touch();
+            return;
+        }
+        Vector3 moved = world.Origin - current.Origin;
+        slots.Drift[_slot] = _scatter == null && delta > 0f && moved.LengthSquared() < TeleportDistance * TeleportDistance
+            ? (moved / delta).LimitLength(MaxDriftSpeed)
+            : Vector3.Zero;
+        if (world.Basis != current.Basis) slots.Radius[_slot] = _boundsRadius * MaxScale(world.Basis);
+        slots.World[_slot] = world;
+        Touch();
+    }
+
+    private static float MaxScale(Basis basis)
+    {
+        var scale = basis.Scale.Abs();
+        return Mathf.Max(scale.X, Mathf.Max(scale.Y, scale.Z));
     }
 }

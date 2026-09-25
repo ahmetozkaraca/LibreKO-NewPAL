@@ -120,8 +120,8 @@ public class FxDefinitionTests
         float meshEnd = 0.1f + 0.2f + 1.5f + 0.5f;
         Assert.Equal(particleEnd, def.Parts[0].End, 4);
         Assert.Equal(boardEnd, def.Parts[1].End, 4);
-        Assert.Equal(meshEnd, def.OneShotLife(lite: false), 4);
-        Assert.Equal(boardEnd, def.OneShotLife(lite: true), 4);
+        Assert.Equal(meshEnd, def.OneShotLife(FxGrade.Full), 4);
+        Assert.Equal(boardEnd, def.OneShotLife(FxGrade.Lite), 4);
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public class FxDefinitionTests
         var def = FxDefinitionParser.Parse(
             """{"life":0.3,"parts":[{"type":"BillBoard","tex":["a"],"life":2.0}]}""")!;
 
-        Assert.Equal(0.3f, def.OneShotLife(lite: false), 4);
+        Assert.Equal(0.3f, def.OneShotLife(FxGrade.Full), 4);
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public class FxDefinitionTests
             """)!;
 
         Assert.Equal(float.PositiveInfinity, def.Parts[0].VisibleEnd);
-        Assert.Equal(0.1f + 4f / 8f, def.OneShotLife(lite: false), 4);
+        Assert.Equal(0.1f + 4f / 8f, def.OneShotLife(FxGrade.Full), 4);
         Assert.Equal(FxPartDef.SilentFrameSeconds, def.Parts[1].OneShotEnd, 4);
     }
 

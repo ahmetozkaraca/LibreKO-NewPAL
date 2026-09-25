@@ -134,7 +134,7 @@ public partial class World
         if (node != null)
         {
             var timer = GetTree().CreateTimer(1.2);
-            timer.Timeout += () => { if (GodotObject.IsInstanceValid(node)) node.QueueFree(); };
+            timer.Timeout += () => { if (GodotObject.IsInstanceValid(node)) Fx.Recycle(node); };
         }
     }
 
