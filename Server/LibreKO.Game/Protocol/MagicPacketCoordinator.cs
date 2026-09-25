@@ -139,7 +139,7 @@ public class MagicPacketCoordinator(
 
         magicTimingService.OnCastAccepted(session, magic);
         session.CombatActions.CastBindings[magic.Id] = target.Binding;
-        MarkCombatAction(session);
+        MarkCombatAction(session, magic);
 
         worldEvents.Magic(
             session,
@@ -188,7 +188,7 @@ public class MagicPacketCoordinator(
 
             magicTimingService.OnVolleyAccepted(session, magic, arrows);
             session.CombatActions.CastBindings.TryRemove(magic.Id, out _);
-            MarkCombatAction(session);
+            MarkCombatAction(session, magic);
         }
 
         worldEvents.Magic(
@@ -237,7 +237,7 @@ public class MagicPacketCoordinator(
             return;
         }
 
-        MarkCombatAction(session);
+        MarkCombatAction(session, magic);
         var charge = MagicCharge.Deferred(() => magicCostService.TryPayAsync(session, magicCostService.CostOf(magic)));
         await magicExecutionService.ExecuteAsync(session, magic, magic.Id, binding.TargetId, [.. binding.Data], charge);
         if (!charge.IsPaid)
@@ -264,7 +264,7 @@ public class MagicPacketCoordinator(
             return;
         }
 
-        MarkCombatAction(session);
+        MarkCombatAction(session, magic);
         await magicExecutionService.ExecuteAsync(
             session, magic, magic.Id, hit.Binding.TargetId, [.. hit.Binding.Data], MagicCharge.Prepaid);
     }
@@ -375,13 +375,16 @@ public class MagicPacketCoordinator(
             ? Math.Max(MagicTimingService.MinimumVolley, (int)type2Data.NeedArrow)
             : MagicTimingService.MinimumVolley;
 
-    private void MarkCombatAction(UserSession session)
+    private void MarkCombatAction(UserSession session, MagicData magic)
     {
         var now = timeProvider.GetUtcNow().UtcTicks;
+        var strikes = MagicTargetingService.IsHostile(magic);
         session.WithLock(caster =>
         {
             caster.IsSitting = false;
             caster.CombatActions.LastActionTicks = now;
+            if (strikes)
+                caster.CombatActions.LastStrikeTicks = now;
         });
     }
 

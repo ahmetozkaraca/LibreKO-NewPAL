@@ -202,8 +202,19 @@ public class StealthTests : GameTestBase
         combat.InCombat(now + CombatActionState.CombatWindow.Ticks - 1).Should().BeTrue();
         combat.InCombat(now + CombatActionState.CombatWindow.Ticks).Should().BeFalse();
 
-        combat.LastActionTicks = now + CombatActionState.CombatWindow.Ticks;
+        combat.LastStrikeTicks = now + CombatActionState.CombatWindow.Ticks;
         combat.InCombat(now + CombatActionState.CombatWindow.Ticks).Should().BeTrue();
+    }
+
+    [Fact]
+    public void DrinkingOrBuffingIsNotCombat()
+    {
+        var combat = new CombatActionState();
+        var now = TimeSpan.FromHours(1).Ticks;
+
+        combat.LastActionTicks = now;
+
+        combat.InCombat(now).Should().BeFalse("only a strike or a blow taken starts the combat window");
     }
 
     [Fact]

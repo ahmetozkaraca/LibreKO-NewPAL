@@ -63,8 +63,8 @@ public partial class World
     private void OnObjectGateState(int uniqueId, bool gateOpen)
     {
         if (!_ents.TryGetValue(uniqueId, out var ent)) return;
+        if (ent.NpcType != NpcTypes.Gate) return;
         NoteGateState(ent.KoX, ent.KoZ, gateOpen);
-        if (ent.NpcType == NpcTypes.Lever) return;
         CombatNotice(gateOpen
             ? SystemText(TextGateOpened, "The Castle Gate has opened")
             : SystemText(TextGateClosed, "The Castle Gate has been closed"));

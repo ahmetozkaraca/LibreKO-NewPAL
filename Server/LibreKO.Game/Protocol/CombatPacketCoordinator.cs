@@ -143,6 +143,7 @@ public class CombatPacketCoordinator(
 
             pacing.NextSwingTicks = Math.Max(pacing.NextSwingTicks, now) + interval;
             pacing.LastActionTicks = now;
+            pacing.LastStrikeTicks = now;
             attacker.IsSitting = false;
             return true;
         });

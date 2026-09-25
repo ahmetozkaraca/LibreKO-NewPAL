@@ -53,7 +53,7 @@ public partial class World
         public double EffectTime, ReplyDeadline;
         public int SkillId, TargetId, Stage;
         public short[]? Data;
-        public bool Straight;
+        public bool Straight, Launched;
         public Vector3 From, To;
     }
     private readonly List<PendingCast> _pendingCasts = new();
@@ -454,7 +454,12 @@ public partial class World
             case 4:
             case 6:
                 StopSkillFx(casterId, skillId);
-                if (casterId == _myId)
+                if (casterId == _myId && HasLaunchedFlight(skillId))
+                {
+                    ResolvePendingReply(skillId);
+                    if (!HasPendingCast(skillId)) EndCast(skillId);
+                }
+                else if (casterId == _myId)
                 {
                     bool awaited = HasPendingCast(skillId);
                     ClearPendingCast(skillId);

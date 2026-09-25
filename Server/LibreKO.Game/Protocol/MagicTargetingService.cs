@@ -187,7 +187,7 @@ public sealed class MagicTargetingService(
         };
     }
 
-    private static bool IsHostile(MagicData magic) =>
+    internal static bool IsHostile(MagicData magic) =>
         (SkillMoral)magic.Moral is SkillMoral.None or SkillMoral.Npc or SkillMoral.Enemy or SkillMoral.All
             or SkillMoral.AreaEnemy or SkillMoral.SelfArea or SkillMoral.CorpseEnemy or SkillMoral.SiegeWeapon;
 

@@ -213,6 +213,7 @@ public partial class World
                 Stage = PendingEffecting,
                 Data = area ? data : null,
                 Straight = !area && !guided,
+                Launched = true,
                 From = from.Value,
                 To = end,
             });
@@ -239,7 +240,8 @@ public partial class World
         _volleyCandidates.Clear();
         foreach (var (id, e) in _ents)
         {
-            if (!e.Attackable || e.Dead) continue;
+            if (!e.Attackable || e.Dead || _infiltratingIds.Contains(id)
+                || (_stealthIds.Contains(id) && !_stealthDetected.Contains(id))) continue;
             float radius = e.Radius + StraightArrowReachSlack;
             if (e.Pos.X < minX - radius || e.Pos.X > maxX + radius || e.Pos.Z < minZ - radius || e.Pos.Z > maxZ + radius)
                 continue;

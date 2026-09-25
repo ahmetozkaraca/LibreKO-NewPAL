@@ -330,6 +330,7 @@ public partial class World
         AddChild(_scenery);
         _objects.Clear();
         _gateColliders.Clear();
+        _gateStates.Clear();
         KoTextureAnim.Reset();
         _pickedObject = null; ClearPickCandidates();
         var items = new List<SceneryBuilder.Item>(objs.Names.Length);

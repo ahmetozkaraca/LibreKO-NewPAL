@@ -191,6 +191,13 @@ public partial class World
         return false;
     }
 
+    private bool HasLaunchedFlight(int skillId)
+    {
+        foreach (var pc in _pendingCasts)
+            if (pc.SkillId == skillId && pc.Launched) return true;
+        return false;
+    }
+
     private void ClearPendingCast(int skillId)
     {
         for (int i = _pendingCasts.Count - 1; i >= 0; i--)
