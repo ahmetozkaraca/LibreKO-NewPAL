@@ -156,7 +156,7 @@ public partial class World
 
     private static IEnumerable<Node> StealthDescendants(Node root)
     {
-        foreach (var child in root.GetChildren())
+        foreach (var child in root.Kids())
         {
             yield return child;
             foreach (var d in StealthDescendants(child))

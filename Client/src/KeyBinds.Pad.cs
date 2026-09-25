@@ -175,10 +175,38 @@ public static partial class KeyBinds
         }
     }
 
+    private const int NoPad = -1;
+    private static class TouchActions
+    {
+        public static readonly StringName Left = TouchLeft;
+        public static readonly StringName Right = TouchRight;
+        public static readonly StringName Up = TouchUp;
+        public static readonly StringName Down = TouchDown;
+        public static readonly StringName LookLeft = TouchLookLeft;
+        public static readonly StringName LookRight = TouchLookRight;
+        public static readonly StringName LookUp = TouchLookUp;
+        public static readonly StringName LookDown = TouchLookDown;
+    }
+
+    private static bool _padKnown;
+    private static int _padDevice = NoPad;
+
     public static int PadDevice()
     {
+        if (!_padKnown)
+        {
+            _padKnown = true;
+            Input.JoyConnectionChanged += (_, _) => RefreshPadDevice();
+            RefreshPadDevice();
+        }
+        return _padDevice;
+    }
+
+    private static void RefreshPadDevice()
+    {
         var pads = Input.GetConnectedJoypads();
-        return pads.Count > 0 ? pads[0] : -1;
+        _padDevice = pads.Count > 0 ? pads[0] : NoPad;
+        ((Godot.Collections.Array)pads).Dispose();
     }
 
     public static bool PadConnected => PadDevice() >= 0;
@@ -227,7 +255,7 @@ public static partial class KeyBinds
     {
         var pad = Stick(JoyAxis.LeftX, JoyAxis.LeftY);
         if (pad != Vector2.Zero) return pad;
-        return (Input.GetVector(TouchLeft, TouchRight, TouchUp, TouchDown)
+        return (Input.GetVector(TouchActions.Left, TouchActions.Right, TouchActions.Up, TouchActions.Down)
                 * Config.MoveStickSensitivity).LimitLength(1f);
     }
 
@@ -235,7 +263,7 @@ public static partial class KeyBinds
     {
         var pad = Stick(JoyAxis.RightX, JoyAxis.RightY);
         if (pad != Vector2.Zero) return pad;
-        return Input.GetVector(TouchLookLeft, TouchLookRight, TouchLookUp, TouchLookDown)
+        return Input.GetVector(TouchActions.LookLeft, TouchActions.LookRight, TouchActions.LookUp, TouchActions.LookDown)
                * Config.LookStickSensitivity;
     }
 }

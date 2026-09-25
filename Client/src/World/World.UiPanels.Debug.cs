@@ -399,7 +399,7 @@ public partial class World
         if (alive) CountParts(fx.Node);
         void CountParts(Node n)
         {
-            foreach (var child in n.GetChildren())
+            foreach (var child in n.Kids())
             {
                 switch (child)
                 {

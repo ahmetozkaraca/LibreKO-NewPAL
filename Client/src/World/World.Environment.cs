@@ -29,9 +29,9 @@ public partial class World
     private ObjInfo? _pickedObject;
     private SceneryBuilder? _scenery;
     private WalkableCells? _walkable;
-    private PhysicsRayQueryParameters3D? _entityFloorRay;
-    private PhysicsRayQueryParameters3D? _selfFloorRay;
-    private PhysicsShapeQueryParameters3D? _selfOverlapQuery;
+    private RayProbe? _entityFloorProbe;
+    private RayProbe? _selfFloorProbe;
+    private ShapeCast3D? _selfOverlapProbe;
 
     private sealed class FxInfo
     {
@@ -204,12 +204,11 @@ public partial class World
         if (_terrain == null || !MayHaveObjectFloor(koX, koZ)) return onTerrain;
         float terrainFeetY = onTerrain.Y - lift;
         float anchorY = Mathf.Max(terrainFeetY, _terrain.KoToWorld(koX, serverY, koZ).Y);
-        var ray = _entityFloorRay ??= new PhysicsRayQueryParameters3D { CollisionMask = WorldCollisionLayer };
-        ray.From = new Vector3(onTerrain.X, anchorY + EntityFloorProbeUp, onTerrain.Z);
-        ray.To = new Vector3(onTerrain.X, terrainFeetY - EntityFloorProbeDown, onTerrain.Z);
-        var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
-        if (hit.Count == 0 || ((Vector3)hit["normal"]).Y < WalkableCells.FloorMinNormalY) return onTerrain;
-        float floorY = ((Vector3)hit["position"]).Y;
+        var probe = _entityFloorProbe ??= RayProbe.Attach(this, WorldCollisionLayer, null);
+        if (!probe.Cast(new Vector3(onTerrain.X, anchorY + EntityFloorProbeUp, onTerrain.Z),
+                new Vector3(onTerrain.X, terrainFeetY - EntityFloorProbeDown, onTerrain.Z), out var point, out var normal)
+            || normal.Y < WalkableCells.FloorMinNormalY) return onTerrain;
+        float floorY = point.Y;
         return floorY > terrainFeetY ? new Vector3(onTerrain.X, floorY + lift, onTerrain.Z) : onTerrain;
     }
 
@@ -238,24 +237,18 @@ public partial class World
         return _terrain != null && _terrain.SampleHeight(kx, kz, out float y) ? _terrain.KoToWorld(kx, y, kz).Y : world.Y;
     }
 
-    private Godot.Collections.Array<Rid> SelfExclude() => new() { _selfBody!.GetRid() };
-
     private float ObjectFloorY(Vector3 atGodot, float feetY)
     {
         if (_selfBody == null || NoClip) return float.NegativeInfinity;
         var (koX, koZ) = WorldToKo(atGodot);
         if (!MayHaveObjectFloor(koX, koZ)) return float.NegativeInfinity;
-        var ray = _selfFloorRay ??= new PhysicsRayQueryParameters3D
-        {
-            CollisionMask = WorldCollisionLayer,
-            Exclude = SelfExclude(),
-        };
-        ray.From = new Vector3(atGodot.X, feetY + StepUp, atGodot.Z);
-        ray.To = new Vector3(atGodot.X, Mathf.Min(atGodot.Y, feetY) - SelfFloorProbeDown, atGodot.Z);
-        var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray);
-        if (hit.Count == 0) return float.NegativeInfinity;
-        if (((Vector3)hit["normal"]).Y < WalkableCells.FloorMinNormalY) return float.NegativeInfinity;
-        return ((Vector3)hit["position"]).Y;
+        var probe = _selfFloorProbe ??= RayProbe.Attach(this, WorldCollisionLayer, _selfBody);
+        if (!probe.Cast(new Vector3(atGodot.X, feetY + StepUp, atGodot.Z),
+                new Vector3(atGodot.X, Mathf.Min(atGodot.Y, feetY) - SelfFloorProbeDown, atGodot.Z),
+                out var point, out var normal))
+            return float.NegativeInfinity;
+        if (normal.Y < WalkableCells.FloorMinNormalY) return float.NegativeInfinity;
+        return point.Y;
     }
 
     private bool CapsuleOverlaps()
@@ -263,12 +256,19 @@ public partial class World
         if (_selfBody == null || _selfCapsule == null || NoClip) return false;
         var t = _selfBody.GlobalTransform;
         t.Origin += t.Basis * new Vector3(0, _selfCapsuleOffsetY, 0);
-        var q = _selfOverlapQuery ??= new PhysicsShapeQueryParameters3D
+        if (_selfOverlapProbe == null)
         {
-            Shape = _selfCapsule, CollisionMask = WorldCollisionLayer, Margin = 0f, Exclude = SelfExclude(),
-        };
-        q.Transform = t;
-        return GetWorld3D().DirectSpaceState.IntersectShape(q, 1).Count > 0;
+            _selfOverlapProbe = new ShapeCast3D
+            {
+                TopLevel = true, Enabled = false, Shape = _selfCapsule, CollisionMask = WorldCollisionLayer,
+                Margin = 0f, MaxResults = 1, TargetPosition = Vector3.Zero,
+            };
+            _selfOverlapProbe.AddException(_selfBody);
+            AddChild(_selfOverlapProbe);
+        }
+        _selfOverlapProbe.GlobalTransform = t;
+        _selfOverlapProbe.ForceShapecastUpdate();
+        return _selfOverlapProbe.IsColliding();
     }
 
     public bool ObjectsPending { get; private set; } = true;
@@ -335,7 +335,7 @@ public partial class World
                               $"noZTest={m.NoDepthTest} prio={m.RenderPriority} albedo={m.AlbedoColor} " +
                               $"tex={(m.AlbedoTexture != null ? m.AlbedoTexture.GetSize().ToString() : "none")}");
             }
-            foreach (Node c in n.GetChildren()) Visit(c);
+            foreach (Node c in n.Kids()) Visit(c);
         }
         Visit(node);
         return sb.ToString();

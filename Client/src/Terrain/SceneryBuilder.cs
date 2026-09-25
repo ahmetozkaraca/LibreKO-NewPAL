@@ -431,7 +431,7 @@ public partial class SceneryBuilder : Node3D
     private void ConfigureMaterials(Node node)
     {
         if (node is MeshInstance3D { Mesh: { } mesh }) ConfigureMaterials(mesh);
-        foreach (Node child in node.GetChildren())
+        foreach (Node child in node.Kids())
             ConfigureMaterials(child);
     }
 
@@ -510,7 +510,7 @@ public partial class SceneryBuilder : Node3D
                 if (!mi.Position.IsEqualApprox(Vector3.Zero))
                     pivotedMesh = true;
             }
-            foreach (Node child in current.GetChildren())
+            foreach (Node child in current.Kids())
                 Visit(child);
         }
         Visit(node);
@@ -528,10 +528,10 @@ public partial class SceneryBuilder : Node3D
                 var box = xform * mesh.GetAabb();
                 total = total?.Merge(box) ?? box;
             }
-            foreach (Node child in node.GetChildren())
+            foreach (Node child in node.Kids())
                 Visit(child, xform);
         }
-        foreach (Node child in root.GetChildren())
+        foreach (Node child in root.Kids())
             Visit(child, Transform3D.Identity);
         return total ?? new Aabb();
     }
@@ -539,7 +539,7 @@ public partial class SceneryBuilder : Node3D
     private static T? FindFirst<T>(Node node) where T : class
     {
         if (node is T match) return match;
-        foreach (Node child in node.GetChildren())
+        foreach (Node child in node.Kids())
             if (FindFirst<T>(child) is { } found) return found;
         return null;
     }
@@ -550,7 +550,7 @@ public partial class SceneryBuilder : Node3D
         void Walk(Node n)
         {
             if (n is T t) list.Add(t);
-            foreach (Node c in n.GetChildren()) Walk(c);
+            foreach (Node c in n.Kids()) Walk(c);
         }
         Walk(node);
         return list;
@@ -559,7 +559,7 @@ public partial class SceneryBuilder : Node3D
     private static Mesh? FindFirstMesh(Node node)
     {
         if (node is MeshInstance3D { Mesh: { } mesh }) return mesh;
-        foreach (Node child in node.GetChildren())
+        foreach (Node child in node.Kids())
             if (FindFirstMesh(child) is { } found) return found;
         return null;
     }

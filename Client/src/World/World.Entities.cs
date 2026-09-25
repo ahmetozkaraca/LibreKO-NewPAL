@@ -686,7 +686,7 @@ public partial class World
         bool full = e.Tier == AttachmentTier.Full;
         bool weapons = e.Tier != AttachmentTier.Bare;
         if (e.Skeleton != null && GodotObject.IsInstanceValid(e.Skeleton))
-            foreach (var child in e.Skeleton.GetChildren())
+            foreach (var child in e.Skeleton.Kids())
             {
                 if (child is not BoneAttachment3D attach) continue;
                 string name = attach.Name;
@@ -705,10 +705,10 @@ public partial class World
 
     private static void ShowGlow(Node attach, bool shown)
     {
-        foreach (var child in attach.GetChildren())
+        foreach (var child in attach.Kids())
         {
             if (child is FxInstance or FxWeaponGlow) SetAttachmentShown((Node3D)child, shown);
-            else foreach (var glow in child.GetChildren())
+            else foreach (var glow in child.Kids())
                 if (glow is FxInstance or FxWeaponGlow) SetAttachmentShown((Node3D)glow, shown);
         }
     }
@@ -1017,7 +1017,7 @@ public partial class World
                 if (a.Size != Vector3.Zero)
                     merged = merged.HasValue ? merged.Value.Merge(a) : a;
             }
-            foreach (var child in n.GetChildren()) Walk(child);
+            foreach (var child in n.Kids()) Walk(child);
         }
 
         Walk(body);

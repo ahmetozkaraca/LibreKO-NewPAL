@@ -106,8 +106,8 @@ public partial class World
 
     private void ClearEquipView()
     {
-        foreach (var c in _equipViewGear.GetChildren()) c.QueueFree();
-        foreach (var c in _equipViewStats.GetChildren()) c.QueueFree();
+        foreach (var c in _equipViewGear.Kids()) c.QueueFree();
+        foreach (var c in _equipViewStats.Kids()) c.QueueFree();
         _equipViewHeader.Text = "";
     }
 

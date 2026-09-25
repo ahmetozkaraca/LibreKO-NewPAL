@@ -122,6 +122,7 @@ public partial class World
     {
         _loadingLayer?.QueueFree();
         _loadingLayer = null;
+        System.GC.Collect();
         Backdrop.RerollLoadingArt();
     }
 }

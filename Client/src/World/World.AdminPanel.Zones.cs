@@ -66,7 +66,7 @@ public partial class World
     private void RefreshAdminZoneList()
     {
         if (_admZoneList == null) return;
-        foreach (Node child in _admZoneList.GetChildren()) child.QueueFree();
+        foreach (Node child in _admZoneList.Kids()) child.QueueFree();
         _admZoneHereRow = null;
 
         string filter = _admZoneFilter.Text.Trim();

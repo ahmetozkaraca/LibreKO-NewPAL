@@ -119,7 +119,7 @@ public partial class World
 
     private void OnChatRoomList(List<ChatRoomEntry> list)
     {
-        foreach (var c in _chatRoomList.GetChildren()) c.QueueFree();
+        foreach (var c in _chatRoomList.Kids()) c.QueueFree();
         foreach (var r in list)
         {
             var row = new PanelContainer();

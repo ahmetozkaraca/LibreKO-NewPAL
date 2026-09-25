@@ -108,7 +108,7 @@ public partial class World
         foreach (var child in GetChildren())
         {
             if (child is not CanvasLayer layer) continue;
-            foreach (var node in layer.GetChildren())
+            foreach (var node in layer.Kids())
                 if (node is Control ctrl && ctrl.Theme == null)
                     ctrl.Theme = theme;
         }

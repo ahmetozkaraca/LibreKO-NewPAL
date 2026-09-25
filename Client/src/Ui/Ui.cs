@@ -268,7 +268,7 @@ public partial class FormScaler : Node
     private Vector2 ContentSize()
     {
         var max = Vector2.Zero;
-        foreach (var child in Target.GetChildren())
+        foreach (var child in Target.Kids())
             if (child is Control c && c.Visible)
                 max = new Vector2(Mathf.Max(max.X, c.Size.X), Mathf.Max(max.Y, c.Size.Y));
         return max;

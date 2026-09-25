@@ -26,7 +26,7 @@ public partial class World
         var skel = FindFirst<Skeleton3D>(body);
         if (skel == null) return;
 
-        foreach (var old in skel.GetChildren())
+        foreach (var old in skel.Kids())
             if (old is BoneAttachment3D ba && ba.Name.ToString() == ClanGauntletNode)
             { skel.RemoveChild(ba); ba.QueueFree(); }
 

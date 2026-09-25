@@ -235,7 +235,7 @@ public partial class World
 
     private void RefreshLootWindow()
     {
-        foreach (var c in _lootListBox.GetChildren()) c.QueueFree();
+        foreach (var c in _lootListBox.Kids()) c.QueueFree();
         for (int i = 0; i < _lootEntries.Count; i++)
             _lootListBox.AddChild(BuildLootRow(i, _lootEntries[i]));
     }

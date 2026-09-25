@@ -168,7 +168,7 @@ public partial class World
     private void OnKingPollList(List<Net.KingCandidate> candidates)
     {
         _kingInPoll = candidates.Count > 0;
-        foreach (var c in _kingCandidateList.GetChildren()) c.QueueFree();
+        foreach (var c in _kingCandidateList.Kids()) c.QueueFree();
         if (candidates.Count == 0)
         {
             var e = HudStyle.Label(13); e.Text = "No candidates have been nominated yet.";

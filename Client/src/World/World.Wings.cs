@@ -50,7 +50,7 @@ public partial class World
         var anims = new AnimationPlayer?[WingSlotCount];
         var skel = FindFirst<Skeleton3D>(body);
         if (skel == null) return anims;
-        foreach (var old in skel.GetChildren())
+        foreach (var old in skel.Kids())
             if (old is BoneAttachment3D ba
                 && ba.Name.ToString().StartsWith(WingNodePrefix, System.StringComparison.Ordinal))
             {

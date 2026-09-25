@@ -95,7 +95,7 @@ public partial class World
             gi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             gi.GIMode = GeometryInstance3D.GIModeEnum.Disabled;
         }
-        foreach (var c in node.GetChildren()) CullAttachedFx(c);
+        foreach (var c in node.Kids()) CullAttachedFx(c);
     }
 
     private const float AttachedFxCullDist = 150f;
@@ -108,7 +108,7 @@ public partial class World
             var a = mi.Mesh.GetAabb();
             top = a.Position.Y + a.Size.Y;
         }
-        foreach (var c in node.GetChildren())
+        foreach (var c in node.Kids())
             top = Mathf.Max(top, ModelTopY(c));
         return top;
     }
@@ -348,13 +348,13 @@ public partial class World
             for (int i = 0; i < mi.Mesh.GetSurfaceCount(); i++)
                 if (mi.Mesh.SurfaceGetMaterial(i) is BaseMaterial3D bm)
                     bm.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-        foreach (var c in n.GetChildren()) ForceDoubleSided(c);
+        foreach (var c in n.Kids()) ForceDoubleSided(c);
     }
 
     private static T? FindFirst<T>(Node n) where T : class
     {
         if (n is T t) return t;
-        foreach (var c in n.GetChildren())
+        foreach (var c in n.Kids())
         {
             var r = FindFirst<T>(c);
             if (r != null) return r;
@@ -367,7 +367,7 @@ public partial class World
         var parts = new System.Collections.Generic.Dictionary<int, MeshInstance3D>();
         void Walk(Node x)
         {
-            foreach (var c in x.GetChildren())
+            foreach (var c in x.Kids())
             {
                 if (c is BoneAttachment3D || c.Name == TransformNodeName) continue;
                 if (c is MeshInstance3D mi && PartNodeIndex(mi.Name) is var idx && idx >= 0)
@@ -381,7 +381,7 @@ public partial class World
 
     internal static AnimationPlayer? BodyAnim(Node body)
     {
-        foreach (var c in body.GetChildren())
+        foreach (var c in body.Kids())
         {
             if (c is BoneAttachment3D || c.Name == TransformNodeName) continue;
             if (c is AnimationPlayer ap) return ap;
@@ -393,7 +393,7 @@ public partial class World
     private static System.Collections.Generic.List<T> FindAll<T>(Node n) where T : class
     {
         var list = new System.Collections.Generic.List<T>();
-        void Walk(Node x) { if (x is T t) list.Add(t); foreach (var c in x.GetChildren()) Walk(c); }
+        void Walk(Node x) { if (x is T t) list.Add(t); foreach (var c in x.Kids()) Walk(c); }
         Walk(n);
         return list;
     }

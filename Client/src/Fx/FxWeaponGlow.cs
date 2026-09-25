@@ -208,7 +208,7 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
     private static MeshInstance3D? FindMesh(Node node)
     {
         if (node is MeshInstance3D mesh) return mesh;
-        foreach (var child in node.GetChildren())
+        foreach (var child in node.Kids())
             if (FindMesh(child) is { } found)
                 return found;
         return null;

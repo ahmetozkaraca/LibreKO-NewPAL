@@ -116,7 +116,7 @@ public partial class World
 
         void Walk(Node n)
         {
-            foreach (var child in n.GetChildren())
+            foreach (var child in n.Kids())
             {
                 if (child is Node3D n3)
                 {

@@ -304,7 +304,7 @@ public partial class World
     private void RefreshQuestLog()
     {
         if (_questListBox == null) return;
-        foreach (var c in _questListBox.GetChildren()) { _questListBox.RemoveChild(c); c.QueueFree(); }
+        foreach (var c in _questListBox.Kids()) { _questListBox.RemoveChild(c); c.QueueFree(); }
         string selfName = Net.I.LastEnter.Name ?? "";
 
         var rows = QuestsInView();
@@ -504,7 +504,7 @@ public partial class World
         _questDetailSub.Text = string.Join("  ·  ", sub);
         _questDetailDesc.Text = QuestMarkup.Rich(QuestJournalSource(questId, selfName), selfName);
 
-        foreach (var c in _questObjectiveBox.GetChildren()) { _questObjectiveBox.RemoveChild(c); c.QueueFree(); }
+        foreach (var c in _questObjectiveBox.Kids()) { _questObjectiveBox.RemoveChild(c); c.QueueFree(); }
         _questObjectiveTitle.Text = QuestObjectiveHeading(
             QuestGroups(questId).Length > 0, QuestHandIns(questId).Any());
         if (_questObjectives.TryGetValue(questId, out var objectives) && objectives.AnyWillDo)
@@ -522,7 +522,7 @@ public partial class World
                 ? "Ready to turn in"
                 : QuestTalkToLine(questId, state)));
 
-        foreach (var c in _questRewardBox.GetChildren()) { _questRewardBox.RemoveChild(c); c.QueueFree(); }
+        foreach (var c in _questRewardBox.Kids()) { _questRewardBox.RemoveChild(c); c.QueueFree(); }
         foreach (var reward in QuestRewards(questId))
             _questRewardBox.AddChild(QuestRewardTile(reward.ItemId, reward.Count));
         _questRewardTitle.Visible = _questRewardBox.GetChildCount() > 0;
@@ -623,7 +623,7 @@ public partial class World
     private void RefreshTracker()
     {
         if (_trackerBox == null) return;
-        foreach (var c in _trackerBox.GetChildren()) c.QueueFree();
+        foreach (var c in _trackerBox.Kids()) c.QueueFree();
         string selfName = Net.I.LastEnter.Name ?? "";
 
         var active = new List<QuestEntry>();

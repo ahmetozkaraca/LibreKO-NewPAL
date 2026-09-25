@@ -380,7 +380,7 @@ public partial class World
     private void RefreshExchangeBag()
     {
         HideItemTooltip();
-        foreach (var c in _exBagList.GetChildren()) c.QueueFree();
+        foreach (var c in _exBagList.Kids()) c.QueueFree();
         for (int abs = GridStart; abs < GridStart + GridCount && abs < Inv.Length; abs++)
         {
             if (Inv[abs].IsEmpty) continue;
@@ -409,7 +409,7 @@ public partial class World
 
     private static void RefreshOfferColumn(VBoxContainer list, List<ExOfferItem> offer)
     {
-        foreach (var c in list.GetChildren()) c.QueueFree();
+        foreach (var c in list.Kids()) c.QueueFree();
         foreach (var o in offer)
         {
             var hb = new HBoxContainer();

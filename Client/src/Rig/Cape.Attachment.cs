@@ -62,7 +62,7 @@ public partial class Cape : MeshInstance3D
                     else for (int i = 0; i < positions.Length; i++) triangles.Add(start + i);
                 }
             }
-            foreach (var child in node.GetChildren()) Collect(child);
+            foreach (var child in node.Kids()) Collect(child);
         }
         Collect(root);
         FitCollar(vertices, triangles);

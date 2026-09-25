@@ -64,7 +64,7 @@ public partial class World
 
     private void OnGlobalMapList(List<GlobalMapZone> zones)
     {
-        foreach (var c in _globalMapList.GetChildren()) c.QueueFree();
+        foreach (var c in _globalMapList.Kids()) c.QueueFree();
 
         int total = 0;
         foreach (var z in zones)

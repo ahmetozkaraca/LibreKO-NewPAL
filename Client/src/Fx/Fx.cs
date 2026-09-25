@@ -20,6 +20,7 @@ public static class Fx
     private static readonly Dictionary<ulong, Texture2D> GlowCache = new();
     private static readonly Dictionary<ulong, Texture2D> SrcColorCache = new();
     private static readonly Stack<FxInstance> Pool = new();
+    private static readonly Dictionary<string, StringName> NodeNames = new();
     private static Dictionary<int, string>? _idNames;
     internal static bool ShuttingDown { get; private set; }
 
@@ -55,7 +56,8 @@ public static class Fx
         }
         FxSystem.Ensure();
         var root = Take();
-        root.Name = NodePrefix + name;
+        if (!NodeNames.TryGetValue(name, out var nodeName)) NodeNames[name] = nodeName = NodePrefix + name;
+        root.Name = nodeName;
         root.Launch(def, pos, oneShot ? def.OneShotLife(grade) : def.Life, oneShot, budgeted, grade, sizeScale,
             forceAdditive, audience);
         parent.AddChild(root);
@@ -124,7 +126,7 @@ public static class Fx
             node.QueueFree();
             return;
         }
-        foreach (var child in node.GetChildren())
+        foreach (var child in node.Kids())
             StopFxUnder(child);
     }
 

@@ -278,7 +278,7 @@ public partial class World
     private void RefreshBuyList()
     {
         HideItemTooltip();
-        foreach (var c in _vendorBuyList.GetChildren()) c.QueueFree();
+        foreach (var c in _vendorBuyList.Kids()) c.QueueFree();
         int shown = 0;
         foreach (var entry in _vendorItems)
         {
@@ -303,7 +303,7 @@ public partial class World
     private void RefreshSellList()
     {
         HideItemTooltip();
-        foreach (var c in _vendorSellList.GetChildren()) c.QueueFree();
+        foreach (var c in _vendorSellList.Kids()) c.QueueFree();
         int shown = 0;
         for (int abs = GridStart; abs < GridStart + GridCount && abs < Inv.Length; abs++)
         {

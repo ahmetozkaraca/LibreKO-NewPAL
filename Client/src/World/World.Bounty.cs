@@ -84,7 +84,7 @@ public partial class World
 
     private void OnBountyList(List<BountyEntry> list)
     {
-        foreach (var c in _bountyList.GetChildren()) c.QueueFree();
+        foreach (var c in _bountyList.Kids()) c.QueueFree();
         foreach (var b in list)
         {
             var row = new PanelContainer();

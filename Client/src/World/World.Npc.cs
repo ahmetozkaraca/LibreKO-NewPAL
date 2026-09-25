@@ -278,7 +278,7 @@ public partial class World
         _npcBody.Text = QuestMarkup.Rich(body, Net.I?.LastEnter.Name ?? "");
         _npcBodyEmpty = body.Length == 0;
 
-        foreach (var c in _npcMenuBox.GetChildren()) { _npcMenuBox.RemoveChild(c); c.QueueFree(); }
+        foreach (var c in _npcMenuBox.Kids()) { _npcMenuBox.RemoveChild(c); c.QueueFree(); }
     }
 
     private void ShowNpcServiceChoice(string body, params (string Label, System.Action Act)[] options)

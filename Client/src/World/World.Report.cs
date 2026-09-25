@@ -191,7 +191,7 @@ public partial class World
         _reportPrevBtn.Disabled = _reportPage == 0;
         _reportNextBtn.Disabled = _reportPage + 1 >= _reportTotalPages;
 
-        foreach (var c in _reportVoteList.GetChildren()) c.QueueFree();
+        foreach (var c in _reportVoteList.Kids()) c.QueueFree();
         if (entries.Count == 0)
         {
             var e = HudStyle.Label(13); e.Text = "No open reports.";

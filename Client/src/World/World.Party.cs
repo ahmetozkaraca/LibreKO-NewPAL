@@ -127,7 +127,7 @@ public partial class World
     private void RefreshPartyUI()
     {
         if (_partyMembersBox == null) return;
-        foreach (Node child in _partyMembersBox.GetChildren())
+        foreach (Node child in _partyMembersBox.Kids())
         {
             _partyMembersBox.RemoveChild(child);
             child.QueueFree();

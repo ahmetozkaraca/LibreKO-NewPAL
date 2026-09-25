@@ -56,7 +56,7 @@ public partial class World
 
     private void OnEventQuestList(List<EventQuestEntry> list)
     {
-        foreach (var c in _eventQuestList.GetChildren()) c.QueueFree();
+        foreach (var c in _eventQuestList.Kids()) c.QueueFree();
         foreach (var q in list)
         {
             var row = new PanelContainer();

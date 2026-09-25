@@ -10,6 +10,7 @@ public partial class PlateBatch : Node3D
     private const string BarShader = "plate_bar";
     private const int LatePriority = 1000;
     private const int PollsPerFrame = 8;
+    private const int PollEveryFrames = 10;
     private const float BoundsExtent = 1e6f;
     private const float HpBarLift = 0.18f;
     private static readonly Vector2 HpBarSize = new(0.9f, 0.075f);
@@ -173,6 +174,7 @@ public partial class PlateBatch : Node3D
 
     private void PollQueued()
     {
+        if (_serial % PollEveryFrames != 0) return;
         int count = _polled.Count;
         for (int i = 0; i < Math.Min(PollsPerFrame, count); i++)
         {

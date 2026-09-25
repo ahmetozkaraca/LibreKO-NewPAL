@@ -75,7 +75,7 @@ public partial class FxSystem : Node
         else if (node is ItemShineDriver shine) shine.SetDetail(near);
         else if (node is WeaponTrail trail) trail.SetDetail(near);
         else if (node is ItemShineLight light) light.SetDetail(near);
-        foreach (var child in node.GetChildren())
+        foreach (var child in node.Kids())
             if (child is not FxInstance) Detail(child, near);
     }
 

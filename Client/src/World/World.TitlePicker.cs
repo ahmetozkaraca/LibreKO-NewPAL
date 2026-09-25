@@ -64,7 +64,7 @@ public partial class World
 
     private void RebuildTitleList()
     {
-        foreach (var child in _titleList.GetChildren()) child.QueueFree();
+        foreach (var child in _titleList.Kids()) child.QueueFree();
 
         var unlocked = UnlockedTitles();
         _titleHint.Text = unlocked.Count == 0

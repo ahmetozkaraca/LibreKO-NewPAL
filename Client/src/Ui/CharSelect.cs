@@ -149,7 +149,7 @@ public partial class CharSelect : Node3D
 
     private void OnCharList(List<CharacterSummary> characters)
     {
-        foreach (Node child in _characterList.GetChildren())
+        foreach (Node child in _characterList.Kids())
             child.QueueFree();
         _buttons.Clear();
         _characters.Clear();
@@ -393,7 +393,7 @@ public partial class CharSelect : Node3D
     {
         if (node is T match)
             yield return match;
-        foreach (Node child in node.GetChildren())
+        foreach (Node child in node.Kids())
             foreach (var descendant in FindAll<T>(child))
                 yield return descendant;
     }

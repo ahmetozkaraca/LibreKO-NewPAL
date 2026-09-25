@@ -337,7 +337,7 @@ public partial class World
         if (_pieceBackpackGrid == null) return;
         HideItemTooltip();
         _pieceBackpackCells.Clear();
-        foreach (var child in _pieceBackpackGrid.GetChildren()) child.QueueFree();
+        foreach (var child in _pieceBackpackGrid.Kids()) child.QueueFree();
 
         var grid = new GridContainer { Columns = 5 };
         grid.AddThemeConstantOverride("h_separation", 4);

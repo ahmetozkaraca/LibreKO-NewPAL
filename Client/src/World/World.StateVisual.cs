@@ -300,7 +300,7 @@ public partial class World
 
     private static void SetOwnLookVisible(Node3D host, bool visible)
     {
-        foreach (var child in host.GetChildren())
+        foreach (var child in host.Kids())
         {
             if (child is not Node3D node || node.Name == TransformNodeName) continue;
             if (node.FindChild(ModelNodeName, true, false) is Node3D model)

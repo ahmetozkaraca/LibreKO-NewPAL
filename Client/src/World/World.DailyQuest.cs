@@ -54,7 +54,7 @@ public partial class World
 
     private void OnDailyQuestList(List<DailyQuestEntry> list)
     {
-        foreach (var c in _dqList.GetChildren()) c.QueueFree();
+        foreach (var c in _dqList.Kids()) c.QueueFree();
         foreach (var q in list)
         {
             var row = new PanelContainer();

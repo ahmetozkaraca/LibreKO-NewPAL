@@ -350,7 +350,7 @@ public partial class World
         ForgetAnimations(e.Anim);
         if (e.WingAnims != null)
             foreach (var wing in e.WingAnims) ForgetAnimations(wing);
-        foreach (var child in e.Body.GetChildren())
+        foreach (var child in e.Body.Kids())
             if (child is WeaponTrail or ItemShineLight) child.QueueFree();
         if (e.Rig != null && GodotObject.IsInstanceValid(e.Rig)) e.Rig.QueueFree();
         e.Rig = null;
