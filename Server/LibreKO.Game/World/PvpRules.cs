@@ -10,6 +10,9 @@ public static class PvpRules
             ? caster.ArenaId == target.ArenaId && caster.CharacterId != target.CharacterId
             : caster.Nation != target.Nation;
 
+    public static bool IsAlly(UserSession caster, UserSession target)
+        => caster.Nation == target.Nation && !CanAttackPlayer(caster, target);
+
     public static bool IsPenaltyFreeDeath(UserSession victim, UserSession killer)
         => victim.IsInArena || killer.IsInArena;
 

@@ -49,7 +49,7 @@ public static class MagicSkillRequirement
 
     public static MagicAccess AccessFor(MagicData magic, short casterClass)
     {
-        var skillClass = (short)(magic.Id / SkillIdsPerClass);
+        var skillClass = OwnerClassOf(magic);
         if (IsPlayerClass(skillClass))
             return IsOnClassLine(skillClass, casterClass) ? MagicAccess.Granted : MagicAccess.Forged;
 
@@ -58,6 +58,8 @@ public static class MagicSkillRequirement
 
         return magic.Id >= ItemSkillFirstId ? MagicAccess.Unavailable : MagicAccess.Forged;
     }
+
+    public static short OwnerClassOf(MagicData magic) => (short)(magic.Id / SkillIdsPerClass);
 
     public static string Describe(MagicData magic)
     {

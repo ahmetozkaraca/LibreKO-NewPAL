@@ -3,6 +3,7 @@ using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
@@ -30,6 +31,7 @@ public class CombatAuthorityTests : GameTestBase
     private const int AreaNuke = 110502;
     private const int Curse = 110503;
     private const int PriestGreaterHeal = 111554;
+    private const int PhantomId = 9000;
     private const int MonsterSkill = 300431;
     private const int ArrowShot = 102500;
     private const int SelfRevival = 480004;
@@ -300,6 +302,38 @@ public class CombatAuthorityTests : GameTestBase
         harness.Score(mageClient).Should().Be(ViolationMonitor.ForgedEventWeight);
         warrior.ActiveBuffs.Should().ContainKey(Guard);
         harness.Score(warriorClient).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task APhantomMayCastAnotherClassSkillWhileAPlayerIsStillRefusedAndReported()
+    {
+        using var harness = CreateHarness();
+        HealSkills(harness.Data);
+        harness.Data.Magic[PriestGreaterHeal] = HealRow(PriestGreaterHeal, castTenths: 0);
+        var (mage, mageClient, _) = Player(harness, 1, MageMaster, AccountNation.Karus, Moradon, 100, 100);
+        mage.Hp = 100;
+        var phantomClient = new PhantomClient(PhantomId, PhantomTransport.Counted, pump: null, _ => { });
+        var phantom = harness.Sessions.CreateSession(phantomClient, PhantomId, PhantomId);
+        phantom.Class = MageMaster;
+        phantom.Level = 60;
+        phantom.Nation = AccountNation.Karus;
+        phantom.ZoneId = Moradon;
+        phantom.X = 102;
+        phantom.Z = 100;
+        phantom.MaxHp = 1000;
+        phantom.Hp = 100;
+        phantom.MaxMp = 1000;
+        phantom.Mp = 1000;
+        harness.Sessions.Regions.AddToRegion(phantom);
+
+        await harness.Magic.SendAsync(mageClient, MagicProcessOpcode.Casting, PriestGreaterHeal, mage.CharacterId, mage.CharacterId);
+        await harness.Magic.CastAsync(phantomClient, PriestGreaterHeal, phantom.CharacterId, phantom.CharacterId);
+
+        harness.Score(mageClient).Should().Be(ViolationMonitor.ForgedEventWeight);
+        mage.Hp.Should().Be(100);
+        harness.Score(phantomClient).Should().Be(0);
+        phantomClient.FailsSeen.Should().Be(0);
+        phantom.Hp.Should().BeGreaterThan((short)100);
     }
 
     [Fact]

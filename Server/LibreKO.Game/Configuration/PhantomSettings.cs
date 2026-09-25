@@ -15,6 +15,8 @@ public sealed class PhantomSettings
     public const int MaxPhantoms = 2000;
     public const int NoViewing = 0;
     public const int MaxSkillMix = 16;
+    public const double MinCastSeconds = 0.2;
+    public const double MaxCastSeconds = 60;
 
     public bool Enabled { get; set; }
 
@@ -30,7 +32,7 @@ public sealed class PhantomSettings
     [Range(1, 20)]
     public int MoveHz { get; set; } = 10;
 
-    [Range(0.2, 60)]
+    [Range(MinCastSeconds, MaxCastSeconds)]
     public double CastSeconds { get; set; } = 4;
 
     [Range(0, 30)]

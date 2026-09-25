@@ -166,7 +166,7 @@ public sealed class MagicTargetingService(
     {
         var moral = (SkillMoral)magic.Moral;
         if (moral == SkillMoral.CorpseFriend)
-            return target.Hp <= 0 && IsAlly(caster, target);
+            return target.Hp <= 0 && PvpRules.IsAlly(caster, target);
 
         if (target.Hp <= 0)
             return false;
@@ -182,13 +182,10 @@ public sealed class MagicTargetingService(
             SkillMoral.Party or SkillMoral.PartyAll => PvpRules.SharesPartyWith(caster, target),
             SkillMoral.Clan or SkillMoral.ClanAll => caster.KnightsId > NoClan && caster.KnightsId == target.KnightsId,
             SkillMoral.FriendWithMe or SkillMoral.FriendExceptMe or SkillMoral.AreaFriend or SkillMoral.AreaAll
-                => IsAlly(caster, target),
+                => PvpRules.IsAlly(caster, target),
             _ => false,
         };
     }
-
-    private static bool IsAlly(UserSession caster, UserSession target) =>
-        caster.Nation == target.Nation && !PvpRules.CanAttackPlayer(caster, target);
 
     private static bool IsHostile(MagicData magic) =>
         (SkillMoral)magic.Moral is SkillMoral.None or SkillMoral.Npc or SkillMoral.Enemy or SkillMoral.All

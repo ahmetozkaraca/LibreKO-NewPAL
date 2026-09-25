@@ -251,6 +251,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ICollectionRaceService, CollectionRaceService>();
         services.AddSingleton<ILotteryService, LotteryService>();
         services.AddSingleton<PhantomCrowd>();
+        services.AddSingleton<PhantomCrowdCommands>();
         services.AddSingleton<IScriptEffectApplier, ScriptEffectApplier>();
         services.AddSingleton<LibreKO.Quests.Localization.IQuestTranslations>(provider =>
             QuestTranslationLoader.Load(provider));

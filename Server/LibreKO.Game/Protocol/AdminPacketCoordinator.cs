@@ -44,11 +44,11 @@ public class AdminPacketCoordinator(
     INpcSummonService npcSummonService,
     ILotteryService lotteryService,
     PhantomCrowd phantomCrowd,
+    PhantomCrowdCommands crowdCommands,
     ILogger<AdminPacketCoordinator> logger) : IAdminPacketCoordinator
 {
     private const int MaxGmSummonCount = 50;
     private const string CrowdCommand = "crowd";
-    private const string CrowdOff = "off";
     private const byte OperatorArrest = 1;
     private const byte OperatorCutoff = 5;
     private const byte OperatorSummon = 7;
@@ -312,7 +312,11 @@ public class AdminPacketCoordinator(
                     "+setlevel <1-83> - Set level; resets stats + mastery, clears the skill bar");
                 await SendNoticeAsync(session, "+hp - Restore HP/MP");
                 if (phantomCrowd.Enabled)
+                {
                     await SendNoticeAsync(session, "+crowd <count> | off - Summon or dismiss phantom players for load tests");
+                    await SendNoticeAsync(session, "+crowd skills [preset|ids] | cast <preset|ids> - Choose the crowd's skills or cast one wave together");
+                    await SendNoticeAsync(session, "+crowd rate <seconds> | sync on|off | hold | go | war on|off | status - Crowd casting controls");
+                }
                 await SendNoticeAsync(session, "+gm - Toggle GM mode: the GM aura, one-hit kills, 1 damage taken");
                 await SendNoticeAsync(session, "+exp <amount> - Give experience");
                 await SendNoticeAsync(session, "+notice <text> - Server notice");
@@ -1212,22 +1216,8 @@ public class AdminPacketCoordinator(
             return;
         }
 
-        if (arg.Trim().Equals(CrowdOff, StringComparison.OrdinalIgnoreCase))
-        {
-            var removed = await phantomCrowd.DismissAllAsync();
-            await SendNoticeAsync(session, $"Dismissed {removed} phantom players.");
-            return;
-        }
-
-        if (!int.TryParse(arg, out var count) || count <= 0)
-        {
-            await SendNoticeAsync(session,
-                $"Usage: +crowd <count> | +crowd off ({phantomCrowd.Count} active, {phantomCrowd.PacketsDelivered} packets delivered to them).");
-            return;
-        }
-
-        var made = await phantomCrowd.SummonAsync(session, count);
-        await SendNoticeAsync(session, $"Summoned {made} phantom players ({phantomCrowd.Count} active).");
+        foreach (var line in await crowdCommands.RunAsync(session, arg))
+            await SendNoticeAsync(session, line);
     }
 
     private async Task HandleMonsterSummonAsync(UserSession session, string arg)

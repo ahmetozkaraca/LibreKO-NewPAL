@@ -4,10 +4,15 @@ namespace LibreKO.Game.World;
 
 public static class ClassIdHelper
 {
-    public static int GetSubtype(short classId) => Math.Abs(classId) % 100;
+    public static int GetSubtype(short classId) => Math.Abs(classId) % ClassesPerNation;
+
+    public const int ClassesPerNation = 100;
 
     public static AccountNation GetNation(short classId) =>
-        (AccountNation)(Math.Abs(classId) / 100);
+        (AccountNation)(Math.Abs(classId) / ClassesPerNation);
+
+    public static short ForNation(short classId, AccountNation nation) =>
+        (short)((int)nation * ClassesPerNation + GetSubtype(classId));
 
     public static bool IsWarrior(short classId) => GetSubtype(classId) is 1 or 5 or 6;
 
