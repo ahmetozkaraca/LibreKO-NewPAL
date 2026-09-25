@@ -2,7 +2,7 @@
 
 namespace LibreKO;
 
-internal sealed class Plate : IQueuedPlate
+internal sealed class Plate
 {
     public Plate(PlateLabel label) => Label = label;
 
@@ -16,7 +16,5 @@ internal sealed class Plate : IQueuedPlate
     public PlateAtlas.Entry? Clan;
     public Color Tint = Colors.White;
     public bool Registered;
-    public int QueuedSerial { get; set; } = -1;
-    public Vector3 Anchor;
-    public float Alpha = 1f;
+    public int Slot = -1;
 }

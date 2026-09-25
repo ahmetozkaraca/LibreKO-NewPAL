@@ -15,19 +15,33 @@ internal static class FxFollow
 
     private const string AnchorPrefix = "fx_bone_";
 
-    private sealed class Link
+    private sealed class SceneNodes : IFxLinkNodes<Node3D>
     {
-        public Node3D? Parent;
-        public FxLocalWatch Watch;
-        public double CheckAt;
+        public double Now => FxClock.Now;
+
+        public double RefreshAfter() => LinkRefreshSeconds * (1.0 + GD.Randf());
+
+        public bool Valid(Node3D node) => GodotObject.IsInstanceValid(node);
+
+        public bool TryAnchor(Node3D node, out Transform3D world)
+        {
+            world = default;
+            return Source != null && Source.TryAnchor(node, out world);
+        }
+
+        public Node3D? LinkParent(Node3D node) =>
+            node == FxSystem.LocalBody || node.TopLevel ? null : node.GetParentOrNull<Node3D>();
+
+        public bool Moves(Node3D node) => node is BoneAttachment3D;
+
+        public Transform3D Local(Node3D node) => node.Transform;
+
+        public Transform3D World(Node3D node) => node.GlobalTransform;
     }
 
-    private static readonly FxFrameCache<Node3D, Transform3D> Nodes = new(ReferenceEqualityComparer.Instance);
+    private static readonly FxLinks<Node3D> Links = new(new SceneNodes());
     private static readonly FxFrameCache<(Skeleton3D Skeleton, int Bone), Transform3D> Bones = new(BoneKeyComparer.Instance);
-    private static readonly Dictionary<Node3D, Link> Links = new(ReferenceEqualityComparer.Instance);
     private static readonly Dictionary<(Skeleton3D Skeleton, int Bone), BoneAttachment3D> Anchors = new(BoneKeyComparer.Instance);
-    private static readonly List<Node3D> Stale = new();
-    private static readonly Stack<Link> FreeLinks = new();
     private static readonly List<(Skeleton3D Skeleton, int Bone)> StaleAnchors = new();
     private static double _pruneAt;
 
@@ -35,7 +49,7 @@ internal static class FxFollow
 
     public static void BeginFrame()
     {
-        Nodes.Begin();
+        Links.BeginFrame();
         Bones.Begin();
         if (FxClock.Now < _pruneAt) return;
         _pruneAt = FxClock.Now + PruneSeconds;
@@ -44,23 +58,20 @@ internal static class FxFollow
 
     public static void EndFrame()
     {
-        Nodes.End();
+        Links.EndFrame();
         Bones.End();
     }
 
     public static void Forget()
     {
-        Nodes.Clear();
         Bones.Clear();
-        foreach (var link in Links.Values) Recycle(link);
-        Links.Clear();
+        Links.ForgetAll();
     }
 
-    private static void Recycle(Link link)
+    public static void Forget(Node3D moved)
     {
-        link.Parent = null;
-        link.Watch = default;
-        FreeLinks.Push(link);
+        Bones.Clear();
+        Links.Forget(moved);
     }
 
     public static void DropAnchors(Skeleton3D skeleton)
@@ -72,25 +83,9 @@ internal static class FxFollow
         StaleAnchors.Clear();
     }
 
-    public static bool Covers(Node3D node) => Source != null && Source.TryAnchor(node, out _);
+    public static bool Rooted(Node3D node) => Links.Rooted(node);
 
-    public static bool Rooted(Node3D node) => Covers(node) || LinkOf(node).Parent != null;
-
-    public static Transform3D Global(Node3D node)
-    {
-        if (Nodes.TryGet(node, out var cached)) return cached;
-        Transform3D global;
-        if (Source != null && Source.TryAnchor(node, out var anchored)) global = anchored;
-        else
-        {
-            var link = LinkOf(node);
-            global = link.Parent != null && GodotObject.IsInstanceValid(link.Parent)
-                ? Global(link.Parent) * LocalOf(node, ref link.Watch)
-                : node.GlobalTransform;
-        }
-        Nodes.Store(node, global);
-        return global;
-    }
+    public static Transform3D Global(Node3D node) => Links.Global(node);
 
     public static Transform3D Bone(Skeleton3D skeleton, int bone)
     {
@@ -110,36 +105,9 @@ internal static class FxFollow
         return false;
     }
 
-    private static Transform3D LocalOf(Node3D node, ref FxLocalWatch watch) =>
-        watch.ReadsEveryFrame ? watch.Seen(node.Transform) : watch.Local;
-
-    private static Link LinkOf(Node3D node)
-    {
-        double now = FxClock.Now;
-        if (Links.TryGetValue(node, out var link) && now < link.CheckAt) return link;
-        bool known = link != null;
-        link ??= FreeLinks.TryPop(out var free) ? free : new Link();
-        Links[node] = link;
-        link.CheckAt = now + LinkRefreshSeconds * (1.0 + GD.Randf());
-        var previous = link.Parent;
-        link.Parent = null;
-        if (node == FxSystem.LocalBody || node.TopLevel) return link;
-        var parent = node.GetParentOrNull<Node3D>();
-        if (parent == null || !Rooted(parent)) return link;
-        link.Parent = parent;
-        if (known && ReferenceEquals(previous, parent)) link.Watch.Settle(node.Transform);
-        else link.Watch.Start(node.Transform, node is BoneAttachment3D);
-        return link;
-    }
-
     private static void Prune()
     {
-        Stale.Clear();
-        foreach (var node in Links.Keys)
-            if (!GodotObject.IsInstanceValid(node)) Stale.Add(node);
-        foreach (var node in Stale)
-            if (Links.Remove(node, out var link)) Recycle(link);
-        Stale.Clear();
+        Links.Prune();
         StaleAnchors.Clear();
         foreach (var (key, anchor) in Anchors)
             if (!GodotObject.IsInstanceValid(key.Skeleton) || !GodotObject.IsInstanceValid(anchor)) StaleAnchors.Add(key);

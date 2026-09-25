@@ -1,4 +1,6 @@
-﻿namespace LibreKO.Crowd;
+﻿using LibreKO.Domain;
+
+namespace LibreKO.Crowd;
 
 public enum EntityVisual
 {
@@ -25,4 +27,7 @@ public static class EntityVisualRules
 
     public static bool CrowdPoseShown(in VisualFacts f, float cullAlpha, float distanceSq, float rangeSq) =>
         BakedAnimation(f) && !f.Parked && f.Alpha >= cullAlpha && distanceSq <= rangeSq;
+
+    public static bool PoseSampleDue(float distanceSq, bool inView, double sinceSample) =>
+        inView ? EntityLod.SampleDue(distanceSq, sinceSample) : sinceSample >= EntityLod.ThrottledStep;
 }

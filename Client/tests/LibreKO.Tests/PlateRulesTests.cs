@@ -1,5 +1,4 @@
-﻿using Godot;
-using Xunit;
+﻿using Xunit;
 
 namespace LibreKO.Tests;
 
@@ -34,16 +33,6 @@ public class PlateRulesTests
         Assert.True(PlateRules.Near(40f * 40f, All));
         Assert.False(PlateRules.Near(40.1f * 40.1f, All));
         Assert.False(PlateRules.ShowsName(PlateKind.Player, false, All));
-    }
-
-    [Fact]
-    public void PlatesJustOffScreenAreKeptAndFarOffScreenAreCulled()
-    {
-        var viewport = new Vector2(1920f, 1080f);
-
-        Assert.True(PlateRules.OnScreen(new Vector2(-PlateRules.CullMarginPx, 500f), viewport));
-        Assert.True(PlateRules.OnScreen(viewport, viewport));
-        Assert.False(PlateRules.OnScreen(new Vector2(960f, viewport.Y + PlateRules.CullMarginPx + 1f), viewport));
     }
 
     [Fact]

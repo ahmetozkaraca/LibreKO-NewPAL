@@ -49,7 +49,7 @@ public sealed class BakedModel
         var c = Clips[clip];
         if (c.Frames <= 1) return new FramePick(c.First, c.First, 0f);
         double t = time;
-        if (loops && length > 0) t %= length;
+        if (loops && length > 0 && t >= length) t %= length;
         if (t < 0) t = 0;
         double f = Math.Min(t, length) * FramesPerSecond;
         int last = c.Frames - 1;

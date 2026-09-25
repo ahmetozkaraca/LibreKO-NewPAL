@@ -385,6 +385,12 @@ public partial class Login : Control
     {
         _loginPending = false;
         CloseBusy();
+        if (BenchRunner.Active is { AutoLogin: true })
+        {
+            BenchRunner.Log("account still online, closing the old session");
+            KickThenSignIn(info);
+            return;
+        }
         Notice.Confirm(this,
             info.Describe() + "\n\nDisconnect it and continue?",
             "Disconnect it", "Cancel",
@@ -437,6 +443,13 @@ public partial class Login : Control
     private void OnGameAccountInUse(AccountInUse info)
     {
         CloseBusy();
+        if (BenchRunner.Active is { AutoLogin: true })
+        {
+            BenchRunner.Log("character still online, closing the old session");
+            _busy = Notice.Busy(this, "Closing the other session…");
+            Net.I.SendKickOut();
+            return;
+        }
         Notice.Confirm(this,
             info.Describe() + "\n\nDisconnect it and continue?",
             "Disconnect it", "Cancel",
