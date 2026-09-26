@@ -5,18 +5,6 @@ namespace LibreKO;
 
 public partial class CharSelect
 {
-    private const string ElMoradStageStem = "elmorad_intro";
-    private const string KarusStageStem = "karus_intro";
-
-    private static readonly Vector3 StageEyeKo = new(144.235f, -3.562f, 161.578f);
-    private static readonly Vector3 StageAimOffsetKo = new(-42.017f, 1.12f, -27.08f);
-    private static readonly Vector3 StageStandKo = new(141.868f, -4.319f, 159.231f);
-
-    private const float StageEyePullbackKo = 1.2f;
-
-    private static Vector3 StageCameraKo =>
-        StageEyeKo + (StageEyeKo - StageStandKo).Normalized() * StageEyePullbackKo;
-
     private const float StageFov = 45f;
     private const float StageNear = 0.1f;
     private const float StageFillLightRange = 6f;
@@ -32,13 +20,11 @@ public partial class CharSelect
     private float _createZoom = 1f;
 
     private Terrain? _stageTerrain;
+    private CharStage.Frame _stageFrame;
     private Sky? _stageSky;
     private Camera3D _stageCamera = null!;
     private float _stageStandYaw;
     private Vector3 _stageFacing = Vector3.Back;
-
-    private static string StageStem(int nation) =>
-        nation == Nations.Karus ? KarusStageStem : ElMoradStageStem;
 
     internal static int PreviewNation = Nations.Unknown;
 
@@ -62,23 +48,27 @@ public partial class CharSelect
         _stageSky = new Sky { Name = "Sky" };
         AddChild(_stageSky);
 
+        var spot = CharStage.For(StageNation());
         var terrain = new Terrain { Name = "Terrain", RenderDistance = RenderRange.Terrain(Config.ViewDistanceMax) };
         AddChild(terrain);
-        if (terrain.BuildStem(StageStem(StageNation())))
+        float groundY = 0f;
+        if (terrain.BuildStem(spot.Stem) && terrain.SampleHeight(spot.StandX, spot.StandZ, out groundY))
         {
             _stageTerrain = terrain;
-            if (KoScenery.Build(terrain, StageStandKo, StageSceneryRadius) is { } scenery)
+            _stageFrame = CharStage.Place(spot, groundY);
+            if (KoScenery.Build(terrain, _stageFrame.Stand, StageSceneryRadius) is { } scenery)
                 AddChild(scenery);
         }
         else
         {
             terrain.QueueFree();
+            _stageFrame = CharStage.Place(spot, groundY);
             BuildFallbackGround();
         }
 
-        Vector3 eye = StageToWorld(StageCameraKo);
-        Vector3 aim = StageToWorld(StageCameraKo + StageAimOffsetKo);
-        Vector3 stand = StageToWorld(StageStandKo);
+        Vector3 eye = StageToWorld(_stageFrame.Eye);
+        Vector3 aim = StageToWorld(_stageFrame.Aim);
+        Vector3 stand = StageToWorld(_stageFrame.Stand);
 
         _stageCamera = new Camera3D
         {
@@ -91,7 +81,7 @@ public partial class CharSelect
         AddChild(_stageCamera);
         _stageCamera.LookAtFromPosition(eye, aim, Vector3.Up);
 
-        _stageStandYaw = -Coord.KoHeading(StageEyeKo.X - StageStandKo.X, StageEyeKo.Z - StageStandKo.Z);
+        _stageStandYaw = -Coord.KoHeading(_stageFrame.Eye.X - _stageFrame.Stand.X, _stageFrame.Eye.Z - _stageFrame.Stand.Z);
 
         _characterAnchor = new Node3D
         {
@@ -160,7 +150,6 @@ public partial class CharSelect
             return;
         }
         _stageCamera.Fov = StageFov;
-        _stageCamera.LookAtFromPosition(
-            StageToWorld(StageCameraKo), StageToWorld(StageCameraKo + StageAimOffsetKo), Vector3.Up);
+        _stageCamera.LookAtFromPosition(StageToWorld(_stageFrame.Eye), StageToWorld(_stageFrame.Aim), Vector3.Up);
     }
 }
