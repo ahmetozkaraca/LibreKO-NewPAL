@@ -26,7 +26,7 @@ license that allows redistribution in a public repository; record the source URL
 | NPC `ModelId` values in `Npcs.json` | retail model placeholder, to be replaced: every id and the retail model stem it shows are listed in `Tools/ContentForge/data/npcs/models.json` | placeholder only |
 | `Client/assets/original/cursors/` (7 PNG + `cursors.json`) | procedural, `Tools/ContentForge/ui/build.py cursors` | project license |
 | `Client/assets/original/target/target_symbol_plane_0..4.png` | procedural, `Tools/ContentForge/ui/build.py target`; file names keep the plane numbering the code uses | project license |
-| `Client/assets/original/icons/items/*.png` (285 families) | procedural, `Tools/ContentForge/ui/build.py icons`, chosen from catalog fields (style, class, slot, tier, grade, role, use), never from names or retail art | project license |
+| `Client/assets/original/icons/items/*.png` (294 families) | procedural, `Tools/ContentForge/ui/build.py icons`, chosen from `data/items_src.json` fields (kind, style, class, slot, tier, role), never from names or retail art | project license |
 | `Client/assets/original/icons/items/index.json` | `build.py icons`; keys are the curated catalog item ids (placeholder ids the server and client still use) | project license |
 | `Client/assets/original/warp/warps.json` | `build.py warps` from `zones/design.json`; ids follow the AGENTS.md warp rule | project license |
 | `Client/assets/original/warp/<stem>_<arrival>.png` | `build.py warps`, software render of our generated terrain (written once the terrain exists) | project license |

@@ -46,7 +46,7 @@ def facet_gem(cv, cx, cy, r, color, t=2):
     return body
 
 
-def accessory_icon(slot, grade, role, t):
+def accessory_icon(slot, role, t):
     gem = ROLE_GEM[role]
     mcol = metal_for(t)
     if slot == "Ring":
@@ -550,7 +550,7 @@ def system_icon(use):
         shadow(cv, seal)
         Part(seal, "matte", "#8a6a44", bevel=16, strength=2, outline=4, spec=0.2).paint(cv)
         cv.over(rgb("#5a4028"), ring_mask(R, 0.5, 0.5, 0.18, 0.02))
-    elif u == "CharacterRules.RenameScrollItemId":
+    elif u == "Rename":
         cv = background(3, "#3a5a2a")
         scroll(cv, paper="#efe4c8", seal_col=None)
         quill = pm(ribbon(curve((0.3, 0.86), (0.6, 0.5), (0.86, 0.1), 14), [0.005 + 0.05 * math.sin(math.pi * min(1, k / 10)) ** 0.8 for k in range(14)]))
@@ -612,6 +612,40 @@ def system_icon(use):
         Part(rim, "matte", "#3a2a1a", bevel=6, outline=2, tex=0.7 + 0.4 * value_noise(R, 14, 8, 2)).paint(cv)
         worm = pm(ribbon([(0.32 + 0.36 * k / 15, 0.5 - 0.12 * math.sin(k / 15 * math.pi * 2)) for k in range(16)], [0.03] * 16))
         Part(worm, "matte", "#d87a8a", bevel=5, outline=3, spec=0.4, gloss=20).paint(cv)
+    elif u == "Premium pass":
+        cv = background(6)
+        halo(cv, 6)
+        card = pm([(0.16, 0.26), (0.84, 0.2), (0.88, 0.74), (0.2, 0.8)])
+        shadow(cv, card)
+        glow(cv, card, rgb("#ffe08a"), 10, 0.6)
+        Part(card, "metal", "#f0bf4c", bevel=10, strength=2.4, outline=4).paint(cv)
+        inner = pm([(0.22, 0.31), (0.78, 0.26), (0.82, 0.69), (0.25, 0.74)])
+        Part(inner, "matte", "#5a1a6a", bevel=8, strength=1.6, outline=2, spec=0.35, gloss=20).paint(cv)
+        crown = pm([(0.34, 0.5), (0.38, 0.34), (0.45, 0.43), (0.52, 0.3), (0.59, 0.42), (0.66, 0.33), (0.68, 0.5)])
+        Part(crown, "metal", "#ffe28c", bevel=5, outline=2.5).paint(cv)
+        Part(pm([(0.33, 0.52), (0.69, 0.51), (0.69, 0.58), (0.33, 0.59)]), "metal", "#ffe28c", bevel=3, outline=2).paint(cv)
+        for x in (0.38, 0.52, 0.64):
+            Part(em(x, 0.555 - (x - 0.38) * 0.02, 0.018), "gem", "#ff4a6a", bevel=3, outline=1.2).paint(cv)
+        sparkle(cv, 0.8, 0.16, 0.06, "#fff6c0", 1.0)
+        sparkle(cv, 0.16, 0.84, 0.05, "#fff6c0", 0.9)
     else:
         raise ValueError(u)
+    return cv
+
+
+def quest_material_icon(index):
+    hue = QUEST_HUES[index % len(QUEST_HUES)]
+    cv = background(2, "#4a4a3a")
+    box = pm([(0.2, 0.36), (0.5, 0.24), (0.8, 0.36), (0.8, 0.7), (0.5, 0.84), (0.2, 0.7)])
+    shadow(cv, box)
+    tex = 0.8 + 0.3 * value_noise(R, 12, 31 + index, 3)
+    Part(box, "matte", hue, bevel=18, strength=2.0, outline=4, tex=tex, spec=0.15).paint(cv)
+    top = pm([(0.2, 0.36), (0.5, 0.24), (0.8, 0.36), (0.5, 0.48)])
+    cv.add(np.ones(3, np.float32), top * 0.12)
+    cv.over(np.zeros(3, np.float32), line_mask(R, [(0.5, 0.48), (0.5, 0.84)], 0.01) * 0.35)
+    twine = np.maximum.reduce([line_mask(R, [(0.35, 0.3), (0.65, 0.42), (0.65, 0.77)], 0.022),
+                               line_mask(R, [(0.65, 0.3), (0.35, 0.42), (0.35, 0.77)], 0.022)])
+    Part(twine, "matte", "#d8b878", bevel=3, outline=2, spec=0.3).paint(cv)
+    knot = em(0.5, 0.36, 0.04, 0.03)
+    Part(knot, "matte", "#d8b878", bevel=4, outline=2, spec=0.3).paint(cv)
     return cv

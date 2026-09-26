@@ -127,15 +127,20 @@ def sword(t, seed, two_handed=False):
     return _finish(cv, t, seed)
 
 
-def greataxe(t, seed):
+def greataxe(t, seed, spear=False):
     p = tier(t)
-    kw = dict(scale=1.2)
+    kw = dict(scale=1.26 if spear else 1.2)
     cx = 0.5
+    dy = 0.12 if spear else 0.0
     haft = _pm([(cx - 0.024, 0.08), (cx + 0.024, 0.08), (cx + 0.024, 0.94), (cx - 0.024, 0.94)], **kw)
-    head_pts = list(curve((cx + 0.02, 0.1), (cx + 0.34, 0.12), (cx + 0.3, 0.36), 16)) + \
-        list(curve((cx + 0.3, 0.36), (cx + 0.2, 0.3), (cx + 0.02, 0.32), 10))
-    back_pts = list(curve((cx - 0.02, 0.14), (cx - 0.24, 0.1), (cx - 0.22, 0.34), 12)) + \
-        list(curve((cx - 0.22, 0.34), (cx - 0.14, 0.26), (cx - 0.02, 0.28), 8))
+    reach = 0.26 if spear else 0.34
+    head_pts = list(curve((cx + 0.02, 0.1 + dy), (cx + reach, 0.12 + dy), (cx + reach - 0.04, 0.36 + dy), 16)) + \
+        list(curve((cx + reach - 0.04, 0.36 + dy), (cx + 0.16, 0.3 + dy), (cx + 0.02, 0.32 + dy), 10))
+    if spear:
+        back_pts = [(cx - 0.02, 0.14 + dy), (cx - 0.16, 0.2 + dy), (cx - 0.02, 0.26 + dy)]
+    else:
+        back_pts = list(curve((cx - 0.02, 0.14), (cx - 0.24, 0.1), (cx - 0.22, 0.34), 12)) + \
+            list(curve((cx - 0.22, 0.34), (cx - 0.14, 0.26), (cx - 0.02, 0.28), 8))
     head = np.maximum(_pm(head_pts, **kw), _pm(back_pts, **kw))
     cv = background(t)
     halo(cv, t)
@@ -145,11 +150,15 @@ def greataxe(t, seed):
     if t >= 5:
         glow(cv, head, rgb(RUNE[t]), 8, 0.5)
     Part(head, "metal", _metal_tint(t, dark=(t == 5)), bevel=16, profile="ridge", strength=4.0, gloss=50).paint(cv)
-    socket = _pm([(cx - 0.04, 0.12), (cx + 0.04, 0.12), (cx + 0.04, 0.34), (cx - 0.04, 0.34)], **kw)
+    if spear:
+        tip = _pm([(cx - 0.035, 0.14), (cx - 0.045, 0.06), (cx, -0.04), (cx + 0.045, 0.06), (cx + 0.035, 0.14)], **kw)
+        Part(tip, "metal", _metal_tint(t, dark=(t == 5)), bevel=10, profile="ridge", strength=5, gloss=60).paint(cv)
+    socket = _pm([(cx - 0.04, 0.12 + dy), (cx + 0.04, 0.12 + dy), (cx + 0.04, 0.34 + dy), (cx - 0.04, 0.34 + dy)], **kw)
     Part(socket, "metal", p["trim"], bevel=6).paint(cv)
-    spike = _pm([(cx - 0.02, 0.1), (cx, 0.0), (cx + 0.02, 0.1)], **kw)
-    Part(spike, "metal", p["trim"], bevel=5).paint(cv)
-    runes = _runes(0.16, 0.3, cx + 0.2, t, kw, count=3, size=0.014)
+    if not spear:
+        spike = _pm([(cx - 0.02, 0.1), (cx, 0.0), (cx + 0.02, 0.1)], **kw)
+        Part(spike, "metal", p["trim"], bevel=5).paint(cv)
+    runes = _runes(0.16 + dy, 0.3 + dy, cx + 0.16, t, kw, count=3, size=0.014)
     if t >= 5:
         glow(cv, runes, rgb(RUNE[t]), 4, 1.2)
         cv.over(rgb(RUNE[t]), runes)
@@ -445,6 +454,8 @@ def weapon_icon(kind, t, seed):
         return sword(t, seed, two_handed=True)
     if kind == "greataxe":
         return greataxe(t, seed)
+    if kind == "halberd":
+        return greataxe(t, seed, spear=True)
     if kind == "dagger":
         return dagger(t, seed)
     if kind == "bow":
