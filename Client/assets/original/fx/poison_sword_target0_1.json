@@ -1,0 +1,203 @@
+{
+ "name": "poison_sword_target0_1",
+ "version": 3,
+ "scaleMode": 0,
+ "life": 0.0,
+ "velocity": 0.0,
+ "centreY": 0.0,
+ "parts": [
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_burst_venom"
+   ],
+   "frameCount": 1,
+   "texFPS": 48.0,
+   "life": 0.3,
+   "fadeIn": 0.0,
+   "fadeOut": 0.1,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 6.363636363636364,
+   "sizeH": 6.363636363636364,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false,
+   "atlas": [
+    4,
+    4
+   ],
+   "atlasFrames": 16
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_flare_venom"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.05,
+   "fadeIn": 0.0,
+   "fadeOut": 0.18,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    2.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 7.272727272727273,
+   "sizeH": 7.272727272727273,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  },
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_spark_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 14,
+   "sizeMin": 0.2272727272727273,
+   "sizeMax": 0.4545454545454546,
+   "lifeMin": 0.25,
+   "lifeMax": 0.4,
+   "spread": 180,
+   "speed": 22.72727272727273,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    -8.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.064,
+   "emitInterval": 0.4,
+   "numCreate": 14,
+   "colorLUT": [
+    [
+     0.95,
+     1.0,
+     0.75,
+     0.0
+    ],
+    [
+     0.88,
+     1.0,
+     0.65,
+     1.0
+    ],
+    [
+     0.67,
+     1.0,
+     0.35,
+     1.0
+    ],
+    [
+     0.36,
+     0.829,
+     0.164,
+     0.6
+    ],
+    [
+     0.14,
+     0.575,
+     0.085,
+     0.0
+    ]
+   ]
+  }
+ ]
+}

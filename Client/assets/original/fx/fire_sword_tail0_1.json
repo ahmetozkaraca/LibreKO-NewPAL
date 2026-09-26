@@ -1,0 +1,107 @@
+{
+ "name": "fire_sword_tail0_1",
+ "version": 3,
+ "scaleMode": 1,
+ "life": 0.0,
+ "velocity": 0.0,
+ "centreY": 0.0,
+ "parts": [
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_flames_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 24.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 10,
+   "sizeMin": 0.04,
+   "sizeMax": 0.09,
+   "lifeMin": 0.4,
+   "lifeMax": 0.7,
+   "spread": 60,
+   "speed": 0.25,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.3,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 2.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.0,
+   "emitInterval": 0.07,
+   "numCreate": 1,
+   "colorLUT": [
+    [
+     1.0,
+     1.0,
+     0.92,
+     0.0
+    ],
+    [
+     1.0,
+     0.95,
+     0.71,
+     1.0
+    ],
+    [
+     1.0,
+     0.76,
+     0.31,
+     1.0
+    ],
+    [
+     0.979,
+     0.461,
+     0.077,
+     0.6
+    ],
+    [
+     0.864,
+     0.217,
+     0.017,
+     0.0
+    ]
+   ],
+   "atlas": [
+    4,
+    4
+   ],
+   "atlasFrames": 16
+  }
+ ]
+}

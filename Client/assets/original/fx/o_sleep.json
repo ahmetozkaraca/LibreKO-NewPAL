@@ -1,0 +1,96 @@
+{
+ "name": "o_sleep",
+ "version": 3,
+ "scaleMode": 0,
+ "life": 0.0,
+ "velocity": 0.0,
+ "centreY": 0.0,
+ "parts": [
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_glyph_zed_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 3,
+   "sizeMin": 0.22,
+   "sizeMax": 0.34,
+   "lifeMin": 1.8,
+   "lifeMax": 1.8,
+   "spread": 15,
+   "speed": 0.35,
+   "emitDir": [
+    0.3,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeVel": [
+    0.12,
+    0.12
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.0,
+   "emitInterval": 0.6,
+   "numCreate": 1,
+   "colorLUT": [
+    [
+     0.7,
+     0.8,
+     1.0,
+     0.0
+    ],
+    [
+     0.8,
+     0.9,
+     1.0,
+     1.0
+    ],
+    [
+     0.8,
+     0.9,
+     1.0,
+     0.8
+    ],
+    [
+     0.7,
+     0.8,
+     1.0,
+     0.0
+    ]
+   ]
+  }
+ ]
+}

@@ -1,0 +1,152 @@
+{
+ "name": "o_gm_aura",
+ "version": 3,
+ "scaleMode": 0,
+ "life": 0.0,
+ "velocity": 0.0,
+ "centreY": 0.0,
+ "parts": [
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_sigil_holy_prism"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.0,
+   "fadeIn": 0.3,
+   "fadeOut": 0.0,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "sizeW": 2.4,
+   "sizeH": 2.4,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false,
+   "flat": true,
+   "gap": 0.08
+  },
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_mote_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 18,
+   "sizeMin": 0.05,
+   "sizeMax": 0.11,
+   "lifeMin": 1.2,
+   "lifeMax": 1.8,
+   "spread": 15,
+   "speed": 0.8,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.3,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.6,
+    0.0,
+    0.6
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.0,
+   "emitInterval": 0.1,
+   "numCreate": 1,
+   "colorLUT": [
+    [
+     0.26,
+     0.34,
+     0.94,
+     0.0
+    ],
+    [
+     0.2,
+     0.76,
+     0.82,
+     1.0
+    ],
+    [
+     0.52,
+     0.96,
+     0.54,
+     1.0
+    ],
+    [
+     1.0,
+     0.92,
+     0.44,
+     0.6
+    ],
+    [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ]
+   ]
+  }
+ ]
+}
