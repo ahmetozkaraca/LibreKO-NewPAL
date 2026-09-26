@@ -14,6 +14,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import ambient  # noqa: E402
 import forge  # noqa: E402
 import meshgen  # noqa: E402
 import monsters  # noqa: E402
@@ -60,6 +61,7 @@ def build(previews):
     mapping.update(monsters.build(MONSTER_SKILLS, CLIENT_SKILLS, set(mapping)))
     mapping = dict(sorted(mapping.items(), key=lambda kv: int(kv[0])))
     ids = named.build()
+    ambient.build()
 
     clean(FX_DIR, (".json",))
     clean(TEX_DIR, (".png", ".import"))
@@ -104,6 +106,7 @@ def render_previews(out, textures, shapes, mapping):
                     "o_dome_azure", "o_iceblock"],
         "named": ["damage0_1", "fire_sword_target0_1", "karu_levelup", "warp_el", "item_success", "item_fail"],
         "markers": ["target_pointer", "region_target_ka_wizard", "obj_mora_fx_qy1", "obj_mora_fx_ay1", "o_sleep", "o_gm_aura"],
+        "ambient": list(ambient.NAMES),
         "casts": ["o_cast_fire_fire_2", "o_cast_heal_heal_0", "o_cast_curse_curse_1", "o_stealth", "o_gate", "o_blink"],
     }
     for group, names in groups.items():

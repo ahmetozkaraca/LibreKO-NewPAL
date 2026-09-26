@@ -35,6 +35,7 @@ class HeightField:
         self.frozen = np.zeros_like(self.X, dtype=bool)
         self.pool_sd = np.full_like(self.X, 1e6)
         self.extra_water = []
+        self.falls = []
 
     def flat_radius(self, f):
         if f["kind"] == "arena":
@@ -497,6 +498,7 @@ def after_002(b):
     b.pool_sd = pool_sd
     g = np.linspace(-pond_r - 8, pond_r + 8, 3)
     fall_rows = ((edge_z + 1, top), ((edge_z + foot_z) / 2, (top + lvl) / 2 + 1.5), (foot_z, lvl))
+    b.falls.append((pond[0], lvl, foot_z + 2.0))
     b.extra_water += [
         ("cf_pond", 3, 3, top, [(pond[0] + x, pond[1] + z, top) for z in g for x in g]),
         ("cf_river", 2, 2, top, [(pond[0] + x, z, top) for z in (pond[1], edge_z + 1) for x in (-hw - 3, hw + 3)]),
