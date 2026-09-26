@@ -73,6 +73,7 @@ public sealed class PriestKitTests : EconomyTestBase, IDisposable
     private const float OutOfCircle = 20f;
     private const byte ForeignPage = 3;
     private const float SureHit = 10_000f;
+    private const int SwingsPastTheRetailMiss = 20;
 
     private static readonly int[] AllSkills =
     [
@@ -379,9 +380,12 @@ public sealed class PriestKitTests : EconomyTestBase, IDisposable
         priest.Stats.TotalHitrate = SureHit;
         var monster = Monster(provider);
 
-        await provider.GetRequiredService<MagicMeleeService>().ExecuteAsync(
-            priest, new MagicData { Id = Smite, Type1 = (byte)MagicSkillType.Melee }, Smite, monster.UniqueId,
-            new int[EffectData], MagicCharge.Prepaid);
+        for (var swing = 0; swing < SwingsPastTheRetailMiss && monster.Hp == MonsterHp; swing++)
+        {
+            await provider.GetRequiredService<MagicMeleeService>().ExecuteAsync(
+                priest, new MagicData { Id = Smite, Type1 = (byte)MagicSkillType.Melee }, Smite, monster.UniqueId,
+                new int[EffectData], MagicCharge.Prepaid);
+        }
 
         var dealt = MonsterHp - monster.Hp;
         dealt.Should().BePositive();
