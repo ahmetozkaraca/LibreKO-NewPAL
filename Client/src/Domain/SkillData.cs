@@ -165,7 +165,7 @@ public static class SkillData
     {
         if (_loaded) return;
         _loaded = true;
-        LoadSkills("res://assets/skills/skills.json");
+        LoadSkills(GameDataFiles.Skills, GameDataFiles.LegacySkills);
     }
 
     public static Skill? Get(int id) => _skills.TryGetValue(id, out var s) ? s : null;
@@ -273,17 +273,18 @@ public static class SkillData
         return list;
     }
 
-    private static void LoadSkills(string path)
+    private static void LoadSkills(string path, string legacyPath)
     {
-        using var f = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
-        if (f == null) { GD.PushWarning($"[skills] missing {path}"); return; }
-        var parsed = Json.ParseString(f.GetAsText());
-        if (parsed.VariantType != Variant.Type.Dictionary) return;
-        var dict = parsed.AsGodotDictionary();
+        var dict = GameDataFiles.Read(path);
+        if (dict == null) { GD.PushWarning($"[skills] missing {path} (run Tools/ContentForge/data/build_skills.py)"); return; }
+        var legacy = GameDataFiles.Read(legacyPath);
         foreach (var key in dict.Keys)
         {
             if (!int.TryParse(key.AsString(), out int id)) continue;
-            var o = dict[key].AsGodotDictionary();
+            var legacyRow = legacy != null && legacy.TryGetValue(key, out var row) && row.VariantType == Variant.Type.Dictionary
+                ? row.AsGodotDictionary()
+                : null;
+            var o = GameDataFiles.WithLegacy(dict[key].AsGodotDictionary(), legacyRow, GameDataFiles.LegacySkillKeys);
             _skills[id] = new Skill
             {
                 Id = id,
