@@ -1,0 +1,398 @@
+extends SceneTree
+# Renders shots of one zone. Run through Tools/ContentForge/renders/render.py, which writes the job file:
+#   godot --path Tools/ContentForge/renders/godot --script render.gd -- <job.json>
+# Job: {"client": <Client dir>, "stem": "zone_021", "shots": [{"out", "size", "ortho", "eye", "target",
+#       "fov", "extent", "light": {...}}]}. Positions are zone metres (x, y, z) as the client uses them.
+
+const CELL := 4.0
+const APRON := [8.0, 24.0, 60.0, 140.0, 300.0, 600.0, 1100.0, 1800.0]
+const LAYER_COUNT := 16
+const SETTLE_FRAMES := 6
+
+var job: Dictionary
+var client := ""
+var stem := ""
+var vp: SubViewport
+var cam: Camera3D
+var sun: DirectionalLight3D
+var env: Environment
+var sky_mat: ShaderMaterial
+var world_root: Node3D
+var lights_root: Node3D
+var heights := PackedFloat32Array()
+var n := 0
+var shot_index := -1
+var wait := 0
+var glow_spots := []
+var water_mats := []
+
+
+func _init() -> void:
+	var args := OS.get_cmdline_user_args()
+	job = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
+	client = job["client"]
+	stem = job["stem"]
+	vp = SubViewport.new()
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.msaa_3d = Viewport.MSAA_8X
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	vp.positional_shadow_atlas_size = 4096
+	root.add_child(vp)
+	world_root = Node3D.new()
+	vp.add_child(world_root)
+	lights_root = Node3D.new()
+	vp.add_child(lights_root)
+	build_terrain()
+	build_water()
+	build_scenery()
+	build_environment()
+
+
+func load_png(path: String) -> Image:
+	var f := FileAccess.open(path, FileAccess.READ)
+	var img := Image.new()
+	img.load_png_from_buffer(f.get_buffer(f.get_length()))
+	return img
+
+
+func ko(v: Array) -> Vector3:
+	return Vector3(-float(v[0]), float(v[1]), float(v[2]))
+
+
+func h_at(i: int, j: int) -> float:
+	return heights[clampi(j, 0, n - 1) * n + clampi(i, 0, n - 1)]
+
+
+func terrain_material() -> ShaderMaterial:
+	var dir := client + "/assets/terrain/" + stem
+	var ground = JSON.parse_string(FileAccess.get_file_as_string(dir + "/ground.json"))
+	var images: Array[Image] = []
+	var scales := PackedFloat32Array()
+	for layer in ground["layers"]:
+		var img := load_png(client + "/assets/original/ground/" + str(layer["texture"]) + ".png")
+		img.generate_mipmaps()
+		images.append(img)
+		scales.append(float(layer["scale"]))
+	while scales.size() < LAYER_COUNT:
+		scales.append(1.0)
+	var tiles := Texture2DArray.new()
+	tiles.create_from_images(images)
+	var shader := Shader.new()
+	shader.code = FileAccess.get_file_as_string(client + "/shaders/terrain_blend.gdshader")
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("tiles", tiles)
+	mat.set_shader_parameter("splat", ImageTexture.create_from_image(load_png(dir + "/splat.png")))
+	mat.set_shader_parameter("cell_size", CELL)
+	mat.set_shader_parameter("map_cells", n - 1)
+	mat.set_shader_parameter("layer_count", images.size())
+	mat.set_shader_parameter("layer_scale", scales)
+	return mat
+
+
+func build_terrain() -> void:
+	var hm := load_png(client + "/assets/terrain/" + stem + "/heightmap.png")
+	n = hm.get_width()
+	heights = hm.get_data().to_float32_array()
+	var verts := PackedVector3Array()
+	var idx := PackedInt32Array()
+	verts.resize(n * n)
+	for j in n:
+		for i in n:
+			verts[j * n + i] = Vector3(-i * CELL, heights[j * n + i], j * CELL)
+	for j in n - 1:
+		for i in n - 1:
+			var a := j * n + i
+			idx.append_array([a, a + n + 1, a + 1, a, a + n, a + n + 1])
+	var ring := apron_ring()
+	var base := verts.size()
+	verts.append_array(ring[0])
+	var per: int = ring[1]
+	for r in APRON.size():
+		for k in per:
+			var k2 := (k + 1) % per
+			var inner0: int
+			var inner1: int
+			if r == 0:
+				inner0 = edge_index(k)
+				inner1 = edge_index(k2)
+			else:
+				inner0 = base + (r - 1) * per + k
+				inner1 = base + (r - 1) * per + k2
+			var outer0 := base + r * per + k
+			var outer1 := base + r * per + k2
+			idx.append_array([inner0, outer1, outer0, inner0, inner1, outer1])
+	var normals := PackedVector3Array()
+	normals.resize(verts.size())
+	for t in range(0, idx.size(), 3):
+		var fn := (verts[idx[t + 2]] - verts[idx[t]]).cross(verts[idx[t + 1]] - verts[idx[t]])
+		for k in 3:
+			normals[idx[t + k]] += fn
+	var up_count := 0
+	for k in normals.size():
+		normals[k] = normals[k].normalized()
+		if normals[k].y > 0.0:
+			up_count += 1
+	if up_count < normals.size() / 2:
+		for k in normals.size():
+			normals[k] = -normals[k]
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = terrain_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+	world_root.add_child(mi)
+
+
+func edge_index(k: int) -> int:
+	var side := n - 1
+	if k < side:
+		return k
+	if k < 2 * side:
+		return (k - side) * n + side
+	if k < 3 * side:
+		return side * n + (side - (k - 2 * side))
+	return (side - (k - 3 * side)) * n
+
+
+func apron_ring() -> Array:
+	var side := n - 1
+	var per := 4 * side
+	var ext := side * CELL
+	var c := Vector2(ext * 0.5, ext * 0.5)
+	var noise := FastNoiseLite.new()
+	noise.seed = hash(stem)
+	noise.frequency = 0.004
+	var pts := PackedVector3Array()
+	for r in APRON.size():
+		var d: float = APRON[r]
+		for k in per:
+			var e := edge_index(k)
+			var ei := e % n
+			var ej := e / n
+			var p := Vector2(ei * CELL, ej * CELL)
+			var out := (p - c)
+			var dir := Vector2(signf(out.x) if absf(out.x) > ext * 0.5 - 1.0 else 0.0,
+				signf(out.y) if absf(out.y) > ext * 0.5 - 1.0 else 0.0).normalized()
+			var q := p + dir * d
+			var rise := 40.0 * (1.0 - exp(-d / 250.0)) + 90.0 * smoothstep(300.0, 1800.0, d)
+			var hn := noise.get_noise_2d(q.x, q.y) * 0.5 + 0.5
+			var y := h_at(ei, ej) + rise * (0.4 + 1.2 * hn)
+			pts.append(Vector3(-q.x, y, q.y))
+	return [pts, per]
+
+
+func build_water() -> void:
+	var path := client + "/assets/terrain/" + stem + "/water.json"
+	if not FileAccess.file_exists(path):
+		return
+	var patches = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var shader := load("res://water.gdshader") as Shader
+	for p in patches:
+		var cols := int(p["cols"])
+		var rows := int(p["rows"])
+		var vs: Array = p["verts"]
+		var verts := PackedVector3Array()
+		for v in vs:
+			verts.append(ko(v))
+		var idx := PackedInt32Array()
+		for r in rows - 1:
+			for c in cols - 1:
+				var a := r * cols + c
+				idx.append_array([a, a + 1, a + cols + 1, a, a + cols + 1, a + cols])
+		var normals := PackedVector3Array()
+		normals.resize(verts.size())
+		for t in range(0, idx.size(), 3):
+			var fn := (verts[idx[t + 1]] - verts[idx[t]]).cross(verts[idx[t + 2]] - verts[idx[t]])
+			if fn.y < 0.0:
+				fn = -fn
+			for k in 3:
+				normals[idx[t + k]] += fn
+		for k in normals.size():
+			normals[k] = normals[k].normalized() if normals[k].length() > 0.0 else Vector3.UP
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_INDEX] = idx
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var mat := ShaderMaterial.new()
+		mat.shader = shader
+		water_mats.append(mat)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		world_root.add_child(mi)
+
+
+func model_mesh(name: String) -> Mesh:
+	var f := FileAccess.open(client + "/assets/original/objects/" + name + ".glb", FileAccess.READ)
+	if f == null:
+		return null
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_buffer(f.get_buffer(f.get_length()), "", state) != OK:
+		return null
+	var scene := doc.generate_scene(state)
+	var found: Mesh = null
+	for m in scene.find_children("*", "MeshInstance3D", true, false):
+		found = m.mesh
+		break
+	if found != null:
+		for s in found.get_surface_count():
+			var mat = found.surface_get_material(s)
+			if mat is StandardMaterial3D:
+				mat.vertex_color_use_as_albedo = true
+				if mat.emission_enabled:
+					mat.emission_energy_multiplier = 2.5
+	scene.free()
+	return found
+
+
+func build_scenery() -> void:
+	var items = JSON.parse_string(FileAccess.get_file_as_string(client + "/assets/terrain/" + stem + "/placements.json"))
+	var groups := {}
+	for o in items:
+		var name := str(o["name"])
+		if not groups.has(name):
+			groups[name] = []
+		var r: Array = o["r"]
+		var s: Array = o["s"]
+		var q := Quaternion(float(r[0]), -float(r[1]), -float(r[2]), float(r[3])).normalized()
+		var basis := Basis(q) * Basis.from_scale(Vector3(float(s[0]), float(s[1]), float(s[2])))
+		groups[name].append(Transform3D(basis, ko(o["p"])))
+		if name.contains("warp_stone") or name.contains("campfire") or name.contains("lava_rock") or name.contains("portal"):
+			glow_spots.append([name, ko(o["p"])])
+	for name in groups:
+		var mesh := model_mesh(name)
+		if mesh == null:
+			continue
+		var list: Array = groups[name]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for k in list.size():
+			mm.set_instance_transform(k, list[k])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		world_root.add_child(mmi)
+
+
+func build_environment() -> void:
+	sky_mat = ShaderMaterial.new()
+	sky_mat.shader = load("res://sky.gdshader")
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.ssao_enabled = true
+	env.ssao_radius = 2.0
+	env.ssao_intensity = 1.6
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 1.1
+	env.fog_enabled = true
+	env.adjustment_enabled = true
+	var we := WorldEnvironment.new()
+	we.environment = env
+	vp.add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.shadow_blur = 1.5
+	vp.add_child(sun)
+	cam = Camera3D.new()
+	cam.far = 6000.0
+	cam.near = 0.3
+	vp.add_child(cam)
+
+
+func col(v: Array) -> Color:
+	return Color(float(v[0]), float(v[1]), float(v[2]))
+
+
+func apply_shot(s: Dictionary) -> void:
+	var size: Array = s["size"]
+	vp.size = Vector2i(int(size[0]), int(size[1]))
+	var l: Dictionary = s["light"]
+	var sd := ko(l["sun_dir"]).normalized()
+	sun.look_at_from_position(sd * 1000.0, Vector3.ZERO, Vector3.UP if absf(sd.y) < 0.99 else Vector3.FORWARD)
+	sun.light_color = col(l["sun_color"])
+	sun.light_energy = float(l["sun_energy"])
+	sun.directional_shadow_max_distance = float(s.get("shadow_distance", 600.0))
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = col(l["ambient"])
+	env.ambient_light_energy = float(l["ambient_energy"])
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_exposure = float(l["exposure"])
+	env.fog_light_color = col(l["fog_color"])
+	env.fog_density = float(l["fog_density"])
+	env.fog_sun_scatter = float(l.get("fog_sun_scatter", 0.2))
+	env.fog_aerial_perspective = float(l.get("aerial", 0.4))
+	env.fog_height = float(l.get("fog_height", 0.0))
+	env.fog_height_density = float(l.get("fog_height_density", 0.0))
+	env.adjustment_contrast = float(l.get("contrast", 1.05))
+	env.adjustment_saturation = float(l.get("saturation", 1.1))
+	env.glow_intensity = float(l.get("glow", 0.6))
+	for key in ["zenith", "horizon", "ground", "glow_color", "cloud_lit", "cloud_shade"]:
+		sky_mat.set_shader_parameter(key, col(l[key]))
+	for key in ["glow_strength", "disc_strength", "disc_size", "clouds", "stars"]:
+		sky_mat.set_shader_parameter(key, float(l[key]))
+	for m in water_mats:
+		m.set_shader_parameter("lift", float(l.get("water_lift", 0.0)))
+	for c in lights_root.get_children():
+		c.free()
+	var lamp := float(l.get("lamps", 0.0))
+	if lamp > 0.0:
+		for g in glow_spots:
+			var name: String = g[0]
+			var o := OmniLight3D.new()
+			o.position = g[1] + Vector3(0, 2.5, 0)
+			o.omni_range = 26.0 if name.contains("lava") else 14.0
+			o.light_energy = minf(lamp, 2.0) * (5.0 if name.contains("lava") else 1.2)
+			o.light_color = Color(0.45, 0.85, 1.0) if name.contains("warp") or name.contains("portal") else Color(1.0, 0.5, 0.18)
+			lights_root.add_child(o)
+	if s.get("ortho", false):
+		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		var ext := float(s["extent"])
+		cam.size = ext
+		cam.transform = Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0)),
+			Vector3(-ext * 0.5, 2000.0, ext * 0.5))
+		cam.far = 4000.0
+		env.fog_enabled = false
+	else:
+		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+		cam.fov = float(s.get("fov", 55.0))
+		cam.far = 6000.0
+		cam.look_at_from_position(ko(s["eye"]), ko(s["target"]), Vector3.UP)
+		env.fog_enabled = true
+
+
+func _process(_delta: float) -> bool:
+	var shots: Array = job["shots"]
+	if shot_index >= 0:
+		wait -= 1
+		if wait > 0:
+			return false
+		var img := vp.get_texture().get_image()
+		img.save_png(str(shots[shot_index]["out"]))
+		print("rendered ", shots[shot_index]["out"])
+	shot_index += 1
+	if shot_index >= shots.size():
+		return true
+	apply_shot(shots[shot_index])
+	wait = SETTLE_FRAMES
+	return false
