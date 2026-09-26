@@ -24,7 +24,7 @@ public partial class Sky : Node3D
     public float Wetness { get; private set; }
     public float SunShine { get; private set; }
 
-    public float NightAmbient = 1.0f;
+    public float NightAmbient = 1.8f;
     public float DayAmbient = 2.0f;
     public float NightSkyEnergy = 0.5f;
     public float NightMoonEnergy = 1.4f;
