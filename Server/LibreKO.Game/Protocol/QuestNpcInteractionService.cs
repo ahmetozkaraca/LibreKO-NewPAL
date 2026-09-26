@@ -25,6 +25,7 @@ public class QuestNpcInteractionService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
     IQuestDialogRunner dialogRunner,
+    ITownNpcService townNpcs,
     IOptions<GameServerSettings> settings,
     ILogger<QuestNpcInteractionService> logger) : IQuestNpcInteractionService
 {
@@ -177,7 +178,7 @@ public class QuestNpcInteractionService(
         if (npcData == null)
             return;
 
-        if (await TryHandleNpcUiAsync(client, npc, npcData))
+        if (await TryHandleNpcUiAsync(client, npc, npcData) || await townNpcs.TryServeAsync(session, npcData))
             return;
 
         if (!await dialogRunner.TryGreetAsync(session, npc))

@@ -199,7 +199,8 @@ public class SocialAuthorityTests : GameTestBase
             sessionManager, Substitute.For<IGameDataService>(), runner, Substitute.For<IQuestDefinitionSource>(),
             Substitute.For<ICharacterStatePersister>(), Substitute.For<ILogger<QuestProgressionService>>());
         var npcs = new QuestNpcInteractionService(
-            sessionManager, Substitute.For<IGameDataService>(), runner, Options.Create(new GameServerSettings()),
+            sessionManager, Substitute.For<IGameDataService>(), runner, Substitute.For<ITownNpcService>(),
+            Options.Create(new GameServerSettings()),
             Substitute.For<ILogger<QuestNpcInteractionService>>());
 
         var accept = new Packet(GameOpcodes.GS_QUEST);

@@ -154,6 +154,36 @@ public class EconomyLimitTests : EconomyTestBase
     }
 
     [Fact]
+    public async Task ASmithServesAsTheAnvil()
+    {
+        using var provider = UpgradeProvider();
+        var player = Player(provider, 9308, out var sent, money: 1_000_000);
+        Give(player, 0, Sword);
+        Give(player, 1, HighClassScroll);
+        var smith = Npc(provider, NpcData.TypeAnvil);
+
+        await Upgrade(provider, player, ItemUpgradeSubOpcode.Upgrade, smith.UniqueId, (Sword, 0), (HighClassScroll, 1));
+
+        UpgradeResult(sent).Should().Be(UpgradeSucceeded);
+        TotalHeld(player, UpgradedSword).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ASmithOutOfReachCannotUpgrade()
+    {
+        using var provider = UpgradeProvider();
+        var player = Player(provider, 9309, out var sent, money: 1_000_000);
+        Give(player, 0, Sword);
+        Give(player, 1, HighClassScroll);
+        var smith = Npc(provider, NpcData.TypeAnvil, x: FarAway, z: FarAway);
+
+        await Upgrade(provider, player, ItemUpgradeSubOpcode.Upgrade, smith.UniqueId, (Sword, 0), (HighClassScroll, 1));
+
+        UpgradeResult(sent).Should().Be(UpgradeNoMatch);
+        TotalHeld(player, Sword).Should().Be(1);
+    }
+
+    [Fact]
     public async Task ASellerCannotFloodTheAuctionHouse()
     {
         using var provider = CreateProvider(_ => { });
@@ -276,11 +306,16 @@ public class EconomyLimitTests : EconomyTestBase
 
     private static Task Upgrade(
         ServiceProvider provider, UserSession player, ItemUpgradeSubOpcode sub, params (int ItemId, byte Position)[] slots)
+        => Upgrade(provider, player, sub, AnvilId, slots);
+
+    private static Task Upgrade(
+        ServiceProvider provider, UserSession player, ItemUpgradeSubOpcode sub, int anvilId,
+        params (int ItemId, byte Position)[] slots)
     {
         var packet = new Packet(GameOpcodes.GS_ITEM_UPGRADE);
         packet.WriteByte((byte)sub);
         packet.WriteByte(UpgradeTypeNormal);
-        packet.WriteInt(AnvilId);
+        packet.WriteInt(anvilId);
         for (var index = 0; index < UpgradeSlotCount; index++)
         {
             packet.WriteInt(index < slots.Length ? slots[index].ItemId : 0);

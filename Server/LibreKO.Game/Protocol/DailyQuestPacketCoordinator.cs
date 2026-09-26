@@ -8,6 +8,7 @@ namespace LibreKO.Game.Protocol;
 public interface IDailyQuestPacketCoordinator
 {
     Task HandleAsync(IClient client, Packet packet);
+    Task SendListAsync(UserSession session);
 }
 
 public class DailyQuestPacketCoordinator(
@@ -34,7 +35,7 @@ public class DailyQuestPacketCoordinator(
         }
     }
 
-    private async Task SendListAsync(UserSession session)
+    public async Task SendListAsync(UserSession session)
     {
         var views = await rewardQuests.ListAsync(session, QuestBoard.Daily);
         var entries = views

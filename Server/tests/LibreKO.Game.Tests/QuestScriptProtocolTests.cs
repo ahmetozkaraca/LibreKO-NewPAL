@@ -196,7 +196,7 @@ public class QuestScriptProtocolTests : GameTestBase
     {
         _session.Quest.ActiveQuestScript = "rewards/friendly.quest";
         _session.Quest.SelectMessageEvents[0] = 123;
-        var interaction = new QuestNpcInteractionService(_sessions, _data, _runner, Options.Create(new GameServerSettings()),
+        var interaction = new QuestNpcInteractionService(_sessions, _data, _runner, Substitute.For<ITownNpcService>(), Options.Create(new GameServerSettings()),
             Substitute.For<ILogger<QuestNpcInteractionService>>());
         Packet Click()
         {
@@ -223,7 +223,7 @@ public class QuestScriptProtocolTests : GameTestBase
         _session.Quest.IsScriptDialog = true;
         _session.Quest.SelectMessageEvents[menuIndex] = 123;
         _session.Quest.SelectMessageRewards[menuIndex] = 2;
-        var interaction = new QuestNpcInteractionService(_sessions, _data, _runner, Options.Create(new GameServerSettings()),
+        var interaction = new QuestNpcInteractionService(_sessions, _data, _runner, Substitute.For<ITownNpcService>(), Options.Create(new GameServerSettings()),
             Substitute.For<ILogger<QuestNpcInteractionService>>());
         var packet = new Packet(GameOpcodes.GS_SELECT_MSG);
         packet.WriteByte(menuIndex);
@@ -243,7 +243,7 @@ public class QuestScriptProtocolTests : GameTestBase
         _session.Quest.SelectMessageFlag = 5;
         _session.Quest.SelectMessageEvents[0] = 123;
         _session.Quest.SelectMessageEvents[1] = -1;
-        var interaction = new QuestNpcInteractionService(_sessions, _data, _runner, Options.Create(new GameServerSettings()),
+        var interaction = new QuestNpcInteractionService(_sessions, _data, _runner, Substitute.For<ITownNpcService>(), Options.Create(new GameServerSettings()),
             Substitute.For<ILogger<QuestNpcInteractionService>>());
         var packet = new Packet(GameOpcodes.GS_SELECT_MSG);
         packet.WriteByte(1);
