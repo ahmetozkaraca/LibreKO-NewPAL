@@ -1,0 +1,248 @@
+{
+ "name": "o_dome_azure",
+ "version": 3,
+ "scaleMode": 0,
+ "life": 0.0,
+ "velocity": 0.0,
+ "centreY": 0.0,
+ "parts": [
+  {
+   "type": "Mesh",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [],
+   "life": 1.4,
+   "fadeIn": 0.15,
+   "fadeOut": 0.6,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "meshRef": "o_dome_hexgrid_azure",
+   "unitScale": [
+    1.5235,
+    2.4123,
+    1.5235
+   ],
+   "scaleVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scaleAccel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.5,
+    0.0
+   ],
+   "textureMoveDirection": 1,
+   "textureMove": [
+    0.1,
+    0.0
+   ]
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_flare_azure"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.08,
+   "fadeIn": 0.0,
+   "fadeOut": 0.4,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    1.1,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 3.047088607594937,
+   "sizeH": 3.047088607594937,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_sigil_arcane_azure"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 1.4,
+   "fadeIn": 0.15,
+   "fadeOut": 0.6,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.8,
+    0.0
+   ],
+   "sizeW": 3.5549367088607595,
+   "sizeH": 3.5549367088607595,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false,
+   "flat": true,
+   "gap": 0.08
+  },
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_mote_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 20,
+   "sizeMin": 0.07,
+   "sizeMax": 0.14,
+   "lifeMin": 0.8,
+   "lifeMax": 1.2,
+   "spread": 20,
+   "speed": 1.2,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.9,
+    0.0,
+    0.9
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.192,
+   "emitInterval": 1.2,
+   "numCreate": 20,
+   "colorLUT": [
+    [
+     0.95,
+     0.98,
+     1.0,
+     0.0
+    ],
+    [
+     0.87,
+     0.94,
+     1.0,
+     1.0
+    ],
+    [
+     0.63,
+     0.82,
+     1.0,
+     1.0
+    ],
+    [
+     0.293,
+     0.563,
+     1.0,
+     0.6
+    ],
+    [
+     0.08,
+     0.325,
+     0.85,
+     0.0
+    ]
+   ]
+  }
+ ]
+}

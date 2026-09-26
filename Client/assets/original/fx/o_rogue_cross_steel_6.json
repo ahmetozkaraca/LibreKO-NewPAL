@@ -1,0 +1,454 @@
+{
+ "name": "o_rogue_cross_steel_6",
+ "version": 3,
+ "scaleMode": 0,
+ "life": 0.0,
+ "velocity": 0.0,
+ "centreY": 0.0,
+ "parts": [
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_slash_cross_steel"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.1,
+   "fadeIn": 0.0,
+   "fadeOut": 0.22,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 2.622658227848101,
+   "sizeH": 2.622658227848101,
+   "num": 1,
+   "sizeVel": [
+    2.1884,
+    2.1884
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false,
+   "matrix": [
+    -0.225,
+    -0.9744,
+    0.0,
+    0.0,
+    0.9744,
+    -0.225,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_impact_steel"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.05,
+   "fadeIn": 0.0,
+   "fadeOut": 0.16,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 1.2941772151898734,
+   "sizeH": 1.2941772151898734,
+   "num": 1,
+   "sizeVel": [
+    3.0,
+    3.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_glow_steel"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.04,
+   "fadeIn": 0.0,
+   "fadeOut": 0.2,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 1.7255696202531645,
+   "sizeH": 1.7255696202531645,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  },
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_spark_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 20,
+   "sizeMin": 0.05,
+   "sizeMax": 0.1,
+   "lifeMin": 0.25,
+   "lifeMax": 0.5,
+   "spread": 180.0,
+   "speed": 6.799367088607594,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    -9.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.08,
+   "emitInterval": 0.5,
+   "numCreate": 20,
+   "colorLUT": [
+    [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.96,
+     0.98,
+     1.0,
+     1.0
+    ],
+    [
+     0.84,
+     0.92,
+     1.0,
+     1.0
+    ],
+    [
+     0.6,
+     0.717,
+     0.857,
+     0.6
+    ],
+    [
+     0.375,
+     0.485,
+     0.638,
+     0.0
+    ]
+   ]
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_shock_steel"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.08,
+   "fadeIn": 0.0,
+   "fadeOut": 0.3,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 1.0,
+   "sizeH": 1.0,
+   "num": 1,
+   "sizeVel": [
+    7.6278,
+    7.6278
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false,
+   "flat": true,
+   "gap": 0.08
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_flare_steel"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.06,
+   "fadeIn": 0.0,
+   "fadeOut": 0.22,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    2.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 2.5883544303797468,
+   "sizeH": 2.5883544303797468,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  },
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_glow_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 12,
+   "sizeMin": 0.12,
+   "sizeMax": 0.28,
+   "lifeMin": 0.5,
+   "lifeMax": 0.9,
+   "spread": 60,
+   "speed": 1.2,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    2.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.3,
+    0.3,
+    0.3
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.144,
+   "emitInterval": 0.9,
+   "numCreate": 12,
+   "colorLUT": [
+    [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.96,
+     0.98,
+     1.0,
+     1.0
+    ],
+    [
+     0.84,
+     0.92,
+     1.0,
+     1.0
+    ],
+    [
+     0.6,
+     0.717,
+     0.857,
+     0.6
+    ],
+    [
+     0.375,
+     0.485,
+     0.638,
+     0.0
+    ]
+   ]
+  }
+ ]
+}

@@ -58,7 +58,7 @@ public partial class Sky : Node3D
     private const int SnowAmount = 700;
     private const float BaseContrast = 1.0f;
     private const float BaseBrightness = 1.0f;
-    private const string MoonTexPath = "res://assets/sky/moon.png";
+    private const string MoonTexPath = "res://assets/original/sky/moon.png";
     private const float FogFullDensity = 1f;
     private const double UniformInterval = 0.25;
     private const float UniformJump = 0.25f;
@@ -105,7 +105,7 @@ public partial class Sky : Node3D
         _skyMat.SetShaderParameter("sky_horizon", DayHorizon);
         _skyMat.SetShaderParameter("ground_horizon", new Color(0.70f, 0.66f, 0.58f));
         _skyMat.SetShaderParameter("ground_bottom", new Color(0.34f, 0.34f, 0.32f));
-        _skyMat.SetShaderParameter("moon_tex", ResourceLoader.Load<Texture2D>(MoonTexPath));
+        if (RawPng.Load(MoonTexPath, mipmaps: true) is { } moonTex) _skyMat.SetShaderParameter("moon_tex", moonTex);
         _skyMat.SetShaderParameter("moon_size", MoonAngularRadius);
         _skyMat.SetShaderParameter("moon_bright", MoonDiscBrightness);
         _skyMat.SetShaderParameter("moon_halo", MoonHaloStrength);

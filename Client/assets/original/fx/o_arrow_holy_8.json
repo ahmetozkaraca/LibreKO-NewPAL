@@ -1,0 +1,333 @@
+{
+ "name": "o_arrow_holy_8",
+ "version": 3,
+ "scaleMode": 0,
+ "life": 0.0,
+ "velocity": 32.0,
+ "centreY": 0.0,
+ "parts": [
+  {
+   "type": "Mesh",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [],
+   "life": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "meshRef": "o_streak_streak_holy",
+   "unitScale": [
+    0.3,
+    0.3,
+    1.6
+   ],
+   "scaleVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scaleAccel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_orb_holy"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    3.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 0.3889240506329114,
+   "sizeH": 0.3889240506329114,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_flare_holy"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    -2.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 0.7778481012658228,
+   "sizeH": 0.7778481012658228,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  },
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_glow_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 42,
+   "sizeMin": 0.15556962025316456,
+   "sizeMax": 0.31113924050632913,
+   "lifeMin": 0.25,
+   "lifeMax": 0.45,
+   "spread": 180.0,
+   "speed": 0.4,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 2.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.0,
+   "emitInterval": 0.0107,
+   "numCreate": 1,
+   "colorLUT": [
+    [
+     1.0,
+     0.99,
+     0.9,
+     0.0
+    ],
+    [
+     1.0,
+     0.968,
+     0.82,
+     1.0
+    ],
+    [
+     1.0,
+     0.902,
+     0.58,
+     1.0
+    ],
+    [
+     0.971,
+     0.749,
+     0.317,
+     0.6
+    ],
+    [
+     0.85,
+     0.558,
+     0.145,
+     0.0
+    ]
+   ]
+  },
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_spark_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 19,
+   "sizeMin": 0.04,
+   "sizeMax": 0.09,
+   "lifeMin": 0.2,
+   "lifeMax": 0.35,
+   "spread": 180.0,
+   "speed": 1.2,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.0,
+   "emitInterval": 0.0184,
+   "numCreate": 1,
+   "colorLUT": [
+    [
+     1.0,
+     0.99,
+     0.9,
+     0.0
+    ],
+    [
+     1.0,
+     0.968,
+     0.82,
+     1.0
+    ],
+    [
+     1.0,
+     0.902,
+     0.58,
+     1.0
+    ],
+    [
+     0.971,
+     0.749,
+     0.317,
+     0.6
+    ],
+    [
+     0.85,
+     0.558,
+     0.145,
+     0.0
+    ]
+   ]
+  }
+ ]
+}
