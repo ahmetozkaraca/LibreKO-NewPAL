@@ -1,0 +1,85 @@
+{
+  "idRange": { "first": 19100, "last": 19499 },
+  "idFormula": "19100 + 30 * zoneOrder + 13 * (1 if El Morad variant of a two-nation zone else 0) + roleOrder; zoneOrder = index of the zone in design.json, roleOrder = index of the role below",
+  "roles": {
+    "gatekeeper": { "npcType": 64, "model": 11100, "title": "Gatekeeper", "warpKeeper": true },
+    "warehouse": { "npcType": 31, "model": 30700, "title": "Keeper" },
+    "weapon_merchant": { "npcType": 22, "model": 31100, "title": "Weaponsmith", "shop": "weapons" },
+    "armor_merchant": { "npcType": 22, "model": 12100, "title": "Armorer", "shop": "armor" },
+    "potion_merchant": { "npcType": 21, "model": 31300, "title": "Herbalist", "shop": "potions" },
+    "blacksmith": { "npcType": 24, "model": 12200, "title": "Smith" },
+    "clan_registrar": { "npcType": 25, "model": 31000, "title": "Registrar" },
+    "quest_board": { "npcType": 91, "model": 20004, "title": "Notice Board" },
+    "healer": { "npcType": 40, "model": 2060, "title": "Healer" },
+    "guard": { "npcType": 11, "model": 11000, "title": "Guard", "keepsNation": true },
+    "arena_master": { "npcType": 64, "model": 30500, "title": "Arena Master", "warpKeeper": true },
+    "warder": { "npcType": 11, "model": 21000, "title": "Warder", "keepsNation": true },
+    "banner_keeper": { "npcType": 11, "model": 21610, "title": "Banner Keeper", "keepsNation": true }
+  },
+  "nationModels": {
+    "guard": { "karus": 21000, "elmorad": 11000 },
+    "warder": { "karus": 21000, "elmorad": 11000 },
+    "banner_keeper": { "karus": 21610, "elmorad": 11610 },
+    "weapon_merchant": { "karus": 22100, "elmorad": 12100 },
+    "blacksmith": { "karus": 22200, "elmorad": 12200 },
+    "warehouse": { "karus": 22000, "elmorad": 12000 }
+  },
+  "groups": "Group is the NPC nation for guards and war NPCs. A warp keeper's Group is the 1-based position of the nearest warp_list gate among its zone's warp_list gates (the server map lists that gate's warps). Every other town NPC has Group 0, so clicking it never opens a warp list.",
+  "guardLevel": 80,
+  "names": {
+    "zone_021": {
+      "nation": "all",
+      "gatekeeper": "Gatekeeper Brannoc", "warehouse": "Keeper Maelis", "weapon_merchant": "Weaponsmith Toren",
+      "armor_merchant": "Armorer Hild", "potion_merchant": "Herbalist Wenna", "blacksmith": "Smith Garrow",
+      "clan_registrar": "Registrar Odell", "quest_board": "Plaza Notice Board", "healer": "Sister Aveline",
+      "guard": "Plaza Guard",
+      "shops": { "weapons": "plaza_weapons", "armor": "plaza_armor", "potions": "plaza_potions" }
+    },
+    "zone_001": {
+      "nation": "karus",
+      "gatekeeper": "Gatekeeper Krug", "warehouse": "Keeper Durza", "weapon_merchant": "Weaponsmith Gorran",
+      "armor_merchant": "Armorer Brakka", "potion_merchant": "Herbalist Yssa", "blacksmith": "Smith Hadrok",
+      "quest_board": "Hold Notice Board", "healer": "Healer Morgha", "guard": "Hold Guard",
+      "shops": { "weapons": "hold_weapons", "armor": "hold_armor", "potions": "hold_potions" }
+    },
+    "zone_002": {
+      "nation": "elmorad",
+      "gatekeeper": "Gatekeeper Ilven", "warehouse": "Keeper Saria", "weapon_merchant": "Weaponsmith Caelen",
+      "armor_merchant": "Armorer Liora", "potion_merchant": "Herbalist Finnan", "blacksmith": "Smith Beren",
+      "quest_board": "Keep Notice Board", "healer": "Healer Elowen", "guard": "Keep Guard",
+      "shops": { "weapons": "keep_weapons", "armor": "keep_armor", "potions": "keep_potions" }
+    },
+    "zone_011": {
+      "karus_gatekeeper": "Camp Gatekeeper Vrask", "karus_warehouse": "Camp Keeper Olga",
+      "karus_potion_merchant": "Camp Herbalist Tuva", "karus_healer": "Camp Healer Rhosk",
+      "elmorad_gatekeeper": "Camp Gatekeeper Aeron", "elmorad_warehouse": "Camp Keeper Nessa",
+      "elmorad_potion_merchant": "Camp Herbalist Pell", "elmorad_healer": "Camp Healer Ysolde",
+      "shops": { "potions": "camp_potions" }
+    },
+    "zone_030": {
+      "nation": "all",
+      "gatekeeper": "Gatekeeper Marek", "warehouse": "Keeper Juna", "potion_merchant": "Herbalist Colm",
+      "healer": "Brother Tamsin",
+      "shops": { "potions": "village_potions" }
+    },
+    "zone_032": { "nation": "all", "gatekeeper": "Abyss Warden Seth" },
+    "zone_071": {
+      "karus_gatekeeper": "Base Gatekeeper Grul", "karus_healer": "Base Healer Othra",
+      "elmorad_gatekeeper": "Base Gatekeeper Faelan", "elmorad_healer": "Base Healer Mirel"
+    },
+    "zone_072": { "karus_gatekeeper": "Scout Harka", "elmorad_gatekeeper": "Scout Linnea" },
+    "zone_073": { "karus_gatekeeper": "Sentry Brog", "elmorad_gatekeeper": "Sentry Aldis" },
+    "zone_048": { "nation": "all", "arena_master": "Arena Master Corvin" },
+    "zone_061": {
+      "karus_healer": "Field Medic Varga", "elmorad_healer": "Field Medic Ilsa",
+      "karus_warder": "Karus Bastion Warder", "elmorad_warder": "El Morad Bastion Warder",
+      "karus_banner_keeper": "Karus Banner Keeper", "elmorad_banner_keeper": "El Morad Banner Keeper"
+    }
+  },
+  "warNpcs": {
+    "zone_061": {
+      "karus": { "base": [150, 150], "towards": [512, 512], "warders": [[-18, 72], [18, 72]], "bannerKeeper": [0, 84], "specialTypes": { "warders": [90, 91], "bannerKeeper": 98 } },
+      "elmorad": { "base": [874, 874], "towards": [512, 512], "warders": [[-18, 72], [18, 72]], "bannerKeeper": [0, 84], "specialTypes": { "warders": [92, 93], "bannerKeeper": 99 } }
+    }
+  }
+}

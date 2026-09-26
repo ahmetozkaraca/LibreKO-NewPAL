@@ -43,8 +43,8 @@ public class RewardSeedTests
             Enum.IsDefined(quest.Recurrence).Should().BeTrue();
             if (quest.Board == QuestBoard.Event)
             {
-                quest.Recurrence.Should().Be(QuestRecurrence.Once, $"event quest {quest.Id} is paid once per festival");
-                quest.DurationDays.Should().BePositive($"event quest {quest.Id} needs a festival window");
+                quest.Recurrence.Should().Be(QuestRecurrence.Once, $"event quest {quest.Id} is paid once");
+                quest.DurationDays.Should().BeGreaterThanOrEqualTo(0, $"event quest {quest.Id} is permanent or has a festival window");
             }
             else
             {
@@ -78,13 +78,11 @@ public class RewardSeedTests
     }
 
     [Fact]
-    public void RewardQuestSeed_EveryFestivalOpensOnceAYear()
+    public void RewardQuestSeed_EveryEventQuestOpensDuringTheYear()
     {
         var events = new RewardQuestSeed().GetSeedData().Where(quest => quest.Board == QuestBoard.Event).ToList();
-        var autumn = new DateOnly(2026, 9, 23);
 
-        events.Where(quest => quest.CurrentPeriod(autumn) != null).Should().NotBeEmpty()
-            .And.OnlyContain(quest => quest.Title.StartsWith("Harvest Moon"));
+        events.Should().NotBeEmpty();
         foreach (var quest in events)
         {
             Enumerable.Range(0, DaysInLeapYear)

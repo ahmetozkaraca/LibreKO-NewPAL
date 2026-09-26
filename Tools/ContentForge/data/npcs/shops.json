@@ -1,0 +1,16 @@
+{
+  "note": "Selling groups the town NPCs point at. The item data owns SellingGroupItems.json; build_npcs.py resolves each rule against the catalog and writes Tools/ContentForge/data/npc_shops.json for it.",
+  "groups": {
+    "plaza_weapons": { "id": 190101, "weapons": [1, 2], "shields": [1, 2] },
+    "plaza_armor": { "id": 190102, "armor": [1, 2] },
+    "plaza_potions": { "id": 190103, "potionRanks": [1, 2], "extras": [391010000, 800002000] },
+    "hold_weapons": { "id": 190111, "weapons": [3, 4], "shields": [3, 4] },
+    "hold_armor": { "id": 190112, "armor": [3, 4] },
+    "hold_potions": { "id": 190113, "potionRanks": [1, 4], "extras": [391010000, 800002000] },
+    "keep_weapons": { "id": 190121, "weapons": [3, 4], "shields": [3, 4] },
+    "keep_armor": { "id": 190122, "armor": [3, 4] },
+    "keep_potions": { "id": 190123, "potionRanks": [1, 4], "extras": [391010000, 800002000] },
+    "camp_potions": { "id": 190131, "potionRanks": [3, 4], "extras": [391010000, 800002000] },
+    "village_potions": { "id": 190141, "potionRanks": [2, 4], "extras": [391010000, 800002000] }
+  }
+}

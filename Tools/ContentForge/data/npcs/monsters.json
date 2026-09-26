@@ -1,0 +1,161 @@
+{
+  "idRange": { "first": 16101, "last": 16999 },
+  "roles": {
+    "common": { "levelAt": "low", "share": 0.55 },
+    "veteran": { "levelAt": "mid", "share": 0.35 },
+    "elite": { "levelAt": "high", "share": 0.10 }
+  },
+  "stats": {
+    "hp": "40 + 15*L + 1.4*L^2",
+    "mp": "20 + 6*L",
+    "ac": "10 + 3*L",
+    "attack": "10 + 5*L + 0.06*L^2",
+    "hitRate": "60 + 6*L",
+    "evadeRate": "30 + 3*L",
+    "resist": "L / 2",
+    "experience": "2.2 * 1.19^L + 4*L",
+    "money": "5 + 2*L + 0.08*L^2",
+    "multipliers": {
+      "common": { "hp": 1.0, "attack": 1.0, "ac": 1.0, "experience": 1.0, "money": 1.0 },
+      "veteran": { "hp": 1.4, "attack": 1.1, "ac": 1.1, "experience": 1.5, "money": 1.3 },
+      "elite": { "hp": 3.0, "attack": 1.3, "ac": 1.2, "experience": 3.0, "money": 2.0 },
+      "boss": { "hp": 25.0, "attack": 1.8, "ac": 1.5, "experience": 30.0, "money": 15.0 }
+    }
+  },
+  "families": {
+    "beast_small": {
+      "models": [800, 810, 100], "bossModel": 810, "size": 90, "pack": false,
+      "skills": { "veteran": "strike", "elite": "strike", "boss": "boss_maw" },
+      "brackets": [
+        { "upTo": 80, "names": ["Meadow Hare", "Brush Fox", "Burrow Rat Matron"] }
+      ]
+    },
+    "insect": {
+      "models": [4100, 700, 4400], "bossModel": 4400, "size": 100, "pack": false,
+      "skills": { "veteran": "poison_bolt", "elite": "poison_bolt", "boss": "boss_plague" },
+      "brackets": [
+        { "upTo": 80, "names": ["Meadow Beetle", "Striped Wasp", "Queen Wasp"] }
+      ]
+    },
+    "insect_giant": {
+      "models": [900, 907, 908], "bossModel": 9715, "size": 130, "pack": false,
+      "skills": { "common": "strike", "veteran": "poison_bolt", "elite": "root", "boss": "boss_plague" },
+      "brackets": [
+        { "upTo": 80, "names": ["Giant Scorpion", "Blade Mantis", "Scorpion Matriarch"] }
+      ]
+    },
+    "wolf": {
+      "models": [500, 506, 506], "bossModel": 506, "size": 100, "pack": true,
+      "skills": { "veteran": "strike", "elite": "weaken", "boss": "boss_maw" },
+      "brackets": [
+        { "upTo": 20, "names": ["Grey Wolf", "Wolf Stalker", "Greymane Alpha"] },
+        { "upTo": 45, "names": ["Timber Warg", "Warg Tracker", "Warg Packlord"] },
+        { "upTo": 80, "names": ["Dusk Warg", "Dusk Warg Hunter", "Moonfang Alpha"] }
+      ]
+    },
+    "boar": {
+      "models": [4300, 9728, 9930], "bossModel": 9930, "size": 110, "pack": false,
+      "skills": { "veteran": "heavy", "elite": "stun", "boss": "boss_slam" },
+      "brackets": [
+        { "upTo": 80, "names": ["Bristle Boar", "Tusked Boar", "Ironhide Sow"] }
+      ]
+    },
+    "beast_large": {
+      "models": [600, 610, 9739], "bossModel": 9739, "size": 130, "pack": false,
+      "skills": { "common": "strike", "veteran": "heavy", "elite": "stun", "boss": "boss_slam" },
+      "brackets": [
+        { "upTo": 50, "names": ["Russet Bear", "Sabre Cat", "Great Tusker"] },
+        { "upTo": 80, "names": ["Steppe Bear", "Steppe Sabre", "Thunderhoof Tusker"] }
+      ],
+      "themes": {
+        "snow": {
+          "models": [2700, 9729, 2701], "bossModel": 2701,
+          "skills": { "common": "strike", "veteran": "cold_bolt", "elite": "stun", "boss": "boss_cold" },
+          "brackets": [ { "upTo": 80, "names": ["Snow Bear", "Frost Sabre", "Woolly Mammoth"] } ]
+        }
+      }
+    },
+    "reptile": {
+      "models": [2000, 2001, 5805], "bossModel": 5836, "size": 110, "pack": false,
+      "skills": { "common": "strike", "veteran": "poison_bolt", "elite": "slow", "boss": "boss_plague" },
+      "brackets": [
+        { "upTo": 30, "names": ["Riverbank Crawler", "Lizardfolk Spearman", "Lizardfolk Tidecaller"] },
+        { "upTo": 80, "names": ["Mire Crawler", "Lizardfolk Warrior", "Lizardfolk Broodlord"] }
+      ],
+      "themes": {
+        "snow": {
+          "models": [2000, 5836, 6200], "bossModel": 6200,
+          "skills": { "common": "strike", "veteran": "cold_bolt", "elite": "cold_bolt", "boss": "boss_cold" },
+          "brackets": [ { "upTo": 80, "names": ["Rime Crawler", "Frost Drakeling", "Frost Drake"] } ]
+        }
+      }
+    },
+    "bandit": {
+      "models": [1601, 1606, 1631], "bossModel": 1637, "size": 100, "pack": true,
+      "skills": { "common": "strike", "veteran": "shot", "elite": "armor_break", "boss": "boss_terror" },
+      "brackets": [
+        { "upTo": 30, "names": ["Roadside Cutpurse", "Outlaw Archer", "Outlaw Captain"] },
+        { "upTo": 50, "names": ["Deserter Footman", "Deserter Crossbowman", "Deserter Sergeant"] },
+        { "upTo": 80, "names": ["Ridge Marauder", "Marauder Sharpshooter", "Marauder Warlord"] }
+      ]
+    },
+    "undead": {
+      "models": [1100, 1000, 4500], "bossModel": 1102, "size": 100, "pack": false,
+      "skills": { "common": "strike", "veteran": "weaken", "elite": "magic_bolt", "boss": "boss_terror" },
+      "brackets": [
+        { "upTo": 35, "names": ["Restless Bones", "Chapel Ghoul", "Hollow Wraith"] },
+        { "upTo": 56, "names": ["Grave Skeleton", "Tomb Ghoul", "Mourning Wraith"] },
+        { "upTo": 80, "names": ["Ashen Skeleton", "Abyssal Ghoul", "Dread Wraith"] }
+      ]
+    },
+    "orc": {
+      "models": [1638, 3500, 2010], "bossModel": 3500, "size": 110, "pack": true,
+      "healer": "elite",
+      "skills": { "common": "strike", "veteran": "thrown", "elite": "fire_bolt", "boss": "boss_slam", "heal": "mend" },
+      "brackets": [
+        { "upTo": 35, "names": ["Orc Scavenger", "Orc Raider", "Orc Hexcaller"] },
+        { "upTo": 55, "names": ["Orc Marauder", "Orc Brute", "Orc Shaman"] },
+        { "upTo": 80, "names": ["Warband Orc", "Warband Ravager", "Warband Seer"] }
+      ],
+      "themes": {
+        "snow": {
+          "models": [1638, 3500, 2010], "bossModel": 3500,
+          "skills": { "common": "strike", "veteran": "thrown", "elite": "cold_bolt", "boss": "boss_cold", "heal": "mend" },
+          "brackets": [ { "upTo": 80, "names": ["Frostfang Orc", "Frostfang Brute", "Frostfang Shaman"] } ]
+        }
+      }
+    },
+    "golem": {
+      "models": [2400, 3600, 9735], "bossModel": 9735, "size": 140, "pack": false,
+      "skills": { "common": "strike", "veteran": "thrown", "elite": "stun", "boss": "boss_slam" },
+      "brackets": [
+        { "upTo": 35, "names": ["Pebble Golem", "Stone Golem", "Boulder Golem"] },
+        { "upTo": 60, "names": ["Granite Golem", "Basalt Golem", "Monolith Golem"] },
+        { "upTo": 80, "names": ["Obsidian Golem", "Runed Golem", "Rune Colossus"] }
+      ],
+      "themes": {
+        "snow": {
+          "models": [2702, 2703, 2704], "bossModel": 2704,
+          "skills": { "common": "strike", "veteran": "cold_bolt", "elite": "stun", "boss": "boss_cold" },
+          "brackets": [ { "upTo": 80, "names": ["Snowpack Golem", "Ice Golem", "Glacier Golem"] } ]
+        }
+      }
+    },
+    "demon": {
+      "models": [5900, 3000, 6100], "bossModel": 5700, "size": 120, "pack": false,
+      "skills": { "common": "fire_bolt", "veteran": "silence", "elite": "fire_bolt", "boss": "boss_fire" },
+      "brackets": [
+        { "upTo": 62, "names": ["Pit Imp", "Cinder Fiend", "Fiend Overseer"] },
+        { "upTo": 70, "names": ["Chain Imp", "Abyss Fiend", "Fiend Jailer"] },
+        { "upTo": 80, "names": ["Hellspawn Imp", "Ruin Fiend", "Fiend Tyrant"] }
+      ]
+    }
+  },
+  "themesByZone": { "zone_011": "snow" },
+  "bosses": {
+    "zone_032/throne_pit": "Vorgath the Chained King",
+    "zone_071/broken_fortress": "Malkareth, Lord of Ruin",
+    "zone_081/boss_room": "Xul, Tyrant of the Gallery",
+    "zone_082/boss_room": "Ossir, the Temple Warden"
+  }
+}

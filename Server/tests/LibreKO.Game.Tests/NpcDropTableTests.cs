@@ -9,8 +9,6 @@ namespace LibreKO.Game.Tests;
 public class NpcDropTableTests
 {
     private const short SharedGroup = 100;
-    private const short TreeGhostKingGroup = 5003;
-    private const short LilithGroup = 2305;
 
     private static List<NpcItemData> Seed() => new NpcItemSeed().GetSeedData().ToList();
 
@@ -24,40 +22,11 @@ public class NpcDropTableTests
     }
 
     [Fact]
-    public void BothSidesOfASharedIndexSurviveSeeding()
+    public void EveryDropTableBelongsToAMonster()
     {
-        var rows = Seed();
+        var monsters = new NpcSeed().GetSeedData().Where(npc => npc.IsMonster).Select(npc => (int)npc.ItemGroup).ToHashSet();
 
-        var monster = rows.SingleOrDefault(row => row.Index == SharedGroup && row.IsMonster);
-        var npc = rows.SingleOrDefault(row => row.Index == SharedGroup && !row.IsMonster);
-
-        monster.Should().NotBeNull();
-        npc.Should().NotBeNull();
-        monster!.HasAnyDrop.Should().BeTrue("a monster group with loot must not be flattened by the empty row that shares its index");
-        npc!.HasAnyDrop.Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData(SharedGroup)]
-    [InlineData(TreeGhostKingGroup)]
-    [InlineData(LilithGroup)]
-    public void GroupsThatLostTheirLootHaveItBack(short group)
-    {
-        var row = Seed().Single(candidate => candidate.Index == group && candidate.IsMonster);
-
-        row.HasAnyDrop.Should().BeTrue();
-        row.Item1.Should().BeGreaterThan(0);
-        row.Percent1.Should().BeGreaterThan(0);
-    }
-
-    [Fact]
-    public void EverySeededMonsterGroupCarriesAllSevenSlots()
-    {
-        var rows = Seed();
-
-        rows.Should().HaveCountGreaterThan(4000);
-        rows.Count(row => row.HasAnyDrop).Should().BeGreaterThan(800);
-        rows.Any(row => row.Item6 > 0).Should().BeTrue("slot six is populated in the source and used to be dropped on the floor");
+        Seed().Should().OnlyContain(row => row.IsMonster && monsters.Contains(row.Index));
     }
 
     [Fact]
