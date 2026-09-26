@@ -436,6 +436,9 @@ public sealed partial class QuestScriptEngine : IQuestDefinitionSource
 
     private IEnumerable<string> ScriptFiles()
     {
+        if (!_settings.LoadQuestScripts)
+            yield break;
+
         foreach (var directory in _scriptDirectories)
         {
             if (!Directory.Exists(directory))

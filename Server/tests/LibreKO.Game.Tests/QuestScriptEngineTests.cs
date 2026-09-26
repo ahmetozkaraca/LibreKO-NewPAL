@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
@@ -813,7 +813,20 @@ public class QuestScriptEngineTests : GameTestBase, IDisposable
     private static string BakedQuestPath(string name, [System.Runtime.CompilerServices.CallerFilePath] string source = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "..", "..", "LibreKO.Game", "Quests", name));
 
-    private (QuestScriptEngine Engine, UserSession Session, List<Packet> Sent) CreateHarness(TimeProvider? clock = null, bool manifestOnly = false)
+    [Fact]
+    public void TurningQuestScriptsOffLoadsNoScriptAtAll()
+    {
+        File.WriteAllText(Path.Combine(_directory, "retail.quest"),
+            "Bind Npc 16079\nQuest 62 \"Retail hunt\"\nRewards\n    Give 1 coins\n");
+        File.WriteAllText(Path.Combine(_directory, "quest-manifest.json"), "[\"retail.quest\"]");
+        var (engine, _, _) = CreateHarness(manifestOnly: true, loadScripts: false);
+        engine.TextFor(62).Should().BeNull();
+        engine.Handles("retail.quest").Should().BeFalse();
+        engine.TryGetGreeting(NpcId, 1, out _, out _).Should().BeFalse();
+    }
+
+    private (QuestScriptEngine Engine, UserSession Session, List<Packet> Sent) CreateHarness(
+        TimeProvider? clock = null, bool manifestOnly = false, bool loadScripts = true)
     {
         var client = Substitute.For<IClient>();
         client.Id.Returns(Guid.NewGuid());
@@ -840,7 +853,12 @@ public class QuestScriptEngineTests : GameTestBase, IDisposable
 
         var effects = new ForwardingEffectApplier();
 
-        var settings = Options.Create(new GameServerSettings { QuestsDirectory = _directory, QuestManifest = manifestOnly ? "quest-manifest.json" : null });
+        var settings = Options.Create(new GameServerSettings
+        {
+            QuestsDirectory = _directory,
+            QuestManifest = manifestOnly ? "quest-manifest.json" : null,
+            LoadQuestScripts = loadScripts,
+        });
         var engine = new QuestScriptEngine(
             gameData,
             sessionManager,

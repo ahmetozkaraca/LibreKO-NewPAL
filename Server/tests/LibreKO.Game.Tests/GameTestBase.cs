@@ -178,6 +178,8 @@ public abstract class GameTestBase
         services.AddSingleton<ISpellService, SpellService>();
         services.AddSingleton<IBuffRules, BuffRules>();
         services.AddSingleton<IQuestNpcInteractionService, QuestNpcInteractionService>();
+        services.AddSingleton<ITownNpcService, TownNpcService>();
+        services.AddSingleton<IDailyQuestPacketCoordinator, DailyQuestPacketCoordinator>();
         services.AddSingleton<IQuestProgressionService, QuestProgressionService>();
         services.AddSingleton<IRewardRandom, RewardRandom>();
         services.AddSingleton<IPrizeDrawService, PrizeDrawService>();

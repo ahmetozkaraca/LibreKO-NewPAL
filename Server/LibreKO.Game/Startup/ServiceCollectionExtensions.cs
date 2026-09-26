@@ -213,6 +213,7 @@ public static class ServiceCollectionExtensions
 
         // Quests
         services.AddSingleton<IQuestNpcInteractionService, QuestNpcInteractionService>();
+        services.AddSingleton<ITownNpcService, TownNpcService>();
         services.AddSingleton<IQuestProgressionService, QuestProgressionService>();
         services.AddSingleton<IRewardRandom, RewardRandom>();
         services.AddSingleton<IPrizeDrawService, PrizeDrawService>();

@@ -82,6 +82,7 @@ public class WarpSeed : JsonEntitySeed<WarpData>
 public class NpcSeed : JsonEntitySeed<NpcData>
 {
     protected override string JsonFileName => "Npcs.json";
+    public override bool PerformDelete => true;
 }
 
 public class NpcPosSeed : JsonEntitySeed<NpcPosData>
