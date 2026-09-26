@@ -295,7 +295,13 @@ public static class AbilityCalculator
         return totalHit;
     }
 
-    private static bool IsWarrior(short classId) => classId / 100 is 1 or 5;
+    private const int ClassesPerNation = 100;
+
+    private static int JobOf(short classId) => Math.Abs(classId) % ClassesPerNation;
+
+    private static bool IsWarrior(short classId) => JobOf(classId) is 1 or 5 or 6;
+
+    private static bool IsRogue(short classId) => JobOf(classId) is 2 or 7 or 8;
 
     private static bool CheckSkillPoint(byte[] skillPoints, int skillIndex, int min, int max)
     {
@@ -417,7 +423,7 @@ public static class AbilityCalculator
         AttackStat.Dexterity => new(dexterity, dexterity + itemDexBonus, true),
         AttackStat.Intelligence => new(intelligence, intelligence + itemIntBonus, true),
         AttackStat.Magic => new(magic, magic + itemChaBonus, true),
-        _ when classId / 100 is 5 or 7 => new(dexterity, dexterity + itemDexBonus, false),
+        _ when IsRogue(classId) => new(dexterity, dexterity + itemDexBonus, false),
         _ => new(strength, strength + itemStrBonus, true),
     };
 
