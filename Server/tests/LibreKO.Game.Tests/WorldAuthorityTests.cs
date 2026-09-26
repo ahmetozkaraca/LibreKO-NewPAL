@@ -364,7 +364,8 @@ public class WorldAuthorityTests : GameTestBase
         var clock = new ManualClock();
         using var provider = CreateWorld(
             clock,
-            gameData => gameData.GetNpc(keeperId, false).Returns(new NpcData { Id = keeperId, Group = (byte)(GateGroup / 10) }));
+            gameData => gameData.GetNpc(keeperId, false).Returns(
+                new NpcData { Id = keeperId, NpcType = NpcData.TypeTalk, Group = (byte)(GateGroup / 10) }));
         UseMaps(provider, CreateMapManagerWithObjectEvent(
             Moradon,
             new ObjectEvent { Index = GateIndex, Type = WarpGateObject, ControlNpcId = GateGroup, PosX = 500, PosZ = 500 },
@@ -387,6 +388,32 @@ public class WorldAuthorityTests : GameTestBase
 
         player.Session.Money.Should().Be(10_000);
         player.Session.X.Should().Be(GateX + 40);
+    }
+
+    [Fact]
+    public async Task WarpList_AGuardSharingTheGateGroupOffersNoWarps()
+    {
+        const short guardId = 951;
+        using var provider = CreateWorld(
+            new ManualClock(),
+            gameData => gameData.GetNpc(guardId, false).Returns(
+                new NpcData { Id = guardId, NpcType = NpcData.TypeGuard, Group = (byte)(GateGroup / 10) }));
+        UseMaps(provider, CreateMapManagerWithObjectEvent(
+            Moradon,
+            new ObjectEvent { Index = GateIndex, Type = WarpGateObject, ControlNpcId = GateGroup, PosX = 500, PosZ = 500 },
+            new WarpInfo { WarpId = 211, Name = "Town", Fee = 100, Zone = Moradon, X = 30, Z = 40 }));
+        var player = CreatePlayer(provider, 2022, Moradon, AccountNation.Karus, level: 40, x: GateX, z: GateZ);
+        var guard = provider.GetRequiredService<SessionManager>().Regions.SpawnNpc(new NpcInstance
+        {
+            NpcId = guardId, ZoneId = Moradon, X = GateX, Z = GateZ, MaxHp = 100, Hp = 100,
+        });
+        player.Session.Quest.EventNpcUniqueId = guard.UniqueId;
+
+        var request = new Packet(GameOpcodes.GS_WARP_LIST);
+        request.WriteShort(guardId);
+        await World(provider).HandleWarpListAsync(player.Client, request);
+
+        player.Sent.Should().NotContain(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_WARP_LIST);
     }
 
     [Fact]

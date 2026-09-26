@@ -493,7 +493,7 @@ public class WorldMovementService(
     private async Task OfferKeeperWarpsAsync(UserSession session, short npcId)
     {
         var npc = gameDataService.GetNpc(npcId, isMonster: false);
-        if (npc == null || !npc.IsNpc)
+        if (npc == null || !npc.IsNpc || npc.NpcType != NpcData.TypeTalk)
             return;
 
         var keeper = sessionManager.Regions.GetNpc(session.Quest.EventNpcUniqueId);

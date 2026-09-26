@@ -1068,7 +1068,7 @@ public class WorldTests : GameTestBase
                 gameData.GetNpc(900, false).Returns(new NpcData
                 {
                     Id = 900,
-                    NpcType = 1,
+                    NpcType = NpcData.TypeTalk,
                     Group = 2
                 });
             });
