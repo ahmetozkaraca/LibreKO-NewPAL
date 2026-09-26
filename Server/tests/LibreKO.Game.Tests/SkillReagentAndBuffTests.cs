@@ -17,14 +17,35 @@ namespace LibreKO.Game.Tests;
 
 public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
 {
-    private const int FireBlast = 109535;
-    private const int FireThorn = 109554;
-    private const int FireImpact = 109557;
-    private const int IceOrb = 109627;
-    private const int ResistCold = 109606;
-    private const int Viper = 107550;
-    private const int ClubOfThePriest = 100030000;
+    private const int RendingCut = 101003;
+    private const int JointBreaker = 105530;
+    private const int RadiantBlow = 111511;
+    private const int GapFinder = 107635;
+    private const int Weathering = 105610;
+    private const int WeatheringPlus = 105640;
+    private const short WeatheringResist = 25;
+    private const int HobblingStrike = 105520;
+    private const int HobblingShot = 107505;
+    private const int Arrow = 391010000;
+    private const ushort ArrowStack = 500;
     private const int MillisecondsPerTenth = 100;
+
+    private const int ShapeshiftSkill = 500506;
+    private const int ShapeshiftCharm = 800900000;
+    private const short ShapeshiftModel = 26009;
+    private const short ShapeshiftSeconds = 3600;
+    private const int DisguiseList = 472001;
+    private const int DisguiseSkill = 472250;
+    private const int TransformationGem = 379091000;
+    private const short DisguiseModel = 2200;
+    private const int MasterBuff = 108990;
+    private const int MasterStrike = 112990;
+    private const short MasterSkillLevel = 2;
+    private const int WardingScroll = 379064000;
+    private const int RogueToken = 379060000;
+    private const int VerdictScroll = 379066000;
+    private const int PriestToken = 379062000;
+    private const short StrikeHit = 100;
 
     private static readonly string SeedDirectory = FindSeedDirectory();
 
@@ -50,26 +71,24 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
 
     private static Dictionary<int, T> LoadRows<T>(string file, Func<T, int> key)
     {
-        var path = Path.GetFullPath(Path.Combine(SeedDirectory, file));
-        var sources = File.Exists(path) || file != "Items.json" ? new[] { path }
-            : Directory.GetFiles(SeedDirectory, "Items.slot*.json").Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        var result = new Dictionary<int, T>();
-        foreach (var source in sources)
-        {
-            using var stream = File.OpenRead(source);
-            foreach (var row in JsonSerializer.Deserialize<List<T>>(stream)!)
-                result[key(row)] = row;
-        }
-        return result;
+        using var stream = File.OpenRead(Path.GetFullPath(Path.Combine(SeedDirectory, file)));
+        return JsonSerializer.Deserialize<List<T>>(stream)!.ToDictionary(key);
+    }
+
+    private static Dictionary<int, ItemData> ItemsWith(params ItemData[] extra)
+    {
+        var items = new Dictionary<int, ItemData>(Items.Value);
+        foreach (var item in extra)
+            items[item.Num] = item;
+        return items;
     }
 
     [Theory]
-    [InlineData(FireBlast, "Fire Blast")]
-    [InlineData(FireThorn, "Fire Thorn")]
-    [InlineData(FireImpact, "Fire Impact")]
-    [InlineData(IceOrb, "Ice Orb")]
-    [InlineData(Viper, "Viper")]
-    public async Task ReportedAttackSkillsDamageAMonsterTwiceInARow(int skillId, string name)
+    [InlineData(RendingCut, "Rending Cut")]
+    [InlineData(JointBreaker, "Joint Breaker")]
+    [InlineData(RadiantBlow, "Radiant Blow")]
+    [InlineData(GapFinder, "Gap Finder")]
+    public async Task StrikesDamageAMonsterTwiceInARow(int skillId, string name)
     {
         var magic = Load<MagicData>("Magic.json", m => m.Id);
         var items = Load<ItemData>("Items.json", i => i.Num);
@@ -79,20 +98,13 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
         {
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
-            gameData.MagicType2Table.Returns(Load<MagicType2Data>("MagicType2.json", m => m.Id));
-            gameData.MagicType3Table.Returns(Load<MagicType3Data>("MagicType3.json", m => m.Id));
+            gameData.MagicType1Table.Returns(Load<MagicType1Data>("MagicType1.json", m => m.Id));
             gameData.MagicType4Table.Returns(Load<MagicType4Data>("MagicType4.json", m => m.Id));
         });
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
         var caster = CreateCaster(provider, sessionManager, row, items);
-        var monster = sessionManager.Regions.SpawnNpc(new NpcInstance
-        {
-            IsMonster = true,
-            NpcId = 2000, NpcType = 0, ZoneId = 1, X = 50, Z = 50,
-            MaxHp = 100000, Hp = 100000, Ac = 0, EvadeRate = 1
-        });
-
+        var monster = SpawnMonster(sessionManager);
         var execution = provider.GetRequiredService<IMagicExecutionService>();
 
         const int attemptsPerRound = 8;
@@ -107,8 +119,7 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
                 damage[cast] = before - monster.Hp;
             }
 
-            output.WriteLine($"{name} cast {cast + 1}: damage {damage[cast]}, reagent left "
-                + $"{CountReagent(caster, row.UseItem)}");
+            output.WriteLine($"{name} cast {cast + 1}: damage {damage[cast]}");
         }
 
         damage[0].Should().BeGreaterThan(0, "{0} must damage a monster on its first cast", name);
@@ -116,18 +127,18 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
     }
 
     [Fact]
-    public async Task ResistColdRaisesColdResistance()
+    public async Task WeatheringRaisesEveryResistance()
     {
         var magic = Load<MagicData>("Magic.json", m => m.Id);
         var items = Load<ItemData>("Items.json", i => i.Num);
-        var row = magic[ResistCold];
+        var row = magic[Weathering];
 
         using var provider = CreateProvider(_ => { }, gameData =>
         {
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
             gameData.MagicType4Table.Returns(Load<MagicType4Data>("MagicType4.json", m => m.Id));
-            gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 110, Ac = 1 });
+            gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 105, Ac = 1 });
         });
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
@@ -135,77 +146,62 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
         var before = caster.Stats.ColdR;
 
         var execution = provider.GetRequiredService<IMagicExecutionService>();
-        await execution.ExecuteAsync(caster, row, ResistCold, caster.CharacterId, new int[7], MagicCharge.Prepaid);
+        await execution.ExecuteAsync(caster, row, Weathering, caster.CharacterId, new int[7], MagicCharge.Prepaid);
 
         output.WriteLine($"ColdR {before} -> {caster.Stats.ColdR}, buffs {caster.ActiveBuffs.Count}");
-        caster.Stats.ColdR.Should().BeGreaterThan(before, "Resist Cold adds cold resistance");
+        caster.Stats.ColdR.Should().Be((short)(before + WeatheringResist), "Weathering adds its resistance");
+        caster.Stats.FireR.Should().Be(WeatheringResist);
     }
 
     [Fact]
-    public async Task IceOrbSlowsTheMonsterAndNotTheCaster()
+    public async Task HobblingStrikeSlowsTheMonsterAndNotTheCaster()
     {
         var magic = Load<MagicData>("Magic.json", m => m.Id);
         var items = Load<ItemData>("Items.json", i => i.Num);
-        var row = magic[IceOrb];
+        var row = magic[HobblingStrike];
 
         using var provider = CreateProvider(_ => { }, gameData =>
         {
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
-            gameData.MagicType3Table.Returns(Load<MagicType3Data>("MagicType3.json", m => m.Id));
             gameData.MagicType4Table.Returns(Load<MagicType4Data>("MagicType4.json", m => m.Id));
-            gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 110, Ac = 1 });
+            gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 105, Ac = 1 });
         });
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
         var caster = CreateCaster(provider, sessionManager, row, items);
-        var monster = sessionManager.Regions.SpawnNpc(new NpcInstance
-        {
-            IsMonster = true,
-            NpcId = 2000, NpcType = 0, ZoneId = 1, X = 50, Z = 50,
-            MaxHp = 100000, Hp = 100000, Ac = 0, EvadeRate = 1
-        });
+        var monster = SpawnMonster(sessionManager);
 
         var execution = provider.GetRequiredService<IMagicExecutionService>();
-        await execution.ExecuteAsync(caster, row, IceOrb, monster.UniqueId, new int[7], MagicCharge.Prepaid);
+        await execution.ExecuteAsync(caster, row, HobblingStrike, monster.UniqueId, new int[7], MagicCharge.Prepaid);
 
-        output.WriteLine($"caster buffs after Ice Orb: {caster.ActiveBuffs.Count}, "
-            + $"speed {caster.SpeedAmount}");
+        output.WriteLine($"caster buffs after Hobbling Strike: {caster.ActiveBuffs.Count}, speed {caster.SpeedAmount}");
 
         caster.ActiveBuffs.Should().BeEmpty("a slow cast at a monster must not land on the caster");
         caster.SpeedAmount.Should().Be(100, "the caster's own speed must be untouched");
     }
 
     [Fact]
-    public async Task ADisguiseScrollIsRefusedWithoutSpendingItsCooldownWhileThereIsNoPicker()
+    public async Task AListOpeningScrollIsRefusedWithoutSpendingItsCooldownWhileThereIsNoPicker()
     {
-        const int DisguiseScroll = 472001;
-
-        var magic = Load<MagicData>("Magic.json", m => m.Id);
-        var items = Load<ItemData>("Items.json", i => i.Num);
-        var row = magic[DisguiseScroll];
-
-        row.Type1.Should().Be(0, "a list-opening scroll has no primary type");
-        row.Type2.Should().NotBe(0);
-        row.UseItem.Should().NotBe(0);
-
         var clock = new ManualClock();
+        var row = new MagicData
+        {
+            Id = DisguiseList, Type2 = (byte)MagicSkillType.Transform, Moral = (byte)SkillMoral.Self,
+            UseItem = MagicCostService.DisguiseScrollItem, ItemGroup = MagicWeaponRequirement.NoWeaponNeeded,
+        };
+        var magic = new Dictionary<int, MagicData> { [DisguiseList] = row };
+        var items = ItemsWith(Stackable(MagicCostService.DisguiseScrollItem));
         using var provider = CreateProvider(_ => { }, gameData =>
         {
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
-            gameData.MagicType1Table.Returns(Load<MagicType1Data>("MagicType1.json", m => m.Id));
             gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 110, Ac = 1 });
         }, configureServices: services => services.AddSingleton<TimeProvider>(clock));
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
         var caster = CreateCaster(provider, sessionManager, row, items);
-        for (var i = 0; i < caster.SkillPoints.Length; i++)
-            caster.SkillPoints[i] = 99;
-
-        var sent = new List<Packet>();
-        caster.Client.SendPacket(Arg.Do<Packet>(sent.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        var sent = Record(caster);
 
         await CastThroughPipelineAsync(provider, clock, caster, row, MagicTargetingService.AreaTargetId, sent);
 
@@ -214,115 +210,100 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
         reply.ReadByte().Should().Be(
             (byte)MagicProcessOpcode.Fail,
             "the client has no mob picker, so the scroll must resolve its pending cast");
-        reply.ReadInt().Should().Be(DisguiseScroll);
-        caster.SkillCooldowns.Should().NotContainKey(DisguiseScroll);
+        reply.ReadInt().Should().Be(DisguiseList);
+        caster.SkillCooldowns.Should().NotContainKey(DisguiseList);
     }
 
     [Fact]
-    public async Task TransformingEmitsTheSamePacketsAsTheWorkingReference()
+    public async Task TransformingThatAlsoBuffsAnnouncesBothHalves()
     {
-        const int Menissiah = 500506;
-
-        var magic = Load<MagicData>("Magic.json", m => m.Id);
-        var items = Load<ItemData>("Items.json", i => i.Num);
-        var row = magic[Menissiah];
-
         var clock = new ManualClock();
+        var (magic, transforms, buffs, items) = Shapeshift();
+        var row = magic[ShapeshiftSkill];
         using var provider = CreateProvider(_ => { }, gameData =>
         {
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
-            gameData.MagicType4Table.Returns(Load<MagicType4Data>("MagicType4.json", m => m.Id));
-            gameData.MagicType6Table.Returns(Load<MagicType6Data>("MagicType6.json", m => m.Id));
+            gameData.MagicType4Table.Returns(buffs);
+            gameData.MagicType6Table.Returns(transforms);
             gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 110, Ac = 1 });
         }, configureServices: services => services.AddSingleton<TimeProvider>(clock));
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
         var caster = CreateCaster(provider, sessionManager, row, items);
         caster.Nation = AccountNation.ElMorad;
-        for (var i = 0; i < caster.SkillPoints.Length; i++)
-            caster.SkillPoints[i] = 99;
-
-        var sent = new List<Packet>();
-        caster.Client.SendPacket(Arg.Do<Packet>(sent.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        var sent = Record(caster);
 
         await CastThroughPipelineAsync(provider, clock, caster, row, caster.CharacterId, sent);
 
         foreach (var s in sent)
             output.WriteLine($"  0x{s.GetOpcode():X2} {Convert.ToHexString(s.GetBytes())}");
-        output.WriteLine($"  transformId now {caster.TransformId}");
 
         var magicPackets = sent.Where(s => s.GetOpcode() == (byte)GameOpcodes.GS_MAGIC_PROCESS).ToList();
-        magicPackets.Should().HaveCount(2,
-            "this skill is a transformation that also buffs, and each of its two types announces "
-            + "itself; it looked like one packet only while the buff half had no row in the seed");
+        magicPackets.Should().HaveCount(2, "a transformation that also buffs announces each of its two types");
 
         var state = sent.Should()
             .ContainSingle(s => s.GetOpcode() == (byte)GameOpcodes.GS_STATE_CHANGE).Subject;
         state.ReadInt().Should().Be(caster.CharacterId);
         state.ReadByte().Should().Be((byte)StateChangeType.Transformation);
-        state.ReadInt().Should().Be(Menissiah);
+        state.ReadInt().Should().Be(ShapeshiftSkill);
         state.RemainingBytes.Should().Be(0);
 
         var effecting = magicPackets[0];
         effecting.ReadByte().Should().Be((byte)MagicProcessOpcode.Effecting);
-        effecting.ReadInt().Should().Be(Menissiah);
+        effecting.ReadInt().Should().Be(ShapeshiftSkill);
         effecting.ReadInt().Should().Be(caster.CharacterId);
         effecting.ReadInt().Should().Be(caster.CharacterId);
         effecting.ReadInt().Should().Be(0);
         effecting.ReadInt().Should().Be(1, "data[1] flags the transformation as applied");
         effecting.ReadInt().Should().Be(0);
-        effecting.ReadInt().Should().Be(3600, "data[3] carries the duration");
+        effecting.ReadInt().Should().Be(ShapeshiftSeconds, "data[3] carries the duration");
 
-        caster.TransformId.Should().Be(26009);
+        caster.TransformId.Should().Be(ShapeshiftModel);
     }
 
     [Fact]
     public async Task AMobPickedFromTheListTransformsWithOnlyTheDisguiseScroll()
     {
-        const int RavenHarpy = 472250;
-
-        var magic = Load<MagicData>("Magic.json", m => m.Id);
-        var items = Load<ItemData>("Items.json", i => i.Num);
-        var row = magic[RavenHarpy];
-
-        row.UseItem.Should().Be(379091000, "the skill asks for a Transformation Gem");
-        row.BeforeAction.Should().Be(381001000, "and names the Disguise Scroll that listed it");
-
         var clock = new ManualClock();
+        var row = new MagicData
+        {
+            Id = DisguiseSkill, Type1 = (byte)MagicSkillType.Transform, Moral = (byte)SkillMoral.Self,
+            UseItem = TransformationGem, BeforeAction = MagicCostService.DisguiseScrollItem,
+            ItemGroup = MagicWeaponRequirement.NoWeaponNeeded,
+        };
+        var magic = new Dictionary<int, MagicData> { [DisguiseSkill] = row };
+        var transforms = new Dictionary<int, MagicType6Data>
+        {
+            [DisguiseSkill] = new()
+            {
+                Id = DisguiseSkill, TransformId = DisguiseModel, Duration = ShapeshiftSeconds,
+                UserSkillUse = (byte)TransformationUse.Monster,
+            },
+        };
+        var items = ItemsWith(Stackable(MagicCostService.DisguiseScrollItem), Stackable(TransformationGem));
         using var provider = CreateProvider(_ => { }, gameData =>
         {
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
-            gameData.MagicType4Table.Returns(Load<MagicType4Data>("MagicType4.json", m => m.Id));
-            gameData.MagicType6Table.Returns(Load<MagicType6Data>("MagicType6.json", m => m.Id));
+            gameData.MagicType6Table.Returns(transforms);
             gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 110, Ac = 1 });
         }, configureServices: services => services.AddSingleton<TimeProvider>(clock));
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
         var caster = CreateCaster(provider, sessionManager, row, items);
-        for (var i = 0; i < caster.SkillPoints.Length; i++)
-            caster.SkillPoints[i] = 99;
-
         for (var i = InventoryConstants.InventoryStart; i < caster.Inventory.Length; i++)
             caster.Inventory[i] = new ItemSlot();
         caster.Inventory[InventoryConstants.InventoryStart] = new ItemSlot
         {
             ItemId = MagicCostService.DisguiseScrollItem, Count = 10, Durability = 1
         };
-
-        var sent = new List<Packet>();
-        caster.Client.SendPacket(Arg.Do<Packet>(sent.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        var sent = Record(caster);
 
         await CastThroughPipelineAsync(provider, clock, caster, row, caster.CharacterId, sent);
 
-        foreach (var s in sent)
-            output.WriteLine($"  0x{s.GetOpcode():X2} {Convert.ToHexString(s.GetBytes())}");
-
         caster.TransformId.Should().Be(
-            2200,
+            DisguiseModel,
             "carrying the Disguise Scroll is enough on its own: it stands in for both the scroll and the gem");
         sent.Should().ContainSingle(s => s.GetOpcode() == (byte)GameOpcodes.GS_STATE_CHANGE);
         caster.Inventory[InventoryConstants.InventoryStart].Count.Should().Be(9, "the scroll that stood in for the gem is spent");
@@ -331,40 +312,31 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
     [Fact]
     public async Task LoggingBackInReTransformsACharacterWhoLoggedOutTransformed()
     {
-        const int Menissiah = 500506;
-
-        var magic = Load<MagicData>("Magic.json", m => m.Id);
-        var items = Load<ItemData>("Items.json", i => i.Num);
+        var (magic, transforms, _, items) = Shapeshift();
 
         using var provider = CreateProvider(_ => { }, gameData =>
         {
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
-            gameData.MagicType6Table.Returns(Load<MagicType6Data>("MagicType6.json", m => m.Id));
+            gameData.MagicType6Table.Returns(transforms);
             gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 110, Ac = 1 });
         });
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
-        var caster = CreateCaster(provider, sessionManager, magic[Menissiah], items);
-        caster.ActiveBuffs[Menissiah] = new ActiveBuff
+        var caster = CreateCaster(provider, sessionManager, magic[ShapeshiftSkill], items);
+        caster.ActiveBuffs[ShapeshiftSkill] = new ActiveBuff
         {
-            MagicId = Menissiah,
+            MagicId = ShapeshiftSkill,
             CasterId = caster.CharacterId,
-            Duration = 3600,
+            Duration = ShapeshiftSeconds,
             ExpireTicks = DateTime.UtcNow.AddSeconds(3000).Ticks,
         };
         caster.RebuildSpecialStates(provider.GetRequiredService<IGameDataService>());
-
-        var sent = new List<Packet>();
-        caster.Client.SendPacket(Arg.Do<Packet>(sent.Add), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
+        var sent = Record(caster);
 
         await provider.GetRequiredService<ISavedMagicService>().RecastAsync(caster);
 
-        foreach (var s in sent)
-            output.WriteLine($"  0x{s.GetOpcode():X2} {Convert.ToHexString(s.GetBytes())}");
-
-        caster.TransformId.Should().Be(26009, "the saved buff still transforms the character");
+        caster.TransformId.Should().Be(ShapeshiftModel, "the saved buff still transforms the character");
 
         var state = sent.Should()
             .ContainSingle(s => s.GetOpcode() == (byte)GameOpcodes.GS_STATE_CHANGE).Subject;
@@ -372,7 +344,7 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
         state.ReadByte().Should().Be(
             (byte)StateChangeType.Transformation,
             "without this the client draws a normal character and cannot cancel it");
-        state.ReadInt().Should().Be(Menissiah);
+        state.ReadInt().Should().Be(ShapeshiftSkill);
 
         sent.Should().Contain(
             s => s.GetOpcode() == (byte)GameOpcodes.GS_MAGIC_PROCESS,
@@ -401,15 +373,58 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
             30, "an intelligence of 160 is worth half the excess, applied when damage is computed");
     }
 
-    private const int MagicShield = 108802;
-    private const int Judgment = 112802;
-    private const int MagicShieldScroll = 379064000;
-    private const int StoneOfRogue = 379060000;
-    private const int JudgmentScroll = 379066000;
-    private const int StoneOfPriest = 379062000;
+    private static (Dictionary<int, MagicData> Magic, Dictionary<int, MagicType6Data> Transforms,
+        Dictionary<int, MagicType4Data> Buffs, Dictionary<int, ItemData> Items) Shapeshift()
+    {
+        var magic = new Dictionary<int, MagicData>
+        {
+            [ShapeshiftSkill] = new()
+            {
+                Id = ShapeshiftSkill, Type1 = (byte)MagicSkillType.Transform, Type2 = (byte)MagicSkillType.Buff,
+                Moral = (byte)SkillMoral.Self, UseItem = ShapeshiftCharm,
+                ItemGroup = MagicWeaponRequirement.NoWeaponNeeded,
+            },
+        };
+        var transforms = new Dictionary<int, MagicType6Data>
+        {
+            [ShapeshiftSkill] = new()
+            {
+                Id = ShapeshiftSkill, TransformId = ShapeshiftModel, Duration = ShapeshiftSeconds,
+                UserSkillUse = (byte)TransformationUse.Special,
+            },
+        };
+        var buffs = new Dictionary<int, MagicType4Data>
+        {
+            [ShapeshiftSkill] = new()
+            {
+                Id = ShapeshiftSkill, BuffType = (byte)BuffType.Speed, Duration = ShapeshiftSeconds,
+                Speed = 120, AttackSpeed = 100, AcPct = 100, Attack = 100, MagicAttack = 100, MaxHPPct = 100,
+                MaxMPPct = 100, HitRate = 100, AvoidRate = 100, ExpPct = 100,
+            },
+        };
+        return (magic, transforms, buffs, ItemsWith(Stackable(ShapeshiftCharm)));
+    }
+
+    private static ItemData Stackable(int itemId) => new() { Num = itemId, Countable = 1, Duration = 1 };
 
     private static void GiveStones(UserSession caster, int stone, ushort count) =>
         caster.Inventory[InventoryConstants.InventoryStart + 1] = new ItemSlot { ItemId = stone, Count = count };
+
+    private static List<Packet> Record(UserSession caster)
+    {
+        var sent = new List<Packet>();
+        caster.Client.SendPacket(Arg.Do<Packet>(sent.Add), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        return sent;
+    }
+
+    private static NpcInstance SpawnMonster(SessionManager sessionManager) =>
+        sessionManager.Regions.SpawnNpc(new NpcInstance
+        {
+            IsMonster = true,
+            NpcId = 2000, NpcType = 0, ZoneId = 1, X = 50, Z = 50,
+            MaxHp = 100000, Hp = 100000, Ac = 0, EvadeRate = 1
+        });
 
     private static async Task CastThroughPipelineAsync(
         ServiceProvider provider, ManualClock clock, UserSession caster, MagicData row, int targetId,
@@ -422,87 +437,104 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
         await coordinator.SendAsync(caster.Client, MagicProcessOpcode.Effecting, row.Id, caster.CharacterId, targetId);
     }
 
-    private ServiceProvider CreateMasterSkillProvider(
-        Dictionary<int, MagicData> magic, Dictionary<int, ItemData> items, ManualClock clock) =>
-        CreateProvider(_ => { }, gameData =>
+    private static (Dictionary<int, MagicData> Magic, Dictionary<int, MagicType1Data> Strikes,
+        Dictionary<int, MagicType4Data> Buffs) MasterSkills()
+    {
+        var magic = new Dictionary<int, MagicData>
+        {
+            [MasterBuff] = new()
+            {
+                Id = MasterBuff, Type1 = (byte)MagicSkillType.Buff, Moral = (byte)SkillMoral.Self,
+                SkillLevel = MasterSkillLevel, UseItem = WardingScroll, ItemGroup = MagicWeaponRequirement.NoWeaponNeeded,
+            },
+            [MasterStrike] = new()
+            {
+                Id = MasterStrike, Type1 = (byte)MagicSkillType.Melee, Moral = (byte)SkillMoral.Enemy,
+                SkillLevel = MasterSkillLevel, UseItem = VerdictScroll, ItemGroup = MagicWeaponRequirement.NoWeaponNeeded,
+            },
+        };
+        var strikes = new Dictionary<int, MagicType1Data>
+        {
+            [MasterStrike] = new() { Id = MasterStrike, HitRate = 100, Hit = StrikeHit },
+        };
+        var buffs = new Dictionary<int, MagicType4Data>
+        {
+            [MasterBuff] = new()
+            {
+                Id = MasterBuff, BuffType = (byte)BuffType.Ac, Duration = 60, Ac = 30, AttackSpeed = 100, Speed = 100,
+                AcPct = 100, Attack = 100, MagicAttack = 100, MaxHPPct = 100, MaxMPPct = 100, HitRate = 100,
+                AvoidRate = 100, ExpPct = 100,
+            },
+        };
+        return (magic, strikes, buffs);
+    }
+
+    private ServiceProvider CreateMasterSkillProvider(ManualClock clock)
+    {
+        var (magic, strikes, buffs) = MasterSkills();
+        var items = Items.Value;
+        return CreateProvider(_ => { }, gameData =>
         {
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
-            gameData.MagicType1Table.Returns(Load<MagicType1Data>("MagicType1.json", m => m.Id));
-            gameData.MagicType4Table.Returns(Load<MagicType4Data>("MagicType4.json", m => m.Id));
+            gameData.MagicType1Table.Returns(strikes);
+            gameData.MagicType4Table.Returns(buffs);
             gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 110, Ac = 1 });
         }, configureServices: services => services.AddSingleton<TimeProvider>(clock));
+    }
 
     [Fact]
     public async Task AMasterSkillKeepsItsScrollAndSpendsOneClassStone()
     {
-        var magic = Load<MagicData>("Magic.json", m => m.Id);
-        var items = Load<ItemData>("Items.json", i => i.Num);
-        magic[MagicShield].ConsumedItem.Should().Be(StoneOfRogue);
+        var row = MasterSkills().Magic[MasterBuff];
+        row.ConsumedItem.Should().Be(RogueToken);
 
         var clock = new ManualClock();
-        using var provider = CreateMasterSkillProvider(magic, items, clock);
+        using var provider = CreateMasterSkillProvider(clock);
         var sessionManager = provider.GetRequiredService<SessionManager>();
-        var caster = CreateCaster(provider, sessionManager, magic[MagicShield], items);
-        for (var i = 0; i < caster.SkillPoints.Length; i++)
-            caster.SkillPoints[i] = 99;
-        GiveStones(caster, StoneOfRogue, 3);
+        var caster = CreateCaster(provider, sessionManager, row, Items.Value);
+        GiveStones(caster, RogueToken, 3);
 
-        await CastThroughPipelineAsync(provider, clock, caster, magic[MagicShield], caster.CharacterId);
+        await CastThroughPipelineAsync(provider, clock, caster, row, caster.CharacterId);
 
-        caster.ActiveBuffs.Should().ContainKey(MagicShield);
-        caster.Inventory[InventoryConstants.InventoryStart].ItemId.Should().Be(MagicShieldScroll, "the scroll is the requirement, never the cost");
+        caster.ActiveBuffs.Should().ContainKey(MasterBuff);
+        caster.Inventory[InventoryConstants.InventoryStart].ItemId.Should().Be(WardingScroll, "the scroll is the requirement, never the cost");
         caster.Inventory[InventoryConstants.InventoryStart + 1].Count.Should().Be(2);
     }
 
     [Fact]
     public async Task AMasterSkillIsRefusedWithoutItsStone()
     {
-        var magic = Load<MagicData>("Magic.json", m => m.Id);
-        var items = Load<ItemData>("Items.json", i => i.Num);
+        var row = MasterSkills().Magic[MasterBuff];
 
         var clock = new ManualClock();
-        using var provider = CreateMasterSkillProvider(magic, items, clock);
+        using var provider = CreateMasterSkillProvider(clock);
         var sessionManager = provider.GetRequiredService<SessionManager>();
-        var caster = CreateCaster(provider, sessionManager, magic[MagicShield], items);
-        for (var i = 0; i < caster.SkillPoints.Length; i++)
-            caster.SkillPoints[i] = 99;
+        var caster = CreateCaster(provider, sessionManager, row, Items.Value);
 
-        await CastThroughPipelineAsync(provider, clock, caster, magic[MagicShield], caster.CharacterId);
+        await CastThroughPipelineAsync(provider, clock, caster, row, caster.CharacterId);
 
-        caster.ActiveBuffs.Should().NotContainKey(MagicShield);
-        caster.Inventory[InventoryConstants.InventoryStart].ItemId.Should().Be(MagicShieldScroll);
+        caster.ActiveBuffs.Should().NotContainKey(MasterBuff);
+        caster.Inventory[InventoryConstants.InventoryStart].ItemId.Should().Be(WardingScroll);
     }
 
     [Fact]
-    public async Task JudgmentSpendsAStoneOfPriestOnTheStrike()
+    public async Task AMasterStrikeSpendsOneClassStone()
     {
-        var magic = Load<MagicData>("Magic.json", m => m.Id);
-        var items = Load<ItemData>("Items.json", i => i.Num);
-        magic[Judgment].ConsumedItem.Should().Be(StoneOfPriest);
+        var row = MasterSkills().Magic[MasterStrike];
+        row.ConsumedItem.Should().Be(PriestToken);
 
         var clock = new ManualClock();
-        using var provider = CreateMasterSkillProvider(magic, items, clock);
+        using var provider = CreateMasterSkillProvider(clock);
         var sessionManager = provider.GetRequiredService<SessionManager>();
-        var caster = CreateCaster(provider, sessionManager, magic[Judgment], items);
-        for (var i = 0; i < caster.SkillPoints.Length; i++)
-            caster.SkillPoints[i] = 99;
-        caster.Inventory[InventoryConstants.RightHand] = new ItemSlot
-        {
-            ItemId = ClubOfThePriest, Count = 1, Durability = items[ClubOfThePriest].Duration
-        };
-        GiveStones(caster, StoneOfPriest, 2);
-        var monster = sessionManager.Regions.SpawnNpc(new NpcInstance
-        {
-            IsMonster = true,
-            NpcId = 2000, NpcType = 0, ZoneId = 1, X = 50, Z = 50,
-            MaxHp = 100000, Hp = 100000, Ac = 0, EvadeRate = 1
-        });
+        var caster = CreateCaster(provider, sessionManager, row, Items.Value);
+        GiveStones(caster, PriestToken, 2);
+        var monster = SpawnMonster(sessionManager);
 
-        await CastThroughPipelineAsync(provider, clock, caster, magic[Judgment], monster.UniqueId);
+        await CastThroughPipelineAsync(provider, clock, caster, row, monster.UniqueId);
 
         monster.Hp.Should().BeLessThan(100000);
-        caster.Inventory[InventoryConstants.InventoryStart].ItemId.Should().Be(JudgmentScroll);
+        caster.Inventory[InventoryConstants.InventoryStart].ItemId.Should().Be(VerdictScroll);
         caster.Inventory[InventoryConstants.InventoryStart + 1].Count.Should().Be(1);
     }
 
@@ -530,6 +562,8 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
         caster.Stats.TotalHit = 300;
         caster.Stats.TotalHitrate = 100;
         caster.Stats.TotalEvasionrate = 1;
+        for (var i = 0; i < caster.SkillPoints.Length; i++)
+            caster.SkillPoints[i] = 99;
         sessionManager.Regions.AddToRegion(caster);
 
         if (row.UseItem != 0)
@@ -538,7 +572,7 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
             caster.Inventory[InventoryConstants.InventoryStart] = new ItemSlot
             {
                 ItemId = row.UseItem,
-                Count = proto.Countable == 0 ? (ushort)1 : (ushort)500,
+                Count = proto.Countable == 0 ? (ushort)1 : ArrowStack,
                 Durability = proto.Countable == 0 ? proto.Duration : (short)0
             };
         }
@@ -547,11 +581,11 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
     }
 
     [Fact]
-    public async Task ResistColdRaisesColdResistanceThroughTheCastPipeline()
+    public async Task WeatheringRaisesColdResistanceThroughTheCastPipeline()
     {
         var magic = Load<MagicData>("Magic.json", m => m.Id);
         var items = Load<ItemData>("Items.json", i => i.Num);
-        var row = magic[ResistCold];
+        var row = magic[Weathering];
 
         var clock = new ManualClock();
         using var provider = CreateProvider(_ => { }, gameData =>
@@ -559,13 +593,11 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
             gameData.MagicType4Table.Returns(Load<MagicType4Data>("MagicType4.json", m => m.Id));
-            gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 110, Ac = 1 });
+            gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 105, Ac = 1 });
         }, configureServices: services => services.AddSingleton<TimeProvider>(clock));
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
         var caster = CreateCaster(provider, sessionManager, row, items);
-        for (var i = 0; i < caster.SkillPoints.Length; i++)
-            caster.SkillPoints[i] = 99;
         var before = caster.Stats.ColdR;
 
         await CastThroughPipelineAsync(provider, clock, caster, row, caster.CharacterId);
@@ -575,11 +607,10 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
     }
 
     [Theory]
-    [InlineData(FireBlast, "Fire Blast")]
-    [InlineData(FireThorn, "Fire Thorn")]
-    [InlineData(FireImpact, "Fire Impact")]
-    [InlineData(IceOrb, "Ice Orb")]
-    public async Task ReportedAttackSkillsDamageAMonsterThroughTheCastPipeline(int skillId, string name)
+    [InlineData(RendingCut, "Rending Cut")]
+    [InlineData(JointBreaker, "Joint Breaker")]
+    [InlineData(RadiantBlow, "Radiant Blow")]
+    public async Task StrikesDamageAMonsterThroughTheCastPipeline(int skillId, string name)
     {
         var magic = Load<MagicData>("Magic.json", m => m.Id);
         var items = Load<ItemData>("Items.json", i => i.Num);
@@ -590,24 +621,14 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
         {
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
-            gameData.MagicType2Table.Returns(Load<MagicType2Data>("MagicType2.json", m => m.Id));
-            gameData.MagicType3Table.Returns(Load<MagicType3Data>("MagicType3.json", m => m.Id));
+            gameData.MagicType1Table.Returns(Load<MagicType1Data>("MagicType1.json", m => m.Id));
             gameData.MagicType4Table.Returns(Load<MagicType4Data>("MagicType4.json", m => m.Id));
             gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 110, Ac = 1 });
         }, configureServices: services => services.AddSingleton<TimeProvider>(clock));
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
         var caster = CreateCaster(provider, sessionManager, row, items);
-        for (var i = 0; i < caster.SkillPoints.Length; i++)
-            caster.SkillPoints[i] = 99;
-
-        var monster = sessionManager.Regions.SpawnNpc(new NpcInstance
-        {
-            IsMonster = true,
-            NpcId = 2000, NpcType = 0, ZoneId = 1, X = 50, Z = 50,
-            MaxHp = 100000, Hp = 100000, Ac = 0, EvadeRate = 1
-        });
-
+        var monster = SpawnMonster(sessionManager);
         var before = monster.Hp;
 
         await CastThroughPipelineAsync(provider, clock, caster, row, monster.UniqueId);
@@ -620,8 +641,6 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
     [Fact]
     public async Task AResistBuffIsRefusedWhileAnotherResistBuffIsRunning()
     {
-        const int ResistFire = 109506;
-
         var magic = Load<MagicData>("Magic.json", m => m.Id);
         var items = Load<ItemData>("Items.json", i => i.Num);
 
@@ -630,60 +649,51 @@ public class SkillReagentAndBuffTests(ITestOutputHelper output) : GameTestBase
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
             gameData.MagicType4Table.Returns(Load<MagicType4Data>("MagicType4.json", m => m.Id));
-            gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 110, Ac = 1 });
+            gameData.GetCoefficient(Arg.Any<short>()).Returns(new CoefficientData { ClassId = 105, Ac = 1 });
         });
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
-        var caster = CreateCaster(provider, sessionManager, magic[ResistFire], items);
+        var caster = CreateCaster(provider, sessionManager, magic[Weathering], items);
         var execution = provider.GetRequiredService<IMagicExecutionService>();
 
-        await execution.ExecuteAsync(caster, magic[ResistFire], ResistFire, caster.CharacterId, new int[7], MagicCharge.Prepaid);
-        var fireR = caster.Stats.FireR;
+        await execution.ExecuteAsync(caster, magic[Weathering], Weathering, caster.CharacterId, new int[7], MagicCharge.Prepaid);
+        await execution.ExecuteAsync(caster, magic[WeatheringPlus], WeatheringPlus, caster.CharacterId, new int[7], MagicCharge.Prepaid);
 
-        await execution.ExecuteAsync(caster, magic[ResistCold], ResistCold, caster.CharacterId, new int[7], MagicCharge.Prepaid);
+        output.WriteLine($"after Weathering then Weathering+: ColdR={caster.Stats.ColdR} buffs={caster.ActiveBuffs.Count}");
 
-        output.WriteLine($"after Resist Fire then Resist Cold: FireR={caster.Stats.FireR} "
-            + $"ColdR={caster.Stats.ColdR} buffs={caster.ActiveBuffs.Count}");
-
-        fireR.Should().BeGreaterThan(0, "Resist Fire lands on a clean character");
-        caster.Stats.ColdR.Should().Be(
-            0,
-            "one resistance buff at a time is the rule");
+        caster.Stats.ColdR.Should().Be(WeatheringResist, "one resistance buff at a time is the rule");
     }
 
     [Fact]
-    public async Task FiringAnArrowSkillTakesOneArrowNotTheWholeStack()
+    public async Task FiringAnArrowTakesOneArrowNotTheWholeStack()
     {
         var magic = Load<MagicData>("Magic.json", m => m.Id);
         var items = Load<ItemData>("Items.json", i => i.Num);
-        var row = magic[Viper];
+        var row = magic[HobblingShot];
 
         using var provider = CreateProvider(_ => { }, gameData =>
         {
             gameData.GetMagic(Arg.Any<int>()).Returns(c => magic.GetValueOrDefault(c.Arg<int>()));
             gameData.GetItem(Arg.Any<int>()).Returns(c => items.GetValueOrDefault(c.Arg<int>()));
             gameData.MagicType2Table.Returns(Load<MagicType2Data>("MagicType2.json", m => m.Id));
-            gameData.MagicType3Table.Returns(Load<MagicType3Data>("MagicType3.json", m => m.Id));
         });
 
         var sessionManager = provider.GetRequiredService<SessionManager>();
         var caster = CreateCaster(provider, sessionManager, row, items);
+        caster.Inventory[InventoryConstants.InventoryStart] = new ItemSlot { ItemId = Arrow, Count = ArrowStack };
 
         var usage = provider.GetRequiredService<IMagicItemUsageService>();
-        var consumed = await usage.TryConsumeItemAsync(caster, row.UseItem);
+        var consumed = await usage.TryConsumeArrowAsync(caster);
 
-        var left = CountReagent(caster, row.UseItem);
+        var left = CountReagent(caster, Arrow);
         output.WriteLine($"arrows left after firing one: {left} (consumed={consumed})");
 
         consumed.Should().BeTrue();
-        left.Should().Be(499, "firing one arrow must not destroy the rest of the stack");
+        left.Should().Be(ArrowStack - 1, "firing one arrow must not destroy the rest of the stack");
     }
 
     private static int CountReagent(UserSession caster, int itemId)
     {
-        if (itemId == 0)
-            return -1;
-
         var total = 0;
         for (var i = InventoryConstants.InventoryStart; i < caster.Inventory.Length; i++)
             if (caster.Inventory[i].ItemId == itemId)

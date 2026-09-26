@@ -29,7 +29,6 @@ public enum PhantomAim : byte
 
 public static class PhantomSkills
 {
-    public const short NovaLevel = 60;
     public const string ProjectileAlias = "projectile";
 
     private const int MixedPerKind = 4;
@@ -73,8 +72,7 @@ public static class PhantomSkills
     public static bool IsNova(MagicData magic) =>
         ClassIdHelper.IsMage(MagicSkillRequirement.OwnerClassOf(magic))
         && magic.PrimaryType == MagicSkillType.OverTime
-        && (SkillMoral)magic.Moral == SkillMoral.AreaEnemy
-        && magic.SkillLevel == NovaLevel;
+        && (SkillMoral)magic.Moral is SkillMoral.AreaEnemy or SkillMoral.SelfArea;
 
     public static string NameOf(PhantomPreset preset) => preset.ToString().ToLowerInvariant();
 

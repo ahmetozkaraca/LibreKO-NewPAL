@@ -55,13 +55,9 @@ public class HomeSeed : SnapshotJsonSeed<HomeData>
     protected override string JsonFileName => "Homes.json";
 }
 
-public class ItemSeed : LegacyInsertOnlyJsonSeed<ItemData, int>
+public class ItemSeed : SnapshotJsonSeed<ItemData>
 {
     protected override string JsonFileName => "Items.json";
-
-    protected override string ShardPattern => "Items.slot*.json";
-
-    protected override int GetKey(ItemData entity) => entity.Num;
 }
 
 public class PusItemSeed : SnapshotJsonSeed<PusItemData>
@@ -146,74 +142,54 @@ public class ItemUpgradeSettingsSeed : SnapshotJsonSeed<ItemUpgradeSettingsData>
     protected override string JsonFileName => "ItemUpgradeSettings.json";
 }
 
-public class MagicSeed : LegacyInsertOnlyJsonSeed<MagicData, int>
+public class MagicSeed : SnapshotJsonSeed<MagicData>
 {
     protected override string JsonFileName => "Magic.json";
-
-    protected override int GetKey(MagicData entity) => entity.Id;
 }
 
-public class MagicType1Seed : LegacyInsertOnlyJsonSeed<MagicType1Data, int>
+public class MagicType1Seed : SnapshotJsonSeed<MagicType1Data>
 {
     protected override string JsonFileName => "MagicType1.json";
-
-    protected override int GetKey(MagicType1Data entity) => entity.Id;
 }
 
-public class MagicType2Seed : LegacyInsertOnlyJsonSeed<MagicType2Data, int>
+public class MagicType2Seed : SnapshotJsonSeed<MagicType2Data>
 {
     protected override string JsonFileName => "MagicType2.json";
-
-    protected override int GetKey(MagicType2Data entity) => entity.Id;
 }
 
-public class MagicType3Seed : LegacyInsertOnlyJsonSeed<MagicType3Data, int>
+public class MagicType3Seed : SnapshotJsonSeed<MagicType3Data>
 {
     protected override string JsonFileName => "MagicType3.json";
-
-    protected override int GetKey(MagicType3Data entity) => entity.Id;
 }
 
-public class MagicType4Seed : LegacyInsertOnlyJsonSeed<MagicType4Data, int>
+public class MagicType4Seed : SnapshotJsonSeed<MagicType4Data>
 {
     protected override string JsonFileName => "MagicType4.json";
-
-    protected override int GetKey(MagicType4Data entity) => entity.Id;
 }
 
-public class MagicType5Seed : LegacyInsertOnlyJsonSeed<MagicType5Data, int>
+public class MagicType5Seed : SnapshotJsonSeed<MagicType5Data>
 {
     protected override string JsonFileName => "MagicType5.json";
-
-    protected override int GetKey(MagicType5Data entity) => entity.Id;
 }
 
-public class MagicType6Seed : LegacyInsertOnlyJsonSeed<MagicType6Data, int>
+public class MagicType6Seed : SnapshotJsonSeed<MagicType6Data>
 {
     protected override string JsonFileName => "MagicType6.json";
-
-    protected override int GetKey(MagicType6Data entity) => entity.Id;
 }
 
-public class MagicType7Seed : LegacyInsertOnlyJsonSeed<MagicType7Data, int>
+public class MagicType7Seed : SnapshotJsonSeed<MagicType7Data>
 {
     protected override string JsonFileName => "MagicType7.json";
-
-    protected override int GetKey(MagicType7Data entity) => entity.Id;
 }
 
-public class MagicType8Seed : LegacyInsertOnlyJsonSeed<MagicType8Data, int>
+public class MagicType8Seed : SnapshotJsonSeed<MagicType8Data>
 {
     protected override string JsonFileName => "MagicType8.json";
-
-    protected override int GetKey(MagicType8Data entity) => entity.Id;
 }
 
-public class MagicType9Seed : LegacyInsertOnlyJsonSeed<MagicType9Data, int>
+public class MagicType9Seed : SnapshotJsonSeed<MagicType9Data>
 {
     protected override string JsonFileName => "MagicType9.json";
-
-    protected override int GetKey(MagicType9Data entity) => entity.Id;
 }
 
 public class SetItemSeed : SnapshotJsonSeed<SetItemData>
@@ -283,7 +259,7 @@ public class PremiumItemSeed : SnapshotJsonSeed<PremiumItemData>
     protected override string JsonFileName => "PremiumItems.json";
 }
 
-public class PremiumItemExpSeed : JsonEntitySeed<PremiumItemExpData>
+public class PremiumItemExpSeed : SnapshotJsonSeed<PremiumItemExpData>
 {
     protected override string JsonFileName => "PremiumItemExps.json";
 

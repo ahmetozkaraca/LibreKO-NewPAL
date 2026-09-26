@@ -144,7 +144,7 @@ public sealed class CatalogDataTests
     }
 
     [Fact]
-    public void EveryTunedSkillFindsTheRetailRowsItReshapes()
+    public void EveryTunedSkillFindsTheRowsItReshapes()
     {
         var magic = Ids(MagicFile);
         var strikes = Ids(StrikeFile);
