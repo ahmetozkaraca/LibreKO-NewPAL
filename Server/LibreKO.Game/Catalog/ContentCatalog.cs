@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using LibreKO.Common.Domain.Entities.GameData;
+using LibreKO.Common.Enums;
 using LibreKO.Game.World;
 
 namespace LibreKO.Game.Catalog;
@@ -229,6 +230,24 @@ public sealed class ContentCatalog
         if (skill.Recovery is <= 0)
             return false;
 
+        if (skill.Casts
+            && (skill.Spell != null && skill.Field != null
+                || skill.Buff != null || skill.Strike != null || skill.Curse != null || skill.Dash != null
+                || skill.Leap != null || skill.Stealth != null || skill.Heal != null || skill.Revive != null))
+            return false;
+
+        if (skill.Spell is { } spell && (spell.Hit <= 0 || spell.Element == MagicAttribute.None))
+            return false;
+
+        if (skill.Field is { } field
+            && (field.Radius == 0 || field.Duration == 0 || field.Burns == (field.Curse != null)
+                || field.Burns == (field.Element == MagicAttribute.None)
+                || field.Curse is { } fieldCurse && (fieldCurse.Kind == CatalogCurseKind.Poison || !IsValidCurse(fieldCurse))))
+            return false;
+
+        if (skill.Auto && skill.Spell is not { Far: true })
+            return false;
+
         if (skill.Buff is { } buff
             && (buff.MaxHpPct is <= WholePercent or > HighestBuffPercent
                 || buff.Shield is <= 0 or > WholePercent || buff.Rescue is <= 0 or > WholePercent
@@ -237,11 +256,13 @@ public sealed class ContentCatalog
             return false;
 
         return skill.Curse is not { } curse
-            || (curse.Duration > 0
-                && (curse.Kind is CatalogCurseKind.Stun or CatalogCurseKind.Silence or CatalogCurseKind.Root
-                    || curse.Amount is > 0 and < 100)
-                && (curse.Kind != CatalogCurseKind.Poison || skill.Strike != null));
+            || (IsValidCurse(curse) && (curse.Kind != CatalogCurseKind.Poison || skill.Strike != null));
     }
+
+    private static bool IsValidCurse(CatalogCurse curse) =>
+        curse.Duration > 0
+        && (curse.Kind is CatalogCurseKind.Stun or CatalogCurseKind.Silence or CatalogCurseKind.Root
+            || curse.Amount is > 0 and < 100);
 
     private static Dictionary<int, int> LoadRemap(string directory, HashSet<int> itemIds)
     {

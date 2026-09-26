@@ -16,6 +16,7 @@ public interface IPlayStyleService
     bool IsUsable(UserSession session, WeaponStyle style);
     MagicAccess Access(UserSession session, MagicData magic);
     bool IsLearned(UserSession session, MagicData magic);
+    bool CastsInsteadOfSwinging(UserSession session);
     Task RefreshActiveStyleAsync(UserSession session);
     IReadOnlyList<Packet> BuildLoginPackets(UserSession session);
 }
@@ -32,6 +33,7 @@ public sealed class PlayStyleService(
     private const byte NoRadius = 0;
     private const int NoRecoveryKey = 0;
     private const short NoRecovery = 0;
+    private const string HitToken = "{Hit}";
 
     public bool Enabled => settings.Value.PlayStyles.Enabled && catalogSource.Current != null;
 
@@ -78,6 +80,9 @@ public sealed class PlayStyleService(
             && (skill.Page != CatalogSkillPage.Style || IsUsable(session, skill.Style))
             && CombatStances.Of(session, gameData).Allows(skill.Stance);
     }
+
+    public bool CastsInsteadOfSwinging(UserSession session) =>
+        Enabled && catalogSource.Current!.Skills.Values.Any(skill => skill.Auto && skill.IsOpenTo(session.Class));
 
     public async Task RefreshActiveStyleAsync(UserSession session)
     {
@@ -131,18 +136,25 @@ public sealed class PlayStyleService(
                 catalog.CooldownKeyOf(skill.Id),
                 magic.Range,
                 magic.Moral,
-                skill.Heal?.Radius ?? NoRadius,
+                skill.Heal?.Radius ?? skill.Field?.Radius ?? NoRadius,
                 recovery?.Key ?? NoRecoveryKey,
                 recovery?.Tenths ?? NoRecovery,
+                skill.Auto,
                 skill.Title ?? string.Empty,
-                skill.Description ?? string.Empty));
+                Describe(skill)));
         }
 
         return [PlayStylePacketWriter.Layout(layout), BuildState(session)];
     }
 
+    private string Describe(CatalogSkill skill) =>
+        skill.Spell is { } spell && skill.Description != null
+            ? skill.Description.Replace(HitToken, settings.Value.PlayStyles.Spells.HitOf(spell).ToString())
+            : skill.Description ?? string.Empty;
+
     private static bool LandsOnOthers(CatalogSkill skill) =>
-        skill.Curse != null || skill.Buff != null || skill.Heal != null || skill.Stealth?.Party == true;
+        skill.Curse != null || skill.Buff != null || skill.Heal != null || skill.Stealth?.Party == true
+        || skill.Field?.Curse != null;
 
     private short OverTimeDuration(int skillId) =>
         gameData.MagicType3Table.TryGetValue(skillId, out var overTime) ? overTime.Duration : NoDuration;

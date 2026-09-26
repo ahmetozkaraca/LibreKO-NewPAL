@@ -16,6 +16,7 @@ public interface IMagicStatusEffectService
         UserSession caster, MagicData magic, MagicSkillType skillType, int skillId, int targetId,
         int[] data, MagicCharge charge);
     Task CancelAsync(UserSession session, int skillId);
+    Task<bool> AfflictAsync(UserSession caster, UserSession target, int skillId, bool lingers);
 }
 
 public class MagicStatusEffectService(
@@ -39,6 +40,7 @@ public class MagicStatusEffectService(
     private const int CurseReflectChance = 25;
     private const int NoStones = 0;
     private const short PartyStealthRadius = 30;
+    private const int CurseDataSlots = 7;
 
     public Task ExecuteAsync(
         UserSession caster, MagicData magic, MagicSkillType skillType, int skillId, int targetId,
@@ -231,6 +233,17 @@ public class MagicStatusEffectService(
             worldEvents.AreaMagic(caster, skillId, affected, data);
     }
 
+    public async Task<bool> AfflictAsync(UserSession caster, UserSession target, int skillId, bool lingers)
+    {
+        if (!gameDataService.MagicType4Table.TryGetValue(skillId, out var row)
+            || target.BlockCurses
+            || !PvpRules.CanAttackPlayer(caster, target)
+            || (!lingers && crowdControl.IsImmune(caster, target, row)))
+            return false;
+
+        return await LandBuffAsync(caster, target, skillId, row, isDebuff: true, resisted: true, new int[CurseDataSlots], lingers);
+    }
+
     private bool CanCurse(UserSession caster, UserSession target, MagicType4Data type4Data) =>
         PvpRules.CanAttackPlayer(caster, target)
         && stealthService.CanTarget(caster, target)
@@ -246,11 +259,11 @@ public class MagicStatusEffectService(
 
     private async Task<bool> LandBuffAsync(
         UserSession caster, UserSession recipient, int skillId, MagicType4Data type4Data, bool isDebuff, bool resisted,
-        int[] data)
+        int[] data, bool lingers = false)
     {
         var buffType = (BuffType)type4Data.BuffType;
         var duration = resisted ? crowdControl.DurationAgainst(skillId, type4Data.Duration, recipient) : type4Data.Duration;
-        if (ApplyBuff(caster, recipient, skillId, type4Data, isDebuff, duration) is not { } replaced)
+        if (ApplyBuff(caster, recipient, skillId, type4Data, isDebuff, duration, lingers) is not { } replaced)
             return false;
 
         if (replaced)
@@ -281,7 +294,8 @@ public class MagicStatusEffectService(
     }
 
     private bool? ApplyBuff(
-        UserSession caster, UserSession target, int skillId, MagicType4Data type4Data, bool isDebuff, short duration)
+        UserSession caster, UserSession target, int skillId, MagicType4Data type4Data, bool isDebuff, short duration,
+        bool lingers)
     {
         var buffType = (BuffType)type4Data.BuffType;
         var buff = new ActiveBuff
@@ -320,7 +334,7 @@ public class MagicStatusEffectService(
         return target.WithLock<bool?>(recipient =>
         {
             if (recipient.Hp <= 0 || (!isDebuff && buffRules.Blocks(recipient, skillId, type4Data))
-                || crowdControl.IsImmune(caster, recipient, type4Data))
+                || (!lingers && crowdControl.IsImmune(caster, recipient, type4Data)))
                 return null;
 
             var replaced = false;
@@ -341,7 +355,8 @@ public class MagicStatusEffectService(
             recipient.ActiveBuffs[skillId] = buff;
             recipient.RecalculateStatsWithBuffs(gameDataService);
             ClampHealth(recipient);
-            crowdControl.GrantImmunity(caster, recipient, type4Data, duration);
+            if (!lingers)
+                crowdControl.GrantImmunity(caster, recipient, type4Data, duration);
             return replaced;
         });
     }

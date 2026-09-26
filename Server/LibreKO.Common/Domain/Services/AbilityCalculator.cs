@@ -62,7 +62,7 @@ public static class AbilityCalculator
         byte level, byte strength, byte stamina, byte dexterity, byte intelligence,
         short classId, CoefficientData coefficient, ItemSlot[] inventory, IGameDataService gameData,
         byte[]? skillPoints = null, AchievementTitleData? title = null,
-        RebirthBonus? rebirth = null, BuffStatBonus? buffs = null)
+        RebirthBonus? rebirth = null, BuffStatBonus? buffs = null, byte magic = 0)
     {
         var stats = new DerivedStats();
 
@@ -204,11 +204,8 @@ public static class AbilityCalculator
         // Attack power
         stats.TotalHit = CalculateTotalHitCore(
             level,
-            strength,
-            dexterity,
-            classId,
-            itemStrB,
-            itemDexB,
+            AttackStatOf(coefficient.AttackStat, classId, strength, dexterity, intelligence, magic,
+                itemStrB, itemDexB, itemIntB, itemChaB),
             itemDamage,
             hitCoefficient);
 
@@ -278,16 +275,17 @@ public static class AbilityCalculator
         IGameDataService gameData,
         short itemStrBonus,
         short itemDexBonus,
-        short flatWeaponDamageBonus)
+        short flatWeaponDamageBonus,
+        byte intelligence = 0,
+        byte magic = 0,
+        short itemIntBonus = 0,
+        short itemChaBonus = 0)
     {
         var (itemDamage, hitCoefficient) = CalculateEquippedWeaponStats(inventory, gameData, coefficient, flatWeaponDamageBonus);
         var totalHit = CalculateTotalHitCore(
             level,
-            strength,
-            dexterity,
-            classId,
-            itemStrBonus,
-            itemDexBonus,
+            AttackStatOf(coefficient.AttackStat, classId, strength, dexterity, intelligence, magic,
+                itemStrBonus, itemDexBonus, itemIntBonus, itemChaBonus),
             itemDamage,
             hitCoefficient);
 
@@ -406,34 +404,34 @@ public static class AbilityCalculator
         return (itemDamage, hitCoefficient);
     }
 
+    private readonly record struct AttackStatValue(int Base, int Total, bool EarnsHighStatBonus);
+
+    private const int HighStatThreshold = 150;
+    private const int HighStatQuirk = 160;
+
+    private static AttackStatValue AttackStatOf(
+        AttackStat attackStat, short classId, byte strength, byte dexterity, byte intelligence, byte magic,
+        short itemStrBonus, short itemDexBonus, short itemIntBonus, short itemChaBonus) => attackStat switch
+    {
+        AttackStat.Strength => new(strength, strength + itemStrBonus, true),
+        AttackStat.Dexterity => new(dexterity, dexterity + itemDexBonus, true),
+        AttackStat.Intelligence => new(intelligence, intelligence + itemIntBonus, true),
+        AttackStat.Magic => new(magic, magic + itemChaBonus, true),
+        _ when classId / 100 is 5 or 7 => new(dexterity, dexterity + itemDexBonus, false),
+        _ => new(strength, strength + itemStrBonus, true),
+    };
+
     private static ushort CalculateTotalHitCore(
         byte level,
-        byte strength,
-        byte dexterity,
-        short classId,
-        short itemStrBonus,
-        short itemDexBonus,
+        AttackStatValue attackStat,
         ushort itemDamage,
         float hitCoefficient)
     {
-        int tempStr = strength;
-        int tempDex = dexterity;
-
-        uint baseAP = 0;
         uint additionalAP = 3;
-        if (tempStr > 150)
-            baseAP = (uint)(tempStr - 150);
-        if (tempStr == 160)
-            baseAP--;
+        if (attackStat.EarnsHighStatBonus && attackStat.Base > HighStatThreshold)
+            additionalAP += (uint)(attackStat.Base - HighStatThreshold - (attackStat.Base == HighStatQuirk ? 1 : 0));
 
-        int totalStr = tempStr + itemStrBonus;
-        int totalDex = tempDex + itemDexBonus;
-
-        bool isRogue = classId / 100 == 5 || classId / 100 == 7; // rogue classes: 5xx, 7xx
-        uint apStat = isRogue ? (uint)totalDex : (uint)totalStr;
-        if (!isRogue)
-            additionalAP += baseAP;
-
+        var apStat = (uint)Math.Max(0, attackStat.Total);
         var totalHit = (ushort)((0.005f * itemDamage * (apStat + 40)) + (hitCoefficient * itemDamage * level * apStat));
         return (ushort)(totalHit + additionalAP);
     }

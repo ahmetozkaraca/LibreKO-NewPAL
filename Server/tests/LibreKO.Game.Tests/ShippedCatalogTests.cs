@@ -25,6 +25,11 @@ public class ShippedCatalogTests
     private const short StrongestMend = 35;
     private const string CurseLock = "PriestCurse";
     private const string EmergencyLock = "PriestEmergency";
+    private const short MageTopHit = 300;
+    private const short StrongestFieldTick = 12;
+    private const string FireFieldLock = "MageFire";
+    private const int CloseFamilies = 3;
+    private const byte FirstLevel = 1;
 
     private static readonly int[] BasicSkills = [101001, 101002, 107705, 109015, 491353];
 
@@ -111,6 +116,26 @@ public class ShippedCatalogTests
         priest.Where(skill => skill.Buff is { Rescue: not null } or { Guard: not null })
             .Should().HaveCount(2).And.OnlyContain(skill => skill.CooldownGroup == EmergencyLock);
         priest.Should().OnlyContain(skill => File.Exists(IconFile(skill.Icon!.Value)), "every priest skill has its own icon");
+    }
+
+    [Fact]
+    public void TheMageKitHoldsItsOwnLimits()
+    {
+        var mage = Catalog.Skills.Values.Where(skill => skill.Class == CatalogClass.Mage).ToList();
+
+        mage.Where(skill => skill.Spell is { Far: false }).Should().OnlyContain(skill =>
+            skill.Spell!.Hit <= (skill.Requirement < LateLevel ? EarlyHitCap : MageTopHit));
+        mage.Where(skill => skill.Spell is { Far: true }).Should().OnlyContain(
+            skill => skill.Spell!.Hit <= MageTopHit, "a far spell is written at its close strength and scaled down by the setting");
+        mage.Where(skill => skill.Style == WeaponStyle.MageArcane).Should().OnlyContain(
+            skill => skill.Spell == null && skill.Field == null || skill.Field!.Curse != null, "the magic page deals no damage");
+        mage.Where(skill => skill.Field is { Burns: true }).Should().OnlyContain(skill =>
+            skill.Field!.Tick <= StrongestFieldTick && skill.CooldownGroup == FireFieldLock);
+        mage.Where(skill => skill.Auto).Select(skill => skill.Chain).Distinct().Should().ContainSingle();
+        mage.Should().Contain(skill => skill.Auto && skill.Requirement <= FirstLevel, "a new mage can attack from the start");
+        mage.Where(skill => skill.Spell is { Far: false }).Select(skill => skill.Chain).Distinct()
+            .Should().HaveCount(CloseFamilies, "close damage rotates between three families");
+        mage.Should().OnlyContain(skill => File.Exists(IconFile(skill.Icon!.Value)), "every mage skill has its own icon");
     }
 
     private sealed class CatalogRemap(ContentCatalog catalog) : LibreKO.Common.Domain.Services.IItemRemap

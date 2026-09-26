@@ -268,6 +268,54 @@ public class PlayStylesTests
     }
 
     [Fact]
+    public void TheMagePagesAreFireAndMagic()
+    {
+        const int fire = 5, magic = 6;
+        Assert.Equal("Fire", PlayStyles.StyleName(fire));
+        Assert.Equal("Magic", PlayStyles.StyleName(magic));
+    }
+
+    [Theory]
+    [InlineData(1, FlameBolt)]
+    [InlineData(39, FlameBolt)]
+    [InlineData(40, FlameBoltPlus)]
+    [InlineData(80, BlazingBolt)]
+    public void TheBasicAttackCastsTheHighestOpenRankOfTheAutoSpell(int level, int expected)
+    {
+        Assert.Equal(expected, Mage().AutoSkill(level));
+    }
+
+    [Fact]
+    public void AClassWithoutAnAutoSpellKeepsItsWeaponSwing()
+    {
+        Assert.Equal(PlayStyles.NoSkill, Warrior().AutoSkill(80));
+    }
+
+    [Fact]
+    public void IceBlockHoldsTheMageInPlace()
+    {
+        Assert.Equal(BuffKind.StoppedPercent, BuffKind.MoveSpeedPercent(MagicType.Buff, BuffKind.Encased, null));
+        Assert.Equal(209, BuffKind.Encased);
+        Assert.Equal(23, BuffKind.InstantMagic);
+    }
+
+    private const int FlameBolt = 109518, FlameBoltPlus = 110518, BlazingBolt = 110515, Burn = 109503;
+
+    private static PlayStyles Mage()
+    {
+        const int fire = 5;
+        var styles = new PlayStyles();
+        styles.ApplyLayout(new[]
+        {
+            new PlayStyles.Entry(FlameBolt, PlayStyles.Page.Style, fire, 1, PlayStyles.Side.Left, FlameBolt, Auto: true),
+            new PlayStyles.Entry(FlameBoltPlus, PlayStyles.Page.Style, fire, 40, PlayStyles.Side.Left, FlameBolt, Auto: true),
+            new PlayStyles.Entry(BlazingBolt, PlayStyles.Page.Style, fire, 70, PlayStyles.Side.Left, FlameBolt, Auto: true),
+            new PlayStyles.Entry(Burn, PlayStyles.Page.Style, fire, 5, PlayStyles.Side.Left, Burn),
+        });
+        return styles;
+    }
+
+    [Fact]
     public void AStunStopsMovement()
     {
         Assert.Equal(BuffKind.StoppedPercent, BuffKind.MoveSpeedPercent(MagicType.Buff, BuffKind.Stun, 0));

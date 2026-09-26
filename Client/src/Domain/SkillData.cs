@@ -104,6 +104,7 @@ public static class SkillData
         public bool RootsCaster => HasCastPhase && !IsNonAction;
 
         public int? ServerSpeed;
+        public bool Described;
         public int IconId;
 
         public bool CursesOnHit => Type1 != MagicType.Buff && Type2 == MagicType.Buff;
@@ -153,6 +154,7 @@ public static class SkillData
             UseItem = NeedItem = 0;
             if (title.Length > 0) Name = title;
             if (description.Length > 0) Desc = description;
+            Described = description.Length > 0;
         }
     }
 

@@ -14,9 +14,12 @@ public sealed class PlayStyles
     public const byte RiposteSubOpcode = 4;
     public const byte CooldownResetSubOpcode = 5;
     public const byte SanctuarySubOpcode = 6;
-    public const int LayoutFixedBytes = 40;
+    public const byte FieldSubOpcode = 7;
+    public const int LayoutFixedBytes = 41;
     public const int StateBytes = 3;
     public const int SanctuaryBytes = 14;
+    public const int FieldBytes = 16;
+    public const int NoSkill = 0;
     public const int NoRecovery = 0;
     private const double TenthsPerSecond = 10.0;
 
@@ -31,7 +34,7 @@ public sealed class PlayStyles
 
     public readonly record struct Entry(
         int SkillId, Page Page, int Style, int Requirement, Side Side, int CooldownKey, StanceNeed Need = StanceNeed.Any,
-        int RecoveryKey = NoRecovery, int Recovery = NoRecovery);
+        int RecoveryKey = NoRecovery, int Recovery = NoRecovery, bool Auto = false);
 
     public readonly record struct Lock(int Key, double Seconds);
 
@@ -105,6 +108,20 @@ public sealed class PlayStyles
             ? new Lock(entry.RecoveryKey, entry.Recovery / TenthsPerSecond)
             : null;
 
+    public int AutoSkill(int characterLevel)
+    {
+        int best = NoSkill;
+        int bestRequirement = -1;
+        foreach (var entry in _entries)
+        {
+            if (!entry.Auto || entry.Page == Page.Foreign || !IsUnlocked(entry, characterLevel, mastered: false)) continue;
+            if (entry.Requirement <= bestRequirement) continue;
+            best = entry.SkillId;
+            bestRequirement = entry.Requirement;
+        }
+        return best;
+    }
+
     public List<(string Label, List<int> SkillIds)> Pages()
     {
         var pages = new List<(string, List<int>)>();
@@ -132,7 +149,7 @@ public sealed class PlayStyles
         3 => "Assassin",
         4 => "Utility",
         5 => "Fire",
-        6 => "Ice & Lightning",
+        6 => "Magic",
         7 => "Healing",
         8 => "Blessing",
         _ => "No style",

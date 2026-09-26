@@ -322,8 +322,8 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     private const int TwoHander = 125310000;
-    private const int LayoutFixedBytes = 36;
-    private const int LayoutTailBytes = 8;
+    private const int LayoutFixedBytes = 37;
+    private const int LayoutTailBytes = 9;
     private const short ChainCooldown = 20;
     private const int Arrow = 391010000;
     private const byte RegenerationDuration = 60;

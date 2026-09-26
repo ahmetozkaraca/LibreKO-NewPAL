@@ -166,7 +166,10 @@ public abstract class GameTestBase
         services.AddSingleton<ICombatTactics, CombatTacticsService>();
         services.AddSingleton<HealingGroundService>();
         services.AddSingleton<IHealingGrounds>(sp => sp.GetRequiredService<HealingGroundService>());
+        services.AddSingleton<SpellFieldService>();
+        services.AddSingleton<ISpellFields>(sp => sp.GetRequiredService<SpellFieldService>());
         services.AddSingleton<IHealingService, HealingService>();
+        services.AddSingleton<ISpellService, SpellService>();
         services.AddSingleton<IBuffRules, BuffRules>();
         services.AddSingleton<IQuestNpcInteractionService, QuestNpcInteractionService>();
         services.AddSingleton<IQuestProgressionService, QuestProgressionService>();

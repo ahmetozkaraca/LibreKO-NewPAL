@@ -83,7 +83,8 @@ internal static class MagicBuffClassifier
                 or BuffType.AbsorbShield
                 or BuffType.DeathWard
                 or BuffType.HealingBoost
-                or BuffType.DamageCut => true,
+                or BuffType.DamageCut
+                or BuffType.Encased => true,
 
             _ => false
         };

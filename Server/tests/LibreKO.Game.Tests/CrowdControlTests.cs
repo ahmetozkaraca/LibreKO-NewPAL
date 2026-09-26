@@ -61,7 +61,7 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
     private const int RetailHitType = 1;
     private const byte RetailSecondaryCurse = 4;
     private const int EffectData = 7;
-    private const int LayoutFixedBytes = 36;
+    private const int LayoutFixedBytes = 37;
     private const byte ForeignPage = 3;
     private const short KarusMage = 103;
 

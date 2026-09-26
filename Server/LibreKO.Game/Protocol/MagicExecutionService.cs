@@ -20,13 +20,15 @@ public class MagicExecutionService(
     IMagicMovementEffectService magicMovementEffectService,
     IStealthService stealthService,
     ICombatTactics tactics,
-    IHealingService healing) : IMagicExecutionService
+    IHealingService healing,
+    ISpellService spells) : IMagicExecutionService
 {
     public async Task ExecuteAsync(
         UserSession session, MagicData magic, int skillId, int targetId, int[] data, MagicCharge charge)
     {
         if (await tactics.TryMoveAsync(session, skillId, targetId, data, charge)
-            || await healing.TryCastAsync(session, skillId, targetId, data, charge))
+            || await healing.TryCastAsync(session, skillId, targetId, data, charge)
+            || await spells.TryCastAsync(session, skillId, targetId, data, charge))
             return;
 
         var landed = await ExecuteTypeAsync(session, magic, magic.PrimaryType, skillId, targetId, data, charge, isPrimary: true);

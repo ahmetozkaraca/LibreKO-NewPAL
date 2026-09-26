@@ -57,6 +57,8 @@ public static class BuffKind
     public const int Frailty = 202;
     public const int Sunder = 203;
     public const int Hex = 204;
+    public const int InstantMagic = 23;
+    public const int Encased = 209;
 
     public const int NeutralPercent = 100;
     public const int Speed2Percent = 65;
@@ -71,7 +73,7 @@ public static class BuffKind
             Speed or Freeze when speed is { } absolute => System.Math.Max(0, absolute),
             Speed2 => Speed2Percent,
             TripleAcHalfSpeed => HalfSpeedPercent,
-            Stun => StoppedPercent,
+            Stun or Encased => StoppedPercent,
             _ => NeutralPercent,
         };
 

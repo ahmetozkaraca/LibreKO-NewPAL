@@ -85,5 +85,6 @@ public enum BuffType : byte
     AbsorbShield = 205,
     DeathWard = 206,
     HealingBoost = 207,
-    DamageCut = 208
+    DamageCut = 208,
+    Encased = 209
 }

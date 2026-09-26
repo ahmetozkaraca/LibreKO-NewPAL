@@ -8,7 +8,7 @@ public enum WeaponStyle : byte
     RogueAssassin = 3,
     RogueUtility = 4,
     MageFire = 5,
-    MageIce = 6,
+    MageArcane = 6,
     PriestHealer = 7,
     PriestBattle = 8,
 }
@@ -34,7 +34,7 @@ public static class WeaponStyles
     {
         WeaponStyle.WarriorDefence or WeaponStyle.WarriorAttack => Catalog.CatalogClass.Warrior,
         WeaponStyle.RogueAssassin or WeaponStyle.RogueUtility => Catalog.CatalogClass.Rogue,
-        WeaponStyle.MageFire or WeaponStyle.MageIce => Catalog.CatalogClass.Mage,
+        WeaponStyle.MageFire or WeaponStyle.MageArcane => Catalog.CatalogClass.Mage,
         WeaponStyle.PriestHealer or WeaponStyle.PriestBattle => Catalog.CatalogClass.Priest,
         _ => Catalog.CatalogClass.All,
     };
@@ -53,7 +53,8 @@ public static class WeaponStyles
     {
         WeaponStyle.WarriorAttack or WeaponStyle.RogueAssassin or WeaponStyle.RogueUtility => StyleGate.Armed,
         WeaponStyle.WarriorDefence => StyleGate.ShieldRaised,
-        WeaponStyle.PriestHealer or WeaponStyle.PriestBattle => StyleGate.Open,
+        WeaponStyle.MageFire or WeaponStyle.MageArcane or WeaponStyle.PriestHealer or WeaponStyle.PriestBattle
+            => StyleGate.Open,
         _ => StyleGate.Wielded,
     };
 
@@ -61,7 +62,7 @@ public static class WeaponStyles
     {
         WeaponStyle.WarriorDefence or WeaponStyle.WarriorAttack => ClassIdHelper.IsWarrior(classId),
         WeaponStyle.RogueAssassin or WeaponStyle.RogueUtility => ClassIdHelper.IsRogue(classId),
-        WeaponStyle.MageFire or WeaponStyle.MageIce => ClassIdHelper.IsMage(classId),
+        WeaponStyle.MageFire or WeaponStyle.MageArcane => ClassIdHelper.IsMage(classId),
         WeaponStyle.PriestHealer or WeaponStyle.PriestBattle => ClassIdHelper.IsPriest(classId),
         _ => false,
     };

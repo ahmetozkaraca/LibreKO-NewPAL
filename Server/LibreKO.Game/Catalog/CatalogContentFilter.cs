@@ -2,6 +2,7 @@
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Game.Configuration;
+using LibreKO.Game.World;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -21,12 +22,35 @@ internal sealed class CatalogContentFilter(
     private const byte InstantCast = 0;
     private const byte SingleArrow = 1;
     private const short PoisonMarker = -1;
+    private const byte NoDuration = 0;
+    private const byte NoRadius = 0;
 
     public ContentCatalog? Current { get; private set; }
 
     public int Resolve(int itemId) => Current?.Resolve(itemId) ?? itemId;
 
     public bool IsRetired(int itemId) => Current?.IsRetired(itemId) ?? false;
+
+    public IReadOnlyDictionary<short, CoefficientData> FilterCoefficients(
+        IReadOnlyDictionary<short, CoefficientData> coefficients)
+    {
+        var playStyles = options.Value.PlayStyles;
+        var staff = playStyles.Spells.StaffCoefficient;
+        if (!playStyles.Enabled || (playStyles.AttackStats.Count == 0 && staff <= 0))
+            return coefficients;
+
+        var tuned = new Dictionary<short, CoefficientData>(coefficients.Count);
+        foreach (var (classId, retail) in coefficients)
+        {
+            var copy = ShallowCopy(retail);
+            copy.AttackStat = playStyles.AttackStats.GetValueOrDefault(CatalogClasses.Of(classId));
+            if (staff > 0 && ClassIdHelper.IsMage(classId))
+                copy.Staff = staff;
+            tuned[classId] = copy;
+        }
+
+        return tuned;
+    }
 
     public IReadOnlyDictionary<int, ItemData> FilterItems(IReadOnlyDictionary<int, ItemData> items)
     {
@@ -88,7 +112,12 @@ internal sealed class CatalogContentFilter(
             if (skill.Page != CatalogSkillPage.Basic)
                 copy.ItemGroup = Protocol.MagicWeaponRequirement.NoWeaponNeeded;
 
-            if (skill.Strike != null && skill.Curse != null)
+            if (skill.Casts)
+            {
+                copy.Type1 = (byte)MagicSkillType.OverTime;
+                copy.Type2 = (byte)MagicSkillType.None;
+            }
+            else if (skill.Strike != null && skill.Curse != null)
             {
                 copy.Type2 = (byte)(skill.Curse.Kind == CatalogCurseKind.Poison ? MagicSkillType.OverTime : MagicSkillType.Buff);
             }
@@ -117,7 +146,9 @@ internal sealed class CatalogContentFilter(
                 copy.Type2 = (byte)MagicSkillType.None;
             }
 
-            if (skill.Curse != null || skill.Steps)
+            if (skill.Field is { } field)
+                copy.Moral = (byte)(field.AroundCaster ? SkillMoral.SelfArea : SkillMoral.AreaEnemy);
+            else if (skill.Curse != null || skill.Steps || skill.Spell != null)
                 copy.Moral = (byte)SkillMoral.Enemy;
             else if (skill.Heal is { } heal)
                 copy.Moral = (byte)MoralOf(heal.Shape);
@@ -130,6 +161,7 @@ internal sealed class CatalogContentFilter(
             else if (skill.Buff != null || skill.Leap != null || skill.Stealth != null)
                 copy.Moral = (byte)SkillMoral.Self;
 
+            copy.CastTime = skill.Cast ?? copy.CastTime;
             if (skill.Steps || skill.Leap != null || skill.Stealth?.Vanish == true)
                 copy.CastTime = InstantCast;
 
@@ -151,6 +183,9 @@ internal sealed class CatalogContentFilter(
             skill.Curse is { Kind: not CatalogCurseKind.Poison } || skill.Steps || skill.Leap != null))
             tuned[skill.Id] = skill.Curse is { } curse ? CurseRow(skill.Id, curse) : NeutralBuff(skill.Id);
 
+        foreach (var skill in Current.Skills.Values.Where(skill => skill.Field?.Curse != null))
+            tuned[skill.Id] = CurseRow(skill.Id, skill.Field!.Curse!);
+
         foreach (var skill in Current.Skills.Values.Where(skill => skill.Buff != null))
         {
             var buff = skill.Buff!;
@@ -162,10 +197,12 @@ internal sealed class CatalogContentFilter(
             row.Attack = buff.Attack ?? row.Attack;
             row.Str = buff.Str ?? row.Str;
             row.Dex = buff.Dex ?? row.Dex;
+            row.Cha = buff.Cha ?? row.Cha;
             row.Speed = buff.Speed ?? row.Speed;
             row.AttackSpeed = buff.AttackSpeed ?? row.AttackSpeed;
             row.AvoidRate = buff.Evasion ?? row.AvoidRate;
-            row.SpecialAmount = buff.Lifesteal ?? buff.Shield ?? buff.Rescue ?? buff.Healing ?? buff.Guard ?? row.SpecialAmount;
+            row.SpecialAmount = buff.Lifesteal ?? buff.Shield ?? buff.Rescue ?? buff.Healing ?? buff.Guard ?? buff.ManaShield
+                ?? row.SpecialAmount;
             if (buff.MaxHpPct is { } maxHpPct)
                 row.MaxHPPct = (byte)maxHpPct;
             if (buff.Party)
@@ -236,6 +273,18 @@ internal sealed class CatalogContentFilter(
                 TimeDamage = PoisonMarker,
                 Duration = (byte)skill.Curse!.Duration,
                 Attribute = (byte)MagicAttribute.Poison,
+            };
+        }
+
+        foreach (var skill in Current.Skills.Values.Where(skill => skill.Casts))
+        {
+            tuned[skill.Id] = new MagicType3Data
+            {
+                Id = skill.Id,
+                DirectType = (byte)MagicDirectType.Health,
+                Duration = skill.Field?.Duration ?? NoDuration,
+                Radius = skill.Field?.Radius ?? NoRadius,
+                Attribute = (byte)(skill.Spell?.Element ?? skill.Field!.Element),
             };
         }
 
