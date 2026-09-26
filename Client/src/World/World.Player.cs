@@ -114,7 +114,7 @@ public partial class World
         {
             _hasMoveTarget = false;
             _autoMoveForward = false;
-            _terrainMoveHeld = false;
+            CancelHeldMove();
         }
 
         _sendAccum += delta;

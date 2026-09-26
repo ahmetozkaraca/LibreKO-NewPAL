@@ -184,7 +184,7 @@ public partial class World
         _autoAttack = true;
         _autoTargetId = targetId;
         _hasMoveTarget = false;
-        _terrainMoveHeld = false;
+        CancelHeldMove();
         CombatLogAdd(SystemText(TextBeginAttack, "Beginning attack on %s", CombatEntityName(targetId)), CombatLogKind.Status);
     }
 

@@ -24,6 +24,8 @@ public static class MotorRules
     public const float MinWishLengthSq = 0.01f;
     public const float ArriveRadius = 0.12f;
     public const float HeadingResendRadians = 0.2f;
+    public const double PickHoldMoveDelay = 0.25;
+    public const float PickDragSlop = 5f;
 
     public static MoveKeys Mask(bool forward, bool backward, bool turnLeft, bool turnRight) =>
         (forward ? MoveKeys.Forward : MoveKeys.None)
@@ -67,6 +69,9 @@ public static class MotorRules
         toward.Y = 0f;
         return toward.LengthSquared() <= ArriveRadius * ArriveRadius;
     }
+
+    public static bool PickHoldMoves(double heldFor, Vector2 pressPosition, Vector2 mousePosition) =>
+        heldFor >= PickHoldMoveDelay || mousePosition.DistanceTo(pressPosition) > PickDragSlop;
 
     public static bool HeadingChanged(float heading, float lastSent) =>
         float.IsNaN(lastSent)
