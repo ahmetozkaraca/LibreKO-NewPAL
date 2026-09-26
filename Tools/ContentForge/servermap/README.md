@@ -52,7 +52,7 @@ where `hXZ` is the vertex at `(cx + X, cz + Z)`.
 | `1` | blocked for monsters and position skills (players are held by the movement validator, not tiles) |
 | `>= 2` | event tile: a portal from the JSON `portals` list with that `event`, or else a row of the zone's `GameEvents` table with that `EventNum`. Event tiles are not walkable for monsters. |
 
-The generator blocks a cell when its steepest edge rises more than 50 degrees, when all four corners
+The generator blocks a cell when its steepest edge rises more than 40 degrees (the terrain generator's walkable limit), when all four corners
 sit more than 1.2 m under the zone's water level and no flat collision surface above the water (a
 bridge deck) covers it, or when a collision triangle steeper than the client's floor limit (normal
 y below 0.5) rises at least 1 m above the ground crossing it. Every design point (arrivals, starts,
