@@ -1,0 +1,142 @@
+{
+ "101": {
+  "n": "Plaza",
+  "d": "You will be taken to Plaza. Temperate meadow and forest, a river on the east side. Suited to levels 1 to 34.",
+  "img": "zone_021_from_karus",
+  "lo": 0,
+  "hi": 0
+ },
+ "201": {
+  "n": "Plaza",
+  "d": "You will be taken to Plaza. Temperate meadow and forest, a river on the east side. Suited to levels 1 to 34.",
+  "img": "zone_021_from_elmorad",
+  "lo": 0,
+  "hi": 0
+ },
+ "1101": {
+  "n": "Eslant Pass",
+  "d": "You will be taken to Eslant Pass. Arid highland: red rock mesas, dry grass, canyons. Suited to levels 35 to 60.",
+  "img": "zone_001_from_eslant",
+  "lo": 0,
+  "hi": 0
+ },
+ "1102": {
+  "n": "Eslant Pass",
+  "d": "You will be taken to Eslant Pass. Green temperate: rolling hills, birch and pine forest, lakes and a waterfall. Suited to levels 35 to 60.",
+  "img": "zone_002_from_eslant",
+  "lo": 0,
+  "hi": 0
+ },
+ "2101": {
+  "n": "Karus Hold",
+  "d": "You will be taken to Karus Hold. Arid highland: red rock mesas, dry grass, canyons. Requires level 35. Suited to levels 35 to 60.",
+  "img": "zone_001_from_moradon",
+  "lo": 35,
+  "hi": 0
+ },
+ "2102": {
+  "n": "Elmorad Keep",
+  "d": "You will be taken to Elmorad Keep. Green temperate: rolling hills, birch and pine forest, lakes and a waterfall. Requires level 35. Suited to levels 35 to 60.",
+  "img": "zone_002_from_moradon",
+  "lo": 35,
+  "hi": 0
+ },
+ "2103": {
+  "n": "Delos Village",
+  "d": "You will be taken to Delos Village. Castle valley: a fortified hill in the middle, a village and farmland in the south. Requires level 30. Suited to levels 30 to 80. Players of the other nation can attack you here.",
+  "img": "zone_030_from_moradon",
+  "lo": 30,
+  "hi": 0
+ },
+ "2104": {
+  "n": "Stone Circle",
+  "d": "You will be taken to Stone Circle. Contested forest valley: dense woods, a stream, stone circles. Open to levels 35 to 59. Suited to levels 35 to 59. Players of the other nation can attack you here.",
+  "img": "zone_072_default",
+  "lo": 35,
+  "hi": 59
+ },
+ "2105": {
+  "n": "Ridge Fort",
+  "d": "You will be taken to Ridge Fort. Border badlands: grey rock, dead trees, a fortified ridge between two camps. Open to levels 45 to 69. Suited to levels 45 to 69. Players of the other nation can attack you here.",
+  "img": "zone_073_default",
+  "lo": 45,
+  "hi": 69
+ },
+ "2106": {
+  "n": "Broken Fortress",
+  "d": "You will be taken to Broken Fortress. War plains: open steppe, scattered ruins, a central broken fortress. Requires level 70. Suited to levels 70 to 80. Players of the other nation can attack you here.",
+  "img": "zone_071_default",
+  "lo": 70,
+  "hi": 0
+ },
+ "3001": {
+  "n": "Plaza",
+  "d": "You will be taken to Plaza. Temperate meadow and forest, a river on the east side. Suited to levels 1 to 34.",
+  "img": "zone_021_from_delos",
+  "lo": 0,
+  "hi": 0
+ },
+ "3002": {
+  "n": "Abyss Mouth",
+  "d": "You will be taken to Abyss Mouth. Underground abyss: dark rock canyon, lava cracks, no sky light. Requires level 60. Suited to levels 60 to 75.",
+  "img": "zone_032_default",
+  "lo": 60,
+  "hi": 0
+ },
+ "3201": {
+  "n": "Delos Village",
+  "d": "You will be taken to Delos Village. Castle valley: a fortified hill in the middle, a village and farmland in the south. Suited to levels 30 to 80. Players of the other nation can attack you here.",
+  "img": "zone_030_default",
+  "lo": 0,
+  "hi": 0
+ },
+ "4801": {
+  "n": "Plaza",
+  "d": "You will be taken to Plaza. Temperate meadow and forest, a river on the east side. Suited to levels 1 to 34.",
+  "img": "zone_021_default",
+  "lo": 0,
+  "hi": 0
+ },
+ "7101": {
+  "n": "Plaza",
+  "d": "You will be taken to Plaza. Temperate meadow and forest, a river on the east side. Suited to levels 1 to 34.",
+  "img": "zone_021_from_freezone",
+  "lo": 0,
+  "hi": 0
+ },
+ "7102": {
+  "n": "Plaza",
+  "d": "You will be taken to Plaza. Temperate meadow and forest, a river on the east side. Suited to levels 1 to 34.",
+  "img": "zone_021_from_freezone",
+  "lo": 0,
+  "hi": 0
+ },
+ "7201": {
+  "n": "Plaza",
+  "d": "You will be taken to Plaza. Temperate meadow and forest, a river on the east side. Suited to levels 1 to 34.",
+  "img": "zone_021_from_freezone",
+  "lo": 0,
+  "hi": 0
+ },
+ "7202": {
+  "n": "Plaza",
+  "d": "You will be taken to Plaza. Temperate meadow and forest, a river on the east side. Suited to levels 1 to 34.",
+  "img": "zone_021_from_freezone",
+  "lo": 0,
+  "hi": 0
+ },
+ "7301": {
+  "n": "Plaza",
+  "d": "You will be taken to Plaza. Temperate meadow and forest, a river on the east side. Suited to levels 1 to 34.",
+  "img": "zone_021_from_freezone",
+  "lo": 0,
+  "hi": 0
+ },
+ "7302": {
+  "n": "Plaza",
+  "d": "You will be taken to Plaza. Temperate meadow and forest, a river on the east side. Suited to levels 1 to 34.",
+  "img": "zone_021_from_freezone",
+  "lo": 0,
+  "hi": 0
+ }
+}
