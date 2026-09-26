@@ -32,6 +32,7 @@ public partial class World
         public float Spin;
     }
 
+    private readonly List<(AreaRing Ring, double Until)> _sanctuaries = new();
     private int _areaSkillId = -1;
     private AreaRing? _areaAim;
     private Vector3 _areaAimPoint;
@@ -114,6 +115,30 @@ public partial class World
         }
 
         if (_areaAim != null) AnimateAreaRing(_areaAim, delta);
+        SanctuaryTick(delta, now);
+    }
+
+    private void OnSanctuary(int casterId, int skillId, int koX, int koZ, int radius, int seconds)
+    {
+        if (_self == null) return;
+        var centre = GroundPos(koX, koZ, _self.GlobalPosition.Y, 0f);
+        if (NewAreaRing(centre, Mathf.Max(AreaRingMinRadius, radius - AreaRingInset), marker: true) is { } ring)
+            _sanctuaries.Add((ring, Now() + seconds));
+    }
+
+    private void SanctuaryTick(double delta, double now)
+    {
+        for (int i = _sanctuaries.Count - 1; i >= 0; i--)
+        {
+            var (ring, until) = _sanctuaries[i];
+            if (now < until)
+            {
+                AnimateAreaRing(ring, delta);
+                continue;
+            }
+            FreeAreaRing(ring);
+            _sanctuaries.RemoveAt(i);
+        }
     }
 
     private void UpdateAreaAim(Vector2 screenPosition)

@@ -13,8 +13,12 @@ public sealed class PlayStyles
     public const byte OpeningSubOpcode = 3;
     public const byte RiposteSubOpcode = 4;
     public const byte CooldownResetSubOpcode = 5;
-    public const int LayoutFixedBytes = 32;
+    public const byte SanctuarySubOpcode = 6;
+    public const int LayoutFixedBytes = 40;
     public const int StateBytes = 3;
+    public const int SanctuaryBytes = 14;
+    public const int NoRecovery = 0;
+    private const double TenthsPerSecond = 10.0;
 
     public enum Page : byte { Basic = 0, Style = 1, Mastery = 2, Foreign = 3 }
 
@@ -26,7 +30,10 @@ public sealed class PlayStyles
     public enum Stance : byte { None = 0, Dagger = 1, Bow = 2, Shield = 4 }
 
     public readonly record struct Entry(
-        int SkillId, Page Page, int Style, int Requirement, Side Side, int CooldownKey, StanceNeed Need = StanceNeed.Any);
+        int SkillId, Page Page, int Style, int Requirement, Side Side, int CooldownKey, StanceNeed Need = StanceNeed.Any,
+        int RecoveryKey = NoRecovery, int Recovery = NoRecovery);
+
+    public readonly record struct Lock(int Key, double Seconds);
 
     private readonly List<Entry> _entries = new();
     private readonly Dictionary<int, Entry> _byId = new();
@@ -93,6 +100,11 @@ public sealed class PlayStyles
     public int CooldownKey(int skillId) =>
         _byId.TryGetValue(skillId, out var entry) && entry.CooldownKey != Gap ? entry.CooldownKey : skillId;
 
+    public Lock? RecoveryOf(int skillId) =>
+        _byId.TryGetValue(skillId, out var entry) && entry.Recovery > NoRecovery
+            ? new Lock(entry.RecoveryKey, entry.Recovery / TenthsPerSecond)
+            : null;
+
     public List<(string Label, List<int> SkillIds)> Pages()
     {
         var pages = new List<(string, List<int>)>();
@@ -121,8 +133,8 @@ public sealed class PlayStyles
         4 => "Utility",
         5 => "Fire",
         6 => "Ice & Lightning",
-        7 => "Healer",
-        8 => "Battle",
+        7 => "Healing",
+        8 => "Blessing",
         _ => "No style",
     };
 

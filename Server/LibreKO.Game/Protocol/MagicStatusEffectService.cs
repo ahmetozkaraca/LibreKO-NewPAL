@@ -55,19 +55,22 @@ public class MagicStatusEffectService(
     public async Task CancelAsync(UserSession session, int skillId)
     {
         var magicRow = gameDataService.GetMagic(skillId);
-        var cancelled = session.WithLock<(ActiveBuff? Buff, bool EndsTransformation)>(s =>
+        var cancelled = session.WithLock<(ActiveBuff? Buff, bool EndsTransformation, bool Clamped)>(s =>
         {
             if (!s.ActiveBuffs.TryRemove(skillId, out var buff))
-                return (null, false);
+                return (null, false, false);
 
             var wasTransformed = s.IsTransformed;
             s.RebuildSpecialStates(gameDataService);
             s.RecalculateStatsWithBuffs(gameDataService);
-            return (buff, wasTransformed && !s.IsTransformed);
+            return (buff, wasTransformed && !s.IsTransformed, ClampHealth(s));
         });
 
         if (cancelled.Buff == null)
             return;
+
+        if (cancelled.Clamped)
+            await combatLifecycleService.SendHpChangeAsync(session);
 
         if (magicRow?.PrimaryType == MagicSkillType.Transform && cancelled.EndsTransformation)
             await AnnounceTransformationEndAsync(session);
@@ -260,6 +263,8 @@ public class MagicStatusEffectService(
             skillId, recipient.Name, buffType, duration);
 
         await userNotificationService.SendStatUpdateAsync(recipient);
+        if (buffType == BuffType.Frailty)
+            await combatLifecycleService.SendHpChangeAsync(recipient);
 
         var statusType = GetPartyStatusCode(buffType);
         if (statusType > 0 && isDebuff)
@@ -330,11 +335,22 @@ public class MagicStatusEffectService(
                 }
             }
 
+            if (buffType == BuffType.AbsorbShield)
+                buff.SpecialAmount = recipient.MaxHp * type4Data.SpecialAmount / MagicCombatHelper.PercentScale;
+
             recipient.ActiveBuffs[skillId] = buff;
             recipient.RecalculateStatsWithBuffs(gameDataService);
+            ClampHealth(recipient);
             crowdControl.GrantImmunity(caster, recipient, type4Data, duration);
             return replaced;
         });
+    }
+
+    private static bool ClampHealth(UserSession session)
+    {
+        var before = session.Hp;
+        session.ClampHpToMax();
+        return session.Hp != before;
     }
 
     private static bool CentresOnCaster(MagicData magic) =>
@@ -435,7 +451,7 @@ public class MagicStatusEffectService(
         {
             revival = target.WithLock(corpse => CanRevive(corpse, magic.UseItem, stones))
                 && await charge.TryPayAsync()
-                    ? target.WithLock(corpse => Revive(corpse, magic.UseItem, stones))
+                    ? target.WithLock(corpse => Revive(corpse, magic.UseItem, stones, RevivedPercent(skillId)))
                     : (false, 0L, []);
         }
         finally
@@ -465,14 +481,18 @@ public class MagicStatusEffectService(
             target, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, target.CharacterId, [0, 1], changesState: true);
     }
 
-    private (bool Revived, long Lost, IReadOnlyList<int> Stones) Revive(UserSession corpse, int stoneItem, int stones)
+    private int RevivedPercent(int skillId) =>
+        catalogSource.Current?.Skills.GetValueOrDefault(skillId)?.Revive ?? MagicCombatHelper.PercentScale;
+
+    private (bool Revived, long Lost, IReadOnlyList<int> Stones) Revive(
+        UserSession corpse, int stoneItem, int stones, int percent)
     {
         if (!CanRevive(corpse, stoneItem, stones))
             return (false, 0L, []);
 
         var taken = stones > NoStones ? magicItemUsageService.TakeItem(corpse, stoneItem, stones) : [];
         var lost = corpse.DeathExpLoss;
-        corpse.Hp = corpse.MaxHp;
+        corpse.Hp = (short)Math.Max(1, corpse.MaxHp * percent / MagicCombatHelper.PercentScale);
         corpse.Mp = 0;
         corpse.DeathExpLoss = 0;
         return (true, lost, taken);

@@ -29,6 +29,9 @@ public sealed class PlayStyleService(
     private const byte NoBuffType = 0;
     private const short NeutralSpeed = 100;
     private const byte ForeignPage = 3;
+    private const byte NoRadius = 0;
+    private const int NoRecoveryKey = 0;
+    private const short NoRecovery = 0;
 
     public bool Enabled => settings.Value.PlayStyles.Enabled && catalogSource.Current != null;
 
@@ -40,11 +43,15 @@ public sealed class PlayStyleService(
             return guard;
 
         var armed = ClassStyles(session.Class).FirstOrDefault(style => style.GateOf() == StyleGate.Armed);
-        return armed != WeaponStyle.None && wielded != WeaponStyle.None ? armed : wielded;
+        if (armed != WeaponStyle.None && wielded != WeaponStyle.None)
+            return armed;
+
+        return wielded.GateOf() == StyleGate.Open ? WeaponStyle.None : wielded;
     }
 
     public bool IsUsable(UserSession session, WeaponStyle style) => style.GateOf() switch
     {
+        StyleGate.Open => true,
         StyleGate.ShieldRaised => session.ShieldRaised,
         StyleGate.Armed => WieldedStyle(session) != WeaponStyle.None,
         _ => WieldedStyle(session) == style,
@@ -85,8 +92,9 @@ public sealed class PlayStyleService(
         if (!Enabled)
             return [];
 
-        var skills = catalogSource.Current!.Skills.Values
-            .Where(skill => skill.IsOpenTo(session.Class) || skill.Curse != null)
+        var catalog = catalogSource.Current!;
+        var skills = catalog.Skills.Values
+            .Where(skill => skill.IsOpenTo(session.Class) || LandsOnOthers(skill))
             .OrderBy(skill => !skill.IsOpenTo(session.Class))
             .ThenBy(skill => skill.Page)
             .ThenBy(skill => skill.Style)
@@ -101,6 +109,7 @@ public sealed class PlayStyleService(
                 continue;
 
             var buff = gameData.MagicType4Table.GetValueOrDefault(skill.Id);
+            var recovery = catalog.RecoveryOf(skill.Id);
 
             layout.Add(new PlayStylePacketWriter.LayoutEntry(
                 skill.Id,
@@ -119,14 +128,21 @@ public sealed class PlayStyleService(
                 buff?.BuffType ?? NoBuffType,
                 buff?.Speed ?? NeutralSpeed,
                 skill.Icon ?? skill.Id,
-                catalogSource.Current.CooldownKeyOf(skill.Id),
+                catalog.CooldownKeyOf(skill.Id),
                 magic.Range,
+                magic.Moral,
+                skill.Heal?.Radius ?? NoRadius,
+                recovery?.Key ?? NoRecoveryKey,
+                recovery?.Tenths ?? NoRecovery,
                 skill.Title ?? string.Empty,
                 skill.Description ?? string.Empty));
         }
 
         return [PlayStylePacketWriter.Layout(layout), BuildState(session)];
     }
+
+    private static bool LandsOnOthers(CatalogSkill skill) =>
+        skill.Curse != null || skill.Buff != null || skill.Heal != null || skill.Stealth?.Party == true;
 
     private short OverTimeDuration(int skillId) =>
         gameData.MagicType3Table.TryGetValue(skillId, out var overTime) ? overTime.Duration : NoDuration;

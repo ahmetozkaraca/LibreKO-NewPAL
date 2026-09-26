@@ -117,7 +117,8 @@ public class PlayStylesTests
     {
         var skill = new SkillData.Skill { Id = Hash, Name = "Hinder", Desc = "[Passive]", Msp = 0, Recast = 0, UseItem = 379059000, NeedItem = 379059000 };
 
-        skill.ApplyServerValues(new SkillData.ServerValues(4, 0, 0, 9, 30, 300, 20, 2, 100, 101007, 0), "", "Raises your defense.");
+        skill.ApplyServerValues(
+            new SkillData.ServerValues(4, 0, 0, 9, 30, 300, 20, 2, 100, 101007, 0, SkillTarget.Self, 0), "", "Raises your defense.");
 
         Assert.Equal("Hinder", skill.Name);
         Assert.Equal("Raises your defense.", skill.Desc);
@@ -153,7 +154,8 @@ public class PlayStylesTests
         var skill = new SkillData.Skill { Id = legCutting, Type1 = MagicType.Melee };
         styles.ApplyLayout(new[] { new PlayStyles.Entry(legCutting, PlayStyles.Page.Foreign, 0, 1, PlayStyles.Side.Any, legCutting) });
 
-        skill.ApplyServerValues(new SkillData.ServerValues(MagicType.Buff, 0, 0, 0, 0, 0, 6, BuffKind.Speed, slowed, legCutting, 0), "", "");
+        skill.ApplyServerValues(new SkillData.ServerValues(
+            MagicType.Buff, 0, 0, 0, 0, 0, 6, BuffKind.Speed, slowed, legCutting, 0, SkillTarget.EnemyOnly, 0), "", "");
 
         Assert.Equal(slowed, skill.MoveSpeedPercent);
         Assert.Empty(styles.Pages());
@@ -166,7 +168,8 @@ public class PlayStylesTests
         var skill = new SkillData.Skill { Id = pinningShot, Type1 = MagicType.Ranged, Cast = retailCast, ItemGroup = 7 };
 
         skill.ApplyServerValues(new SkillData.ServerValues(
-            MagicType.Ranged, MagicType.Buff, instant, anyWeapon, 0, 0, 2, BuffKind.Freeze, noSpeed, pinningShot, 0), "Pinning Shot", "");
+            MagicType.Ranged, MagicType.Buff, instant, anyWeapon, 0, 0, 2, BuffKind.Freeze, noSpeed, pinningShot, 0,
+            SkillTarget.EnemyOnly, 0), "Pinning Shot", "");
 
         Assert.True(skill.CursesOnHit);
         Assert.Equal(BuffKind.StoppedPercent, skill.MoveSpeedPercent);
@@ -210,6 +213,58 @@ public class PlayStylesTests
         Assert.Equal("Utility", PlayStyles.StyleName(utility));
         Assert.Equal("Opening", PlayStyles.OpeningText(1));
         Assert.Equal("Opening x3", PlayStyles.OpeningText(3));
+    }
+
+    [Fact]
+    public void TheServerTurnsARetailHealIntoAGroundCircle()
+    {
+        const int sanctuary = 112570, radius = 5, retailRadius = 20, cast = 15, anyWeapon = 9, msp = 30, recast = 150;
+        const int seconds = 10, neutralSpeed = 100, icon = 901205, reach = 25;
+        var skill = new SkillData.Skill
+        {
+            Id = sanctuary, Type1 = MagicType.DotHeal, Moral = SkillTarget.PartyAll, Radius = retailRadius, Cast = cast,
+        };
+
+        skill.ApplyServerValues(new SkillData.ServerValues(
+            MagicType.DotHeal, 0, cast, anyWeapon, msp, recast, seconds, 0, neutralSpeed, icon, reach,
+            SkillTarget.AreaFriend, radius), "Sanctuary", "");
+
+        Assert.True(skill.IsGroundArea);
+        Assert.False(skill.IsEnemy);
+        Assert.Equal(radius, skill.Radius);
+    }
+
+    [Fact]
+    public void ThePriestPagesAreHealingAndBlessing()
+    {
+        const int healing = 7, blessing = 8;
+        Assert.Equal("Healing", PlayStyles.StyleName(healing));
+        Assert.Equal("Blessing", PlayStyles.StyleName(blessing));
+    }
+
+    [Fact]
+    public void APriestSkillCarriesTheClassWideLock()
+    {
+        const int smite = 111511, renew = 111503, healing = 7, lockKey = -1004, tenths = 10;
+        var styles = new PlayStyles();
+        styles.ApplyLayout(new[]
+        {
+            new PlayStyles.Entry(Stroke, PlayStyles.Page.Basic, 0, 1, PlayStyles.Side.Any, Stroke),
+            new PlayStyles.Entry(smite, PlayStyles.Page.Style, healing, 5, PlayStyles.Side.Left, smite, PlayStyles.StanceNeed.Any, lockKey, tenths),
+            new PlayStyles.Entry(renew, PlayStyles.Page.Style, healing, 5, PlayStyles.Side.Right, renew, PlayStyles.StanceNeed.Any, lockKey, tenths),
+        });
+
+        Assert.Equal(new PlayStyles.Lock(lockKey, 1.0), styles.RecoveryOf(smite));
+        Assert.Equal(styles.RecoveryOf(smite), styles.RecoveryOf(renew));
+        Assert.Null(styles.RecoveryOf(Stroke));
+    }
+
+    [Fact]
+    public void ThePriestCurseKindsMatchTheServerBuffTypes()
+    {
+        Assert.Equal(202, BuffKind.Frailty);
+        Assert.Equal(203, BuffKind.Sunder);
+        Assert.Equal(204, BuffKind.Hex);
     }
 
     [Fact]

@@ -23,6 +23,10 @@ public static class PlayStylePacketWriter
         int IconId,
         int CooldownKey,
         short Range,
+        byte Moral,
+        byte Radius,
+        int RecoveryKey,
+        short Recovery,
         string Title,
         string Description);
 
@@ -51,6 +55,10 @@ public static class PlayStylePacketWriter
             packet.WriteInt(entry.IconId);
             packet.WriteInt(entry.CooldownKey);
             packet.WriteShort(entry.Range);
+            packet.WriteByte(entry.Moral);
+            packet.WriteByte(entry.Radius);
+            packet.WriteInt(entry.RecoveryKey);
+            packet.WriteShort(entry.Recovery);
             packet.WriteString(entry.Title);
             packet.WriteString(entry.Description);
         }
@@ -81,6 +89,19 @@ public static class PlayStylePacketWriter
     {
         var packet = new Packet(GameOpcodes.GS_PLAY_STYLE);
         packet.WriteByte((byte)PlayStyleSubOpcode.Riposte);
+        packet.WriteByte(seconds);
+        return packet;
+    }
+
+    public static Packet Sanctuary(int casterId, int skillId, short x, short z, byte radius, byte seconds)
+    {
+        var packet = new Packet(GameOpcodes.GS_PLAY_STYLE);
+        packet.WriteByte((byte)PlayStyleSubOpcode.Sanctuary);
+        packet.WriteInt(casterId);
+        packet.WriteInt(skillId);
+        packet.WriteShort(x);
+        packet.WriteShort(z);
+        packet.WriteByte(radius);
         packet.WriteByte(seconds);
         return packet;
     }

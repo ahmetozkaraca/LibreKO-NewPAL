@@ -195,6 +195,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IStealthService, StealthService>();
         services.AddSingleton<ICrowdControlService, CrowdControlService>();
         services.AddSingleton<ICombatTactics, CombatTacticsService>();
+        services.AddSingleton<IHealingService, HealingService>();
         services.AddSingleton<IBuffRules, BuffRules>();
 
         // Merchant
@@ -282,11 +283,14 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<TimeWeatherBroadcastService>();
         services.AddSingleton<BifrostEventService>();
         services.AddSingleton<IBifrostEventService>(sp => sp.GetRequiredService<BifrostEventService>());
+        services.AddSingleton<HealingGroundService>();
+        services.AddSingleton<IHealingGrounds>(sp => sp.GetRequiredService<HealingGroundService>());
         services.AddHostedService<NpcRespawnService>();
         services.AddHostedService<InstanceRoomExpiryService>();
         services.AddHostedService<NpcAiService>();
         services.AddHostedService<MovementBroadcastService>();
         services.AddHostedService<BuffExpiryService>();
+        services.AddHostedService(sp => sp.GetRequiredService<HealingGroundService>());
         services.AddHostedService<ItemExpiryService>();
         services.AddHostedService<QuestAvailabilityService>();
         services.AddHostedService<HpMpRegenService>();

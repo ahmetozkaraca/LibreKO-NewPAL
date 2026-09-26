@@ -164,6 +164,9 @@ public abstract class GameTestBase
         services.AddSingleton<IStealthService, StealthService>();
         services.AddSingleton<ICrowdControlService, CrowdControlService>();
         services.AddSingleton<ICombatTactics, CombatTacticsService>();
+        services.AddSingleton<HealingGroundService>();
+        services.AddSingleton<IHealingGrounds>(sp => sp.GetRequiredService<HealingGroundService>());
+        services.AddSingleton<IHealingService, HealingService>();
         services.AddSingleton<IBuffRules, BuffRules>();
         services.AddSingleton<IQuestNpcInteractionService, QuestNpcInteractionService>();
         services.AddSingleton<IQuestProgressionService, QuestProgressionService>();

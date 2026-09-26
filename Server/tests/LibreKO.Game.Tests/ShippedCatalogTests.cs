@@ -17,6 +17,15 @@ public class ShippedCatalogTests
     private const short Rogue = 102;
     private const short Priest = 104;
 
+    private const short PriestRecovery = 10;
+    private const byte LateLevel = 70;
+    private const short EarlyHitCap = 200;
+    private const short TopHitCap = 240;
+    private const short TrueDamageCap = 300;
+    private const short StrongestMend = 35;
+    private const string CurseLock = "PriestCurse";
+    private const string EmergencyLock = "PriestEmergency";
+
     private static readonly int[] BasicSkills = [101001, 101002, 107705, 109015, 491353];
 
     internal static readonly ContentCatalog Catalog = ContentCatalog.Load(CatalogFolder());
@@ -88,12 +97,32 @@ public class ShippedCatalogTests
         Catalog.StyleFor(LongSword, Priest).Should().Be(WeaponStyle.None);
     }
 
+    [Fact]
+    public void ThePriestKitHoldsItsOwnLimits()
+    {
+        var priest = Catalog.Skills.Values.Where(skill => skill.Class == CatalogClass.Priest).ToList();
+
+        priest.Should().OnlyContain(skill => skill.Recovery == PriestRecovery, "every priest skill holds the others back a second");
+        priest.Where(skill => skill.Strike != null).Should().OnlyContain(skill =>
+            skill.Strike!.Hit <= (skill.Requirement < LateLevel ? EarlyHitCap : TopHitCap)
+            && skill.Strike.TrueDamage <= TrueDamageCap);
+        priest.Where(skill => skill.Heal != null).Should().OnlyContain(skill => skill.Heal!.Percent <= StrongestMend);
+        priest.Where(skill => skill.Curse != null).Should().OnlyContain(skill => skill.CooldownGroup == CurseLock);
+        priest.Where(skill => skill.Buff is { Rescue: not null } or { Guard: not null })
+            .Should().HaveCount(2).And.OnlyContain(skill => skill.CooldownGroup == EmergencyLock);
+        priest.Should().OnlyContain(skill => File.Exists(IconFile(skill.Icon!.Value)), "every priest skill has its own icon");
+    }
+
     private sealed class CatalogRemap(ContentCatalog catalog) : LibreKO.Common.Domain.Services.IItemRemap
     {
         public int Resolve(int itemId) => catalog.Resolve(itemId);
 
         public bool IsRetired(int itemId) => catalog.IsRetired(itemId);
     }
+
+    private static string IconFile(int icon, [CallerFilePath] string thisFile = "") =>
+        Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(thisFile)!, "..", "..", "..", "Client", "assets", "ui", "icons", "skills", $"{icon}.png"));
 
     private static string CatalogFolder([CallerFilePath] string thisFile = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "..", "LibreKO.Game", "Seed", "Catalog"));

@@ -1,4 +1,4 @@
-namespace LibreKO.Common.Enums;
+﻿namespace LibreKO.Common.Enums;
 
 public enum BuffType : byte
 {
@@ -77,5 +77,13 @@ public enum BuffType : byte
     BattleCry = 171,
     IncreaseAttack = 172,
     RewardMask = 180,
-    MagicSpell = 183
+    MagicSpell = 183,
+    Warding = 201,
+    Frailty = 202,
+    Sunder = 203,
+    Hex = 204,
+    AbsorbShield = 205,
+    DeathWard = 206,
+    HealingBoost = 207,
+    DamageCut = 208
 }

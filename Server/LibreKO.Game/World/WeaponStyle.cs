@@ -18,6 +18,7 @@ public enum StyleGate : byte
     Wielded = 0,
     Armed = 1,
     ShieldRaised = 2,
+    Open = 3,
 }
 
 public readonly record struct StyleReport(WeaponStyle Active, byte Usable, CombatStance Stance);
@@ -52,6 +53,7 @@ public static class WeaponStyles
     {
         WeaponStyle.WarriorAttack or WeaponStyle.RogueAssassin or WeaponStyle.RogueUtility => StyleGate.Armed,
         WeaponStyle.WarriorDefence => StyleGate.ShieldRaised,
+        WeaponStyle.PriestHealer or WeaponStyle.PriestBattle => StyleGate.Open,
         _ => StyleGate.Wielded,
     };
 

@@ -102,6 +102,16 @@ internal sealed class CatalogContentFilter(
                 copy.Type1 = (byte)MagicSkillType.Stealth;
                 copy.Type2 = (byte)MagicSkillType.None;
             }
+            else if (skill.Heal != null)
+            {
+                copy.Type1 = (byte)MagicSkillType.OverTime;
+                copy.Type2 = (byte)MagicSkillType.None;
+            }
+            else if (skill.Revive != null)
+            {
+                copy.Type1 = (byte)MagicSkillType.Special;
+                copy.Type2 = (byte)MagicSkillType.None;
+            }
             else if (skill.Strike != null)
             {
                 copy.Type2 = (byte)MagicSkillType.None;
@@ -109,8 +119,14 @@ internal sealed class CatalogContentFilter(
 
             if (skill.Curse != null || skill.Steps)
                 copy.Moral = (byte)SkillMoral.Enemy;
+            else if (skill.Heal is { } heal)
+                copy.Moral = (byte)MoralOf(heal.Shape);
+            else if (skill.Revive != null)
+                copy.Moral = (byte)SkillMoral.CorpseFriend;
             else if (skill.Buff?.Party == true)
                 copy.Moral = (byte)SkillMoral.PartyAll;
+            else if (skill.Buff?.Ally == true)
+                copy.Moral = (byte)SkillMoral.FriendWithMe;
             else if (skill.Buff != null || skill.Leap != null || skill.Stealth != null)
                 copy.Moral = (byte)SkillMoral.Self;
 
@@ -149,7 +165,9 @@ internal sealed class CatalogContentFilter(
             row.Speed = buff.Speed ?? row.Speed;
             row.AttackSpeed = buff.AttackSpeed ?? row.AttackSpeed;
             row.AvoidRate = buff.Evasion ?? row.AvoidRate;
-            row.SpecialAmount = buff.Lifesteal ?? row.SpecialAmount;
+            row.SpecialAmount = buff.Lifesteal ?? buff.Shield ?? buff.Rescue ?? buff.Healing ?? buff.Guard ?? row.SpecialAmount;
+            if (buff.MaxHpPct is { } maxHpPct)
+                row.MaxHPPct = (byte)maxHpPct;
             if (buff.Party)
                 row.Radius = PartyBuffRadius;
             if (buff.Resist is { } resist)
@@ -221,6 +239,19 @@ internal sealed class CatalogContentFilter(
             };
         }
 
+        foreach (var skill in Current.Skills.Values.Where(skill => skill.Heal != null))
+        {
+            var heal = skill.Heal!;
+            tuned[skill.Id] = new MagicType3Data
+            {
+                Id = skill.Id,
+                DirectType = (byte)MagicDirectType.Health,
+                TimeDamage = heal.Percent,
+                Duration = heal.Duration,
+                Radius = heal.Radius,
+            };
+        }
+
         return tuned;
     }
 
@@ -286,10 +317,29 @@ internal sealed class CatalogContentFilter(
                 row.BuffType = (byte)BuffType.Blind;
                 row.SpecialAmount = curse.Amount;
                 break;
+            case CatalogCurseKind.Frailty:
+                row.BuffType = (byte)BuffType.Frailty;
+                row.SpecialAmount = curse.Amount;
+                break;
+            case CatalogCurseKind.Sunder:
+                row.BuffType = (byte)BuffType.Sunder;
+                row.AcPct = remaining;
+                break;
+            case CatalogCurseKind.Hex:
+                row.BuffType = (byte)BuffType.Hex;
+                row.FireR = row.ColdR = row.LightningR = row.MagicR = row.DiseaseR = row.PoisonR = (short)-curse.Amount;
+                break;
         }
 
         return row;
     }
+
+    private static SkillMoral MoralOf(CatalogHealShape shape) => shape switch
+    {
+        CatalogHealShape.Ground => SkillMoral.AreaFriend,
+        CatalogHealShape.Party => SkillMoral.PartyAll,
+        _ => SkillMoral.FriendWithMe,
+    };
 
     private static MagicType4Data NeutralBuff(int skillId) => new()
     {

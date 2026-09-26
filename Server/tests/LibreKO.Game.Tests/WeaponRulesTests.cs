@@ -226,7 +226,7 @@ public sealed class WeaponRulesTests : EconomyTestBase, IDisposable
     }
 
     [Fact]
-    public async Task AClubTrainsEachClassInItsOwnStyle()
+    public async Task AClubTrainsTheWarriorAndLeavesEveryPriestPageOpen()
     {
         using var provider = Provider(rulesOn: true);
         var warrior = Wielding(provider, 9310, KarusWarrior, right: Club);
@@ -236,7 +236,9 @@ public sealed class WeaponRulesTests : EconomyTestBase, IDisposable
         var playStyles = provider.GetRequiredService<IPlayStyleService>();
 
         playStyles.ActiveStyle(warrior).Should().Be(WeaponStyle.WarriorAttack);
-        playStyles.ActiveStyle(priest).Should().Be(WeaponStyle.PriestBattle);
+        playStyles.ActiveStyle(priest).Should().Be(WeaponStyle.None, "no priest page follows the weapon");
+        playStyles.IsUsable(priest, WeaponStyle.PriestHealer).Should().BeTrue();
+        playStyles.IsUsable(priest, WeaponStyle.PriestBattle).Should().BeTrue();
     }
 
     [Fact]

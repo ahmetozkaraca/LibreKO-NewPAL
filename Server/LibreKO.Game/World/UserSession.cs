@@ -179,10 +179,65 @@ public class UserSession
         if (_hp <= 0 || amount <= 0)
             return DamageOutcome.None;
 
-        var dealt = Math.Min(amount * (CombatOpenings.WholePercent + DamageTakenBonus) / CombatOpenings.WholePercent, (int)_hp);
+        var scaled = amount * Math.Max(0, CombatOpenings.WholePercent + DamageTakenBonus - DamageTakenCut)
+            / CombatOpenings.WholePercent;
+        var dealt = Math.Min(Absorb(scaled), (int)_hp);
+        if (dealt >= _hp && TrySpendDeathWard() is { } kept)
+        {
+            var before = _hp;
+            _hp = kept;
+            return new DamageOutcome(Math.Max(0, before - kept), false);
+        }
+
         _hp = (short)(_hp - dealt);
         return new DamageOutcome(dealt, _hp <= 0);
     }
+
+    private int Absorb(int damage)
+    {
+        if (!Shielded || damage <= 0)
+            return damage;
+
+        foreach (var buff in ActiveBuffs.Values)
+        {
+            if (buff.BuffType != BuffType.AbsorbShield || buff.IsExpired)
+                continue;
+
+            var taken = Math.Min(buff.SpecialAmount, damage);
+            buff.SpecialAmount -= taken;
+            damage -= taken;
+            if (buff.SpecialAmount <= 0)
+            {
+                buff.ExpireTicks = ActiveBuff.SpentTicks;
+                Shielded = false;
+            }
+
+            break;
+        }
+
+        return damage;
+    }
+
+    private short? TrySpendDeathWard()
+    {
+        if (DeathWardPct == 0)
+            return null;
+
+        foreach (var buff in ActiveBuffs.Values)
+        {
+            if (buff.BuffType != BuffType.DeathWard || buff.IsExpired)
+                continue;
+
+            buff.ExpireTicks = ActiveBuff.SpentTicks;
+            var kept = (short)Math.Max(1, MaxHp * DeathWardPct / CombatOpenings.WholePercent);
+            DeathWardPct = 0;
+            return kept;
+        }
+
+        return null;
+    }
+
+    public int Mended(int amount) => amount * Math.Max(0, (int)HealingTakenPct) / CombatOpenings.WholePercent;
 
     public void ClampHpToMax()
     {
@@ -376,6 +431,10 @@ public class UserSession
     public byte ReflectArmorType { get; set; }
     public byte MissChance { get; set; }
     public byte DamageTakenBonus { get; set; }
+    public byte DamageTakenCut { get; set; }
+    public short HealingTakenPct { get; set; } = CombatOpenings.WholePercent;
+    public bool Shielded { get; set; }
+    public byte DeathWardPct { get; set; }
     public CombatOpenings Openings { get; } = new();
 
     // Quest & NPC interaction state

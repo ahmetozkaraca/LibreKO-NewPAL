@@ -11,6 +11,9 @@ public sealed class ContentCatalog
     public const string SkillsFile = "Skills.json";
     public const string RemapFile = "Remap.json";
     public const int NoReplacement = 0;
+    private const int RecoveryKeyBase = -1000;
+    private const short WholePercent = 100;
+    private const short HighestBuffPercent = byte.MaxValue;
     private const string FilePattern = "*.json";
 
     private static readonly HashSet<int> VirtualItems =
@@ -67,6 +70,11 @@ public sealed class ContentCatalog
                 : null;
         return shared?.OrderBy(other => other.Requirement).ThenBy(other => other.Id).First().Id ?? skillId;
     }
+
+    public CatalogRecovery? RecoveryOf(int skillId) =>
+        Skills.TryGetValue(skillId, out var skill) && skill.Recovery is { } tenths
+            ? new CatalogRecovery(RecoveryKeyBase - (int)skill.Class, tenths)
+            : null;
 
     public WeaponStyle StyleOf(int itemId) =>
         WeaponStyles.TryGetValue(itemId, out var style) ? style : WeaponStyle.None;
@@ -201,6 +209,31 @@ public sealed class ContentCatalog
         if (skill.Stealth is { } stealth
             && (stealth.Duration <= 0 || skill.Buff != null || skill.Strike != null || skill.Curse != null
                 || skill.Dash != null || skill.Leap != null))
+            return false;
+
+        if (skill.Strike is { Lifesteal: < 0 or > WholePercent })
+            return false;
+
+        if (skill.Heal is { } heal
+            && (heal.Percent is <= 0 or > WholePercent || heal.Duration == 0
+                || (heal.Shape == CatalogHealShape.Single) != (heal.Radius == 0)
+                || skill.Buff != null || skill.Strike != null || skill.Curse != null || skill.Dash != null
+                || skill.Leap != null || skill.Stealth != null || skill.Revive != null))
+            return false;
+
+        if (skill.Revive is { } revive
+            && (revive is <= 0 or > WholePercent || skill.Buff != null || skill.Strike != null || skill.Curse != null
+                || skill.Dash != null || skill.Leap != null || skill.Stealth != null))
+            return false;
+
+        if (skill.Recovery is <= 0)
+            return false;
+
+        if (skill.Buff is { } buff
+            && (buff.MaxHpPct is <= WholePercent or > HighestBuffPercent
+                || buff.Shield is <= 0 or > WholePercent || buff.Rescue is <= 0 or > WholePercent
+                || buff.Healing is <= 0 || buff.Guard is <= 0 or >= WholePercent
+                || (buff.Ally && buff.Party)))
             return false;
 
         return skill.Curse is not { } curse

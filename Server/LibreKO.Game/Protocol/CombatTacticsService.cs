@@ -23,7 +23,7 @@ public interface ICombatTactics
     void LeaveStealth(UserSession session);
     bool Misses(UserSession attacker);
     bool Misses(NpcInstance attacker);
-    Task LeechAsync(UserSession attacker, int dealt);
+    Task LeechAsync(UserSession attacker, int dealt, int? skillId = null);
     Task<bool> TryMoveAsync(UserSession caster, int skillId, int targetId, int[] data, MagicCharge charge);
     Task<bool> ClearMovementCursesAsync(UserSession session);
     bool RidesOnHit(int skillId);
@@ -116,12 +116,14 @@ public sealed class CombatTacticsService(
 
     public bool Misses(NpcInstance attacker) => Rolls(attacker.Ailments.MissChance);
 
-    public async Task LeechAsync(UserSession attacker, int dealt)
+    public async Task LeechAsync(UserSession attacker, int dealt, int? skillId = null)
     {
-        if (dealt <= 0 || HeldBuff(attacker, buff => buff.Lifesteal > 0) is not { } leech)
+        if (dealt <= 0)
             return;
 
-        var drained = dealt * leech.Buff.Lifesteal!.Value / CombatOpenings.WholePercent;
+        var percent = (HeldBuff(attacker, buff => buff.Lifesteal > 0)?.Buff.Lifesteal ?? 0)
+            + (skillId is { } id ? catalogSource.Current?.Skills.GetValueOrDefault(id)?.Strike?.Lifesteal ?? 0 : 0);
+        var drained = dealt * percent / CombatOpenings.WholePercent;
         if (drained > 0 && attacker.Heal(drained) > 0)
             await combatLifecycle.SendHpChangeAsync(attacker);
     }

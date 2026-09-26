@@ -225,13 +225,15 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
         for (var index = 0; index < count; index++)
         {
             var id = layout.ReadInt();
-            layout.ReadBytes(LayoutFixedBytes - sizeof(short) - sizeof(byte) - sizeof(short) - sizeof(int) - sizeof(int) - sizeof(short));
+            layout.ReadBytes(LayoutFixedBytes - LayoutTailBytes
+                - sizeof(short) - sizeof(byte) - sizeof(short) - sizeof(int) - sizeof(int) - sizeof(short));
             var duration = layout.ReadShort();
             var buffType = layout.ReadByte();
             layout.ReadShort();
             var icon = layout.ReadInt();
             var cooldownKey = layout.ReadInt();
             layout.ReadShort();
+            layout.ReadBytes(LayoutTailBytes);
             layout.ReadString();
             layout.ReadString();
             durations[id] = duration;
@@ -320,7 +322,8 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     private const int TwoHander = 125310000;
-    private const int LayoutFixedBytes = 28;
+    private const int LayoutFixedBytes = 36;
+    private const int LayoutTailBytes = 8;
     private const short ChainCooldown = 20;
     private const int Arrow = 391010000;
     private const byte RegenerationDuration = 60;

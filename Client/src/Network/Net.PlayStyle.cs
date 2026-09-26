@@ -11,6 +11,7 @@ public partial class Net
     public event Action<int, int>? OpeningEvent;
     public event Action<int>? RiposteEvent;
     public event Action<int>? CooldownResetEvent;
+    public event Action<int, int, int, int, int, int>? SanctuaryEvent;
 
     private void HandlePlayStyle(Packet p)
     {
@@ -26,6 +27,8 @@ public partial class Net
             RiposteEvent?.Invoke(p.ReadByte());
         else if (sub == PlayStyles.CooldownResetSubOpcode && p.RemainingBytes >= 4)
             CooldownResetEvent?.Invoke(p.ReadInt());
+        else if (sub == PlayStyles.SanctuarySubOpcode && p.RemainingBytes >= PlayStyles.SanctuaryBytes)
+            SanctuaryEvent?.Invoke(p.ReadInt(), p.ReadInt(), p.ReadShort(), p.ReadShort(), p.ReadByte(), p.ReadByte());
     }
 
     private void HandlePlayStyleLayout(Packet p)
@@ -56,12 +59,17 @@ public partial class Net
             int iconId = p.ReadInt();
             int cooldownKey = p.ReadInt();
             int range = p.ReadShort();
+            int moral = p.ReadByte();
+            int radius = p.ReadByte();
+            int recoveryKey = p.ReadInt();
+            int recovery = p.ReadShort();
             string title = p.ReadString();
             string description = p.ReadString();
             SkillData.Get(skillId)?.ApplyServerValues(
-                new SkillData.ServerValues(primaryType, secondaryType, castTime, itemGroup, msp, recast, duration, buffType, speed, iconId, range),
+                new SkillData.ServerValues(
+                    primaryType, secondaryType, castTime, itemGroup, msp, recast, duration, buffType, speed, iconId, range, moral, radius),
                 title, description);
-            entries.Add(new PlayStyles.Entry(skillId, page, style, requirement, side, cooldownKey, need));
+            entries.Add(new PlayStyles.Entry(skillId, page, style, requirement, side, cooldownKey, need, recoveryKey, recovery));
         }
         PlayStyles.ApplyLayout(entries);
         PlayStyleLayoutEvent?.Invoke();

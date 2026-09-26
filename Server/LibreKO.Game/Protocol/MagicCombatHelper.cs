@@ -29,7 +29,7 @@ internal readonly record struct MagicDefender(
         IsPlayer: true);
 
     public static MagicDefender Of(NpcInstance target, MagicAttribute attribute) => new(
-        ResistanceOf(target, attribute),
+        Math.Max(0, ResistanceOf(target, attribute) - target.Ailments.ResistCut),
         NpcDamageScale,
         NpcResistanceSoftening,
         NoDamageReduction,
