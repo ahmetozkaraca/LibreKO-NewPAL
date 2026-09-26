@@ -18,4 +18,5 @@ Requirements: Python 3.10+, `pip install -r requirements.txt`.
 | `renders/` | engine renders with Godot: minimaps, menu backgrounds, warp images |
 | `data/` | item, skill, NPC and spawn tables for the server seed and the client |
 
-Each folder has its own entry script; `python -m forge all` runs them in dependency order.
+Each folder has its own entry script; `python Tools/ContentForge/build_all.py` runs them all in dependency order
+from the repo root (`--skip-renders` leaves out the Godot renders).
