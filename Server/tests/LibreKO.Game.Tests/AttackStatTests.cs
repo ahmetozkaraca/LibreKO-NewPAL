@@ -48,6 +48,18 @@ public class AttackStatTests
     }
 
     [Theory]
+    [InlineData((short)104)]
+    [InlineData((short)112)]
+    [InlineData((short)211)]
+    public void APriestSetToIntelligenceTakesItsAttackFromIt(short classId)
+    {
+        var fromIntelligence = Calculate(classId, Low, Low, skillPoints: null, AttackStat.Intelligence, intelligence: High).TotalHit;
+        var fromStrength = Calculate(classId, High, Low, skillPoints: null, AttackStat.Intelligence, intelligence: Low).TotalHit;
+
+        fromIntelligence.Should().BeGreaterThan(fromStrength);
+    }
+
+    [Theory]
     [InlineData((short)201, true)]
     [InlineData((short)106, true)]
     [InlineData((short)103, false)]
@@ -65,7 +77,9 @@ public class AttackStatTests
     private static ushort TotalHit(short classId, byte strength, byte dexterity) =>
         Calculate(classId, strength, dexterity, skillPoints: null).TotalHit;
 
-    private static DerivedStats Calculate(short classId, byte strength, byte dexterity, byte[]? skillPoints)
+    private static DerivedStats Calculate(
+        short classId, byte strength, byte dexterity, byte[]? skillPoints,
+        AttackStat attackStat = AttackStat.Retail, byte intelligence = Other)
     {
         var gameData = Substitute.For<IGameDataService>();
         gameData.GetItem(WeaponId).Returns(new ItemData { Num = WeaponId, Kind = (byte)ItemKind.SwordOneHand, Damage = WeaponDamage });
@@ -74,9 +88,12 @@ public class AttackStatTests
             inventory[slot] = new ItemSlot();
         inventory[InventoryConstants.RightHand].ItemId = WeaponId;
         inventory[InventoryConstants.RightHand].Count = 1;
-        var coefficient = new CoefficientData { ClassId = classId, Sword = 0.0003, Ac = 1, Hitrate = 1, Evasionrate = 1 };
+        var coefficient = new CoefficientData
+        {
+            ClassId = classId, Sword = 0.0003, Ac = 1, Hitrate = 1, Evasionrate = 1, AttackStat = attackStat,
+        };
 
         return AbilityCalculator.Calculate(
-            Level, strength, Other, dexterity, Other, classId, coefficient, inventory, gameData, skillPoints);
+            Level, strength, Other, dexterity, intelligence, classId, coefficient, inventory, gameData, skillPoints);
     }
 }
