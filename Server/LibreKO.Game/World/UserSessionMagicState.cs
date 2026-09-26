@@ -13,6 +13,16 @@ internal static class UserSessionMagicState
     private const byte StunnedSpeed = 1;
 
     private const byte HostileToMonsters = 0;
+    private const short NeutralPercent = 100;
+
+    [Flags]
+    private enum Boons : byte
+    {
+        None = 0,
+        Vitality = 1,
+        Defence = 2,
+        Resistance = 4,
+    }
 
     public static bool SurvivesDeath(UserSession session, int magicId, ActiveBuff buff, IGameDataService gameData) =>
         magicId >= SavedMagicIdMin
@@ -48,6 +58,10 @@ internal static class UserSessionMagicState
         short flatAcBonus = 0;
         short flatWeaponDamageBonus = 0;
         short magicAttackBonus = 0;
+        var suppressed = SuppressedBoons(session);
+        var defence = suppressed.HasFlag(Boons.Defence);
+        var vitality = suppressed.HasFlag(Boons.Vitality);
+        var resistance = suppressed.HasFlag(Boons.Resistance);
 
         foreach (var buff in session.ActiveBuffs.Values)
         {
@@ -63,30 +77,31 @@ internal static class UserSessionMagicState
                 case BuffType.WeaponAc:
                     // If no flat AC and has percentage → percentage; else → flat
                     if (buff.BonusAc == 0 && buff.BonusAcPct > 0)
-                        acPct += buff.BonusAcPct - 100;
+                        acPct += Boost(defence, buff.BonusAcPct - 100);
                     else
-                        flatAcBonus += buff.BonusAc;
+                        flatAcBonus += (short)Boost(defence, buff.BonusAc);
                     break;
                 case BuffType.AttackSpeedArmor:
                     // Flat AC + attack speed delta
-                    flatAcBonus += buff.BonusAc;
+                    flatAcBonus += (short)Boost(defence, buff.BonusAc);
                     break;
                 case BuffType.TripleAcHalfSpeed:
                     // +300% to AC multiplier (100+300=400 → 4x AC)
-                    acPct += 300;
+                    acPct += Boost(defence, 300);
                     break;
                 case BuffType.KaulTransformation:
                     // Hardcoded +500 flat AC
-                    flatAcBonus += 500;
+                    flatAcBonus += (short)Boost(defence, 500);
                     break;
                 case BuffType.AttackRangeArmor:
                     // Hardcoded +100 flat AC
-                    flatAcBonus += 100;
+                    flatAcBonus += (short)Boost(defence, 100);
                     break;
                 case BuffType.WeaponDamage:
                     flatWeaponDamageBonus += buff.BonusAttack;
                     break;
                 case BuffType.ReduceTarget:
+                case BuffType.Sunder:
                 case BuffType.Undead:
                 case BuffType.AttackSpeed:
                     // Debuff: adjusts AC percentage (typically reduces AC)
@@ -96,7 +111,7 @@ internal static class UserSessionMagicState
                 default:
                     // Generic fallback: apply flat AC for buff types not explicitly handled above.
                     // Data naturally has Ac=0 for types that don't use it, so this is safe.
-                    flatAcBonus += buff.BonusAc;
+                    flatAcBonus += (short)Boost(defence, buff.BonusAc);
                     break;
             }
 
@@ -104,17 +119,20 @@ internal static class UserSessionMagicState
             // gates BUFF_TYPE_HP_MP = 50 the same way).
             if (buff.BuffType == BuffType.HpMp)
             {
-                session.Stats.MaxHp = ApplyBuffResourceBonus(session.Stats.MaxHp, buff.BonusMaxHp, buff.BonusMaxHpPct);
+                session.Stats.MaxHp = ApplyBuffResourceBonus(
+                    session.Stats.MaxHp,
+                    Boost(vitality, buff.BonusMaxHp),
+                    vitality && buff.BonusMaxHpPct > NeutralPercent ? (byte)NeutralPercent : buff.BonusMaxHpPct);
                 session.Stats.MaxMp = ApplyBuffResourceBonus(session.Stats.MaxMp, buff.BonusMaxMp, buff.BonusMaxMpPct);
             }
 
             // Resistances (data naturally has 0 for non-resistance buff types)
-            session.Stats.FireR += buff.BonusFireR;
-            session.Stats.ColdR += buff.BonusColdR;
-            session.Stats.LightningR += buff.BonusLightningR;
-            session.Stats.MagicR += buff.BonusMagicR;
-            session.Stats.PoisonR += buff.BonusPoisonR;
-            session.Stats.DiseaseR += buff.BonusDiseaseR;
+            session.Stats.FireR += (short)Boost(resistance, buff.BonusFireR);
+            session.Stats.ColdR += (short)Boost(resistance, buff.BonusColdR);
+            session.Stats.LightningR += (short)Boost(resistance, buff.BonusLightningR);
+            session.Stats.MagicR += (short)Boost(resistance, buff.BonusMagicR);
+            session.Stats.PoisonR += (short)Boost(resistance, buff.BonusPoisonR);
+            session.Stats.DiseaseR += (short)Boost(resistance, buff.BonusDiseaseR);
 
             if (buff.BonusMagicAttack != 0)
                 magicAttackBonus += (short)(buff.BonusMagicAttack - 100);
@@ -289,6 +307,28 @@ internal static class UserSessionMagicState
         RebuildSpecialStates(session, gameData);
     }
 
+    private static Boons SuppressedBoons(UserSession session)
+    {
+        var suppressed = Boons.None;
+        foreach (var buff in session.ActiveBuffs.Values)
+        {
+            if (buff.IsExpired)
+                continue;
+
+            suppressed |= buff.BuffType switch
+            {
+                BuffType.Frailty => Boons.Vitality,
+                BuffType.Sunder => Boons.Defence,
+                BuffType.Hex => Boons.Resistance,
+                _ => Boons.None,
+            };
+        }
+
+        return suppressed;
+    }
+
+    private static int Boost(bool suppressed, int bonus) => suppressed && bonus > 0 ? 0 : bonus;
+
     private static short ApplyBuffResourceBonus(short currentValue, int flatBonus, byte percentBonus)
     {
         var updatedValue = flatBonus == 0 && percentBonus > 0
@@ -329,6 +369,10 @@ internal static class UserSessionMagicState
         session.ReflectArmorType = 0;
         session.MissChance = 0;
         session.DamageTakenBonus = 0;
+        session.DamageTakenCut = 0;
+        session.HealingTakenPct = NeutralPercent;
+        session.Shielded = false;
+        session.DeathWardPct = 0;
     }
 
     private static void ApplyBuffTypeFlags(UserSession session, ActiveBuff buff)
@@ -433,6 +477,21 @@ internal static class UserSessionMagicState
                 break;
             case BuffType.NoahBonus:
                 session.NoahGainAmount = (byte)buff.SpecialAmount;
+                break;
+            case BuffType.Frailty:
+                session.HealingTakenPct -= (short)buff.SpecialAmount;
+                break;
+            case BuffType.HealingBoost:
+                session.HealingTakenPct += (short)buff.SpecialAmount;
+                break;
+            case BuffType.DamageCut:
+                session.DamageTakenCut = (byte)Math.Max(session.DamageTakenCut, Math.Min(buff.SpecialAmount, CombatOpenings.WholePercent));
+                break;
+            case BuffType.AbsorbShield when buff.SpecialAmount > 0:
+                session.Shielded = true;
+                break;
+            case BuffType.DeathWard:
+                session.DeathWardPct = (byte)Math.Min(buff.SpecialAmount, CombatOpenings.WholePercent);
                 break;
         }
     }

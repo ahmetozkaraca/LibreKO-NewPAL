@@ -23,7 +23,7 @@ public static class SkillData
 
     public readonly record struct ServerValues(
         int PrimaryType, int SecondaryType, int CastTime, int ItemGroup, int Msp, int Recast, int Duration,
-        int BuffType, int Speed, int IconId, int Range);
+        int BuffType, int Speed, int IconId, int Range, int Moral, int Radius);
 
     public sealed class Skill
     {
@@ -140,6 +140,8 @@ public static class SkillData
             ServerSpeed = values.Speed;
             IconId = values.IconId;
             if (values.Range > 0) Range = values.Range;
+            if (values.Radius > 0) Radius = values.Radius;
+            Moral = values.Moral;
             Type1 = values.PrimaryType;
             Type2 = values.SecondaryType;
             Cast = values.CastTime;

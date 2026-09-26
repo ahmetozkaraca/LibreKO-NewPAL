@@ -228,6 +228,8 @@ public partial class World
             Net.I.PotionReadyAt = Now() + PotionCooldownSeconds;
             return;
         }
+        if (Net.I.PlayStyles.RecoveryOf(s.Id) is { } recovery)
+            _skillReady[recovery.Key] = Now() + recovery.Seconds;
         if (s.Recast <= 0) return;
         _skillReady[CooldownKey(s)] = Now() + s.RecastSeconds;
     }
@@ -240,13 +242,21 @@ public partial class World
 
     private void CancelSkillCooldown(SkillData.Skill s)
     {
-        if (!s.IsPotion) _skillReady.Remove(CooldownKey(s));
+        if (s.IsPotion) return;
+        _skillReady.Remove(CooldownKey(s));
+        if (Net.I.PlayStyles.RecoveryOf(s.Id) is { } recovery) _skillReady.Remove(recovery.Key);
     }
 
     private bool SkillOnCooldown(SkillData.Skill s, double now) =>
         s.IsPotion
             ? now < Net.I.PotionReadyAt
-            : s.Recast > 0 && _skillReady.TryGetValue(CooldownKey(s), out double until) && now < until;
+            : (s.Recast > 0 && _skillReady.TryGetValue(CooldownKey(s), out double until) && now < until)
+                || RecoveryLeft(s, now) > 0;
+
+    private double RecoveryLeft(SkillData.Skill s, double now) =>
+        Net.I.PlayStyles.RecoveryOf(s.Id) is { } recovery && _skillReady.TryGetValue(recovery.Key, out double until)
+            ? until - now
+            : 0;
 
     private static int CooldownKey(SkillData.Skill s) => Net.I.PlayStyles.CooldownKey(s.Id);
 
@@ -275,10 +285,14 @@ public partial class World
     {
         if (s.IsPotion)
             return Mathf.Clamp((float)((Net.I.PotionReadyAt - now) / PotionCooldownSeconds), 0f, 1f);
-        if (s.Recast <= 0 || !_skillReady.TryGetValue(CooldownKey(s), out double until)) return 0f;
-        double left = until - now;
-        if (left <= 0) return 0f;
-        return Mathf.Clamp((float)(left / s.RecastSeconds), 0f, 1f);
+        float own = s.Recast > 0 && _skillReady.TryGetValue(CooldownKey(s), out double until) && until > now
+            ? Mathf.Clamp((float)((until - now) / s.RecastSeconds), 0f, 1f)
+            : 0f;
+        double recoveryLeft = RecoveryLeft(s, now);
+        float shared = recoveryLeft > 0 && Net.I.PlayStyles.RecoveryOf(s.Id) is { } recovery
+            ? Mathf.Clamp((float)(recoveryLeft / recovery.Seconds), 0f, 1f)
+            : 0f;
+        return Mathf.Max(own, shared);
     }
 
     private static string SkillRequirementText(SkillData.Skill s)

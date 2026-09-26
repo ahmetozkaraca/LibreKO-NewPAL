@@ -161,7 +161,7 @@ public class MagicMeleeService(
             target.CombatActions.LastHitTicks = timeProvider.GetUtcNow().UtcTicks;
             await combatLifecycleService.SendHpChangeAsync(target);
             await combatLifecycleService.SendPlayerTargetHpAsync(caster, target, outcome.Dealt);
-            await tactics.LeechAsync(caster, outcome.Dealt);
+            await tactics.LeechAsync(caster, outcome.Dealt, type1Data.Id);
         }
 
         if (outcome.Killed)
@@ -190,7 +190,7 @@ public class MagicMeleeService(
         {
             npcTarget.RecordDamage(caster.CharacterId, outcome.Dealt, caster, id => sessionManager.GetByCharacterId(id));
             await combatLifecycleService.SendNpcTargetHpAsync(caster, npcTarget, outcome.Dealt);
-            await tactics.LeechAsync(caster, outcome.Dealt);
+            await tactics.LeechAsync(caster, outcome.Dealt, type1Data.Id);
         }
 
         if (outcome.Killed)

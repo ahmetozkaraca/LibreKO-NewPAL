@@ -67,7 +67,8 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null, IConte
     {
         var now = _time.GetUtcNow().UtcTicks;
 
-        if (RemainingCooldownMs(session, CooldownKey(magic.Id), now) > 0)
+        if (RemainingCooldownMs(session, CooldownKey(magic.Id), now) > 0
+            || (RecoveryOf(magic.Id) is { } recovery && RemainingCooldownMs(session, recovery.Key, now) > 0))
             return MagicTimingVerdict.OnCooldown;
 
         if (IsPotion(magic) && MillisecondsSince(session.LastPotionTicks, now) < PotionSharedCooldownMs)
@@ -192,14 +193,20 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null, IConte
             session.SkillBurstTicks = 0;
 
         CloseCast(session, skillId);
-        session.SkillCooldowns.TryRemove(CooldownKey(skillId), out _);
+        RefundCooldown(session, skillId);
         return true;
     }
 
-    public void RefundCooldown(UserSession session, int skillId) =>
+    public void RefundCooldown(UserSession session, int skillId)
+    {
         session.SkillCooldowns.TryRemove(CooldownKey(skillId), out _);
+        if (RecoveryOf(skillId) is { } recovery)
+            session.SkillCooldowns.TryRemove(recovery.Key, out _);
+    }
 
     private int CooldownKey(int skillId) => catalogSource?.Current?.CooldownKeyOf(skillId) ?? skillId;
+
+    private CatalogRecovery? RecoveryOf(int skillId) => catalogSource?.Current?.RecoveryOf(skillId);
 
     private static void CloseCast(UserSession session, int skillId)
     {
@@ -210,6 +217,9 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null, IConte
 
     private void ArmCooldown(UserSession session, MagicData magic, long now)
     {
+        if (RecoveryOf(magic.Id) is { } recovery)
+            session.SkillCooldowns[recovery.Key] = now + recovery.Tenths * (TimeSpan.TicksPerSecond / TenthsPerSecond);
+
         if (magic.ReCastTime <= 0)
             return;
 

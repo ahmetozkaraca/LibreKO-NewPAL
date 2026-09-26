@@ -30,6 +30,9 @@ public enum CatalogCurseKind : byte
     Mark = 7,
     Root = 8,
     Blind = 9,
+    Frailty = 10,
+    Sunder = 11,
+    Hex = 12,
 }
 
 public enum CatalogStance : byte
@@ -47,6 +50,13 @@ public enum CatalogSide : byte
     Right = 2,
 }
 
+public enum CatalogHealShape : byte
+{
+    Single = 0,
+    Ground = 1,
+    Party = 2,
+}
+
 public enum CatalogResist : byte
 {
     None = 0,
@@ -57,7 +67,14 @@ public enum CatalogResist : byte
 
 public sealed record CatalogStrike(
     short Hit,
-    short TrueDamage = 0);
+    short TrueDamage = 0,
+    short Lifesteal = 0);
+
+public sealed record CatalogHeal(
+    short Percent,
+    byte Duration,
+    CatalogHealShape Shape = CatalogHealShape.Single,
+    byte Radius = 0);
 
 public sealed record CatalogCurse(
     CatalogCurseKind Kind,
@@ -82,7 +99,15 @@ public sealed record CatalogBuff(
     bool Parry = false,
     bool Riposte = false,
     string? Resets = null,
-    bool Exposes = false);
+    bool Exposes = false,
+    short? MaxHpPct = null,
+    bool Ally = false,
+    short? Shield = null,
+    short? Rescue = null,
+    short? Healing = null,
+    short? Guard = null);
+
+public readonly record struct CatalogRecovery(int Key, short Tenths);
 
 public sealed record CatalogStealth(
     short Duration,
@@ -112,6 +137,9 @@ public sealed record CatalogSkill(
     bool Finisher = false,
     short? Leap = null,
     CatalogStealth? Stealth = null,
+    CatalogHeal? Heal = null,
+    short? Revive = null,
+    short? Recovery = null,
     string? Name = null)
 {
     public bool IsOpenTo(short classId) => Class switch
@@ -126,7 +154,7 @@ public sealed record CatalogSkill(
 
     public bool IsTuned =>
         Msp != null || Cooldown != null || Buff != null || Strike != null || Curse != null || Dash != null
-        || Leap != null || Stealth != null;
+        || Leap != null || Stealth != null || Heal != null || Revive != null;
 
     public bool Shoots => Strike != null && Stance == CatalogStance.Bow;
 

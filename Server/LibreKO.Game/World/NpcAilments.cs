@@ -14,6 +14,8 @@ public sealed class NpcAilments
     private long _rootUntil;
     private long _markUntil;
     private long _blindUntil;
+    private long _hexUntil;
+    private long _frailUntil;
     private int _slowPercent = NeutralPercent;
     private bool _rooted;
 
@@ -23,6 +25,8 @@ public sealed class NpcAilments
     public int ArmorPercent { get; private set; } = NeutralPercent;
     public int AttackPercent { get; private set; } = NeutralPercent;
     public int AttackSpeedPercent { get; private set; } = NeutralPercent;
+    public int ResistCut { get; private set; }
+    public int HealingCut { get; private set; }
 
     public void Slow(int speedPercent, long untilTicks)
     {
@@ -47,6 +51,20 @@ public sealed class NpcAilments
         MissChance = Math.Max(MissChance, missChance);
         _blindUntil = Math.Max(_blindUntil, untilTicks);
     }
+
+    public void Hex(int resistCut, long untilTicks)
+    {
+        ResistCut = Math.Max(ResistCut, resistCut);
+        _hexUntil = Math.Max(_hexUntil, untilTicks);
+    }
+
+    public void Frail(int healingCut, long untilTicks)
+    {
+        HealingCut = Math.Clamp(Math.Max(HealingCut, healingCut), 0, NeutralPercent);
+        _frailUntil = Math.Max(_frailUntil, untilTicks);
+    }
+
+    public int Mended(int amount) => amount * (NeutralPercent - HealingCut) / NeutralPercent;
 
     public void Stun(long untilTicks) => _stunUntil = Math.Max(_stunUntil, untilTicks);
 
@@ -99,14 +117,18 @@ public sealed class NpcAilments
             AttackPercent = NeutralPercent;
         if (nowTicks >= _crippleUntil)
             AttackSpeedPercent = NeutralPercent;
+        if (nowTicks >= _hexUntil)
+            ResistCut = 0;
+        if (nowTicks >= _frailUntil)
+            HealingCut = 0;
     }
 
     public void Clear()
     {
         _slowUntil = _stunUntil = _silenceUntil = _armorUntil = _weakenUntil = _crippleUntil = 0;
-        _rootUntil = _markUntil = _blindUntil = 0;
+        _rootUntil = _markUntil = _blindUntil = _hexUntil = _frailUntil = 0;
         _rooted = false;
-        DamageTakenBonus = MissChance = 0;
+        DamageTakenBonus = MissChance = ResistCut = HealingCut = 0;
         _slowPercent = ArmorPercent = AttackPercent = AttackSpeedPercent = NeutralPercent;
     }
 }

@@ -88,7 +88,8 @@ public class BuffExpiryService(
                         break;
                     }
                 }
-                else if (effect.TickAmount > 0 && session.Heal(effect.TickAmount) > 0)
+                else if (effect.TickAmount > 0
+                    && session.Heal(effect.Slot == HealSlot.None ? effect.TickAmount : session.Mended(effect.TickAmount)) > 0)
                 {
                     await combatLifecycleService.SendHpChangeAsync(session);
                 }

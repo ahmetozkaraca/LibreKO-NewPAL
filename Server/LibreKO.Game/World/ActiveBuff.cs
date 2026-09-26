@@ -1,9 +1,11 @@
-using LibreKO.Common.Enums;
+﻿using LibreKO.Common.Enums;
 
 namespace LibreKO.Game.World;
 
 public class ActiveBuff
 {
+    public const long SpentTicks = 0;
+
     public int MagicId { get; set; }
     public int CasterId { get; set; }
     public long ExpireTicks { get; set; }

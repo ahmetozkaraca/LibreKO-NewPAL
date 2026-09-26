@@ -127,6 +127,15 @@ public sealed class CrowdControlService(
                 case BuffType.Blind:
                     target.Ailments.Blind(row.SpecialAmount, until);
                     break;
+                case BuffType.Sunder:
+                    target.Ailments.BreakArmor(row.AcPct, until);
+                    break;
+                case BuffType.Hex:
+                    target.Ailments.Hex(-row.MagicR, until);
+                    break;
+                case BuffType.Frailty:
+                    target.Ailments.Frail(row.SpecialAmount, until);
+                    break;
             }
 
             return false;

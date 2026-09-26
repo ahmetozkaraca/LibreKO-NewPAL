@@ -103,3 +103,43 @@ drawn as a single filled silhouette so it survives being tinted and scaled to 20
 | `skills/900403.png` | Berserker |
 | `skills/900404.png` | Might+ |
 | `skills/900405.png` | Wall Of Iron |
+| `skills/901101.png` | Smite |
+| `skills/901102.png` | Smite+ |
+| `skills/901103.png` | Judgement |
+| `skills/901104.png` | Judgement+ |
+| `skills/901105.png` | Holy Strike |
+| `skills/901106.png` | Holy Strike+ |
+| `skills/901107.png` | Wrath |
+| `skills/901108.png` | Wrath+ |
+| `skills/901201.png` | Renew |
+| `skills/901202.png` | Renew+ |
+| `skills/901203.png` | Greater Renew |
+| `skills/901204.png` | Greater Renew+ |
+| `skills/901205.png` | Sanctuary |
+| `skills/901206.png` | Sanctuary+ |
+| `skills/901207.png` | Holy Ground |
+| `skills/901208.png` | Prayer |
+| `skills/901209.png` | Prayer+ |
+| `skills/901210.png` | Resurrection |
+| `skills/901211.png` | Resurrection+ |
+| `skills/901301.png` | Vitality |
+| `skills/901302.png` | Vitality+ |
+| `skills/901303.png` | Group Vitality |
+| `skills/901304.png` | Stone Skin |
+| `skills/901305.png` | Stone Skin+ |
+| `skills/901306.png` | Group Stone Skin |
+| `skills/901307.png` | Ward of Faith |
+| `skills/901308.png` | Ward of Faith+ |
+| `skills/901309.png` | Group Ward |
+| `skills/901401.png` | Frailty |
+| `skills/901402.png` | Frailty+ |
+| `skills/901403.png` | Sunder |
+| `skills/901404.png` | Sunder+ |
+| `skills/901405.png` | Hex |
+| `skills/901406.png` | Hex+ |
+| `skills/901407.png` | Weight of Sin |
+| `skills/901408.png` | Vow of Silence |
+| `skills/901501.png` | Divine Shield |
+| `skills/901502.png` | Guardian Angel |
+| `skills/901503.png` | Devotion |
+| `skills/901504.png` | Salvation |

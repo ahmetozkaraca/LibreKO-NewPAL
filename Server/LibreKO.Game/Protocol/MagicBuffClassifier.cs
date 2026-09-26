@@ -78,7 +78,12 @@ internal static class MagicBuffClassifier
                 or BuffType.NpDropNoah
                 or BuffType.DivideArmor
                 or BuffType.RewardMask
-                or BuffType.MagicSpell => true,
+                or BuffType.MagicSpell
+                or BuffType.Warding
+                or BuffType.AbsorbShield
+                or BuffType.DeathWard
+                or BuffType.HealingBoost
+                or BuffType.DamageCut => true,
 
             _ => false
         };

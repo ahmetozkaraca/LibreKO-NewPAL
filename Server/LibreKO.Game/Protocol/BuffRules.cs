@@ -79,7 +79,10 @@ public sealed class BuffRules(
     private static long? Strength(BuffType buffType, MagicType4Data row) => buffType switch
     {
         BuffType.Ac or BuffType.WeaponAc => (long)(row.AcPct > 0 ? row.AcPct - NeutralPercent : 0) * short.MaxValue + row.Ac,
-        BuffType.Resistances => new[] { row.FireR, row.ColdR, row.LightningR, row.MagicR, row.PoisonR, row.DiseaseR }.Max(),
+        BuffType.Resistances or BuffType.Warding
+            => new[] { row.FireR, row.ColdR, row.LightningR, row.MagicR, row.PoisonR, row.DiseaseR }.Max(),
+        BuffType.HpMp => (long)(row.MaxHPPct > NeutralPercent ? row.MaxHPPct - NeutralPercent : 0) * short.MaxValue + row.MaxHP,
+        BuffType.AbsorbShield or BuffType.DeathWard or BuffType.HealingBoost or BuffType.DamageCut => row.SpecialAmount,
         BuffType.Stats => row.Str + row.Sta + row.Dex + row.Intel + row.Cha,
         BuffType.Damage => row.Attack,
         BuffType.AttackSpeed => row.AttackSpeed,

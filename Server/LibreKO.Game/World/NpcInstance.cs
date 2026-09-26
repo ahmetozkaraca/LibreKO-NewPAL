@@ -52,7 +52,7 @@ public class NpcInstance
         if (Hp <= 0 || DeathTimeTicks > 0 || amount <= 0)
             return 0;
 
-        var healed = Math.Min(amount, MaxHp - Hp);
+        var healed = Math.Min(Ailments.Mended(amount), MaxHp - Hp);
         if (healed <= 0)
             return 0;
 

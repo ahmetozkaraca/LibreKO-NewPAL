@@ -1,4 +1,4 @@
-namespace LibreKO.Game.World;
+﻿namespace LibreKO.Game.World;
 
 public class ActiveOverTimeEffect
 {
@@ -11,4 +11,7 @@ public class ActiveOverTimeEffect
     public long NextTickTicks { get; set; }
 
     public byte PartyStatusCode { get; set; }
+
+    public HealSlot Slot { get; set; }
+    public short Percent { get; set; }
 }

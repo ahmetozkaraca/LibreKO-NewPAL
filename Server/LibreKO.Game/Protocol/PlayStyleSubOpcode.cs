@@ -7,4 +7,5 @@ public enum PlayStyleSubOpcode : byte
     Opening = 3,
     Riposte = 4,
     CooldownReset = 5,
+    Sanctuary = 6,
 }
