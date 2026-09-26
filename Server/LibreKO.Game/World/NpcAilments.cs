@@ -3,6 +3,7 @@
 public sealed class NpcAilments
 {
     public const int NeutralPercent = 100;
+    private const int RootedPercent = 0;
 
     private long _slowUntil;
     private long _stunUntil;
@@ -10,16 +11,41 @@ public sealed class NpcAilments
     private long _armorUntil;
     private long _weakenUntil;
     private long _crippleUntil;
+    private long _rootUntil;
+    private long _markUntil;
+    private long _blindUntil;
+    private int _slowPercent = NeutralPercent;
+    private bool _rooted;
 
-    public int SpeedPercent { get; private set; } = NeutralPercent;
+    public int SpeedPercent => _rooted ? RootedPercent : _slowPercent;
+    public int DamageTakenBonus { get; private set; }
+    public int MissChance { get; private set; }
     public int ArmorPercent { get; private set; } = NeutralPercent;
     public int AttackPercent { get; private set; } = NeutralPercent;
     public int AttackSpeedPercent { get; private set; } = NeutralPercent;
 
     public void Slow(int speedPercent, long untilTicks)
     {
-        SpeedPercent = Math.Min(SpeedPercent, speedPercent);
+        _slowPercent = Math.Min(_slowPercent, speedPercent);
         _slowUntil = Math.Max(_slowUntil, untilTicks);
+    }
+
+    public void Root(long untilTicks)
+    {
+        _rooted = true;
+        _rootUntil = Math.Max(_rootUntil, untilTicks);
+    }
+
+    public void Mark(int damageTakenBonus, long untilTicks)
+    {
+        DamageTakenBonus = Math.Max(DamageTakenBonus, damageTakenBonus);
+        _markUntil = Math.Max(_markUntil, untilTicks);
+    }
+
+    public void Blind(int missChance, long untilTicks)
+    {
+        MissChance = Math.Max(MissChance, missChance);
+        _blindUntil = Math.Max(_blindUntil, untilTicks);
     }
 
     public void Stun(long untilTicks) => _stunUntil = Math.Max(_stunUntil, untilTicks);
@@ -52,10 +78,21 @@ public sealed class NpcAilments
 
     public bool IsSilenced(long nowTicks) => nowTicks < _silenceUntil;
 
+    public bool IsControlled(long nowTicks) =>
+        IsStunned(nowTicks) || IsSilenced(nowTicks)
+        || (nowTicks < _slowUntil && _slowPercent < NeutralPercent)
+        || nowTicks < _rootUntil || nowTicks < _markUntil || nowTicks < _blindUntil;
+
     public void Expire(long nowTicks)
     {
         if (nowTicks >= _slowUntil)
-            SpeedPercent = NeutralPercent;
+            _slowPercent = NeutralPercent;
+        if (nowTicks >= _rootUntil)
+            _rooted = false;
+        if (nowTicks >= _markUntil)
+            DamageTakenBonus = 0;
+        if (nowTicks >= _blindUntil)
+            MissChance = 0;
         if (nowTicks >= _armorUntil)
             ArmorPercent = NeutralPercent;
         if (nowTicks >= _weakenUntil)
@@ -67,6 +104,9 @@ public sealed class NpcAilments
     public void Clear()
     {
         _slowUntil = _stunUntil = _silenceUntil = _armorUntil = _weakenUntil = _crippleUntil = 0;
-        SpeedPercent = ArmorPercent = AttackPercent = AttackSpeedPercent = NeutralPercent;
+        _rootUntil = _markUntil = _blindUntil = 0;
+        _rooted = false;
+        DamageTakenBonus = MissChance = 0;
+        _slowPercent = ArmorPercent = AttackPercent = AttackSpeedPercent = NeutralPercent;
     }
 }

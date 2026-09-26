@@ -1,6 +1,7 @@
 ﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
+using LibreKO.Game.Catalog;
 using LibreKO.Game.Protocol.Writers;
 using LibreKO.Game.World;
 
@@ -12,6 +13,7 @@ public class MagicOverTimeService(
     ICombatLifecycleService combatLifecycleService,
     ICombatNotificationService combatNotificationService,
     IEventSystemsPacketCoordinator eventSystemsPacketCoordinator,
+    IContentCatalogSource catalogSource,
     WorldEventFanout worldEvents,
     TimeProvider timeProvider)
 {
@@ -20,6 +22,8 @@ public class MagicOverTimeService(
     private const int PercentScale = 100;
     private const int ManaDrainCasterShare = 2;
     private const byte EmptyAngerGauge = 0;
+    private const int ArmourPenetration = 2;
+    private const int ArmourSoftening = 240;
 
     private static byte AttributeToPartyStatus(byte attribute) => (byte)((MagicAttribute)attribute switch
     {
@@ -177,7 +181,9 @@ public class MagicOverTimeService(
             }
         }
 
-        var durationTotal = CalculateTickAmountForPlayer(caster, target, type3Data);
+        var durationTotal = PoisonOf(skillId) is { } poison
+            ? -PoisonDamage(caster, poison, target.Stats.TotalAc, isPlayerTarget: true)
+            : CalculateTickAmountForPlayer(caster, target, type3Data);
         ScheduleOverTimeEffect(target.ActiveOverTimeEffects, skillId, caster.CharacterId, durationTotal, type3Data.Duration);
 
         if (!isHeal && durationTotal < 0
@@ -235,7 +241,9 @@ public class MagicOverTimeService(
                 return;
         }
 
-        var durationTotal = CalculateTickAmountForNpc(caster, npc, type3Data);
+        var durationTotal = PoisonOf(skillId) is { } poison
+            ? -PoisonDamage(caster, poison, npc.EffectiveAc, isPlayerTarget: false)
+            : CalculateTickAmountForNpc(caster, npc, type3Data);
         ScheduleOverTimeEffect(npc.ActiveOverTimeEffects, skillId, caster.CharacterId, durationTotal, type3Data.Duration);
     }
 
@@ -354,6 +362,18 @@ public class MagicOverTimeService(
         }
 
         return type3Data.TimeDamage;
+    }
+
+    private CatalogCurse? PoisonOf(int skillId) =>
+        catalogSource.Current?.Skills.GetValueOrDefault(skillId)?.Curse is { Kind: CatalogCurseKind.Poison } poison
+            ? poison
+            : null;
+
+    private static int PoisonDamage(UserSession caster, CatalogCurse poison, int targetAc, bool isPlayerTarget)
+    {
+        var hitBase = MagicCombatHelper.GetSkillAttackPower(caster, isPlayerTarget) * ArmourPenetration
+            / (Math.Max(0, targetAc) + ArmourSoftening);
+        return hitBase * poison.Amount * poison.Duration / PercentScale;
     }
 
     private static void ScheduleOverTimeEffect(

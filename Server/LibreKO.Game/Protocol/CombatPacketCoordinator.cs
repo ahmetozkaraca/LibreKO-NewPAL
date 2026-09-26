@@ -21,6 +21,7 @@ public class CombatPacketCoordinator(
     IMagicItemUsageService magicItemUsageService,
     ICombatLifecycleService combatLifecycleService,
     IStealthService stealthService,
+    ICombatTactics tactics,
     InterestPolicy interestPolicy,
     WorldEventFanout worldEvents,
     TimeProvider timeProvider,
@@ -57,6 +58,7 @@ public class CombatPacketCoordinator(
             return;
         }
 
+        tactics.LeaveStealth(session);
         await stealthService.RevealAsync(session, InvisibilityType.None);
 
         var isBowAttack = CombatReach.HeldWeapon(session, gameDataService)?.IsBow() == true;
@@ -68,8 +70,8 @@ public class CombatPacketCoordinator(
 
         var reach = CombatReach.BasicAttackReach(session, gameDataService) + Reach.LatencyAllowance;
         var attackResult = sessionManager.GetByCharacterId(targetId) is { } target
-            ? await StrikePlayerAsync(session, target, reach)
-            : await StrikeNpcAsync(session, targetId, reach);
+            ? await StrikePlayerAsync(session, target, reach, isBowAttack)
+            : await StrikeNpcAsync(session, targetId, reach, isBowAttack);
 
         if (attackResult != AttackResult.Failed && isBowAttack)
             _ = await magicItemUsageService.TryConsumeArrowAsync(session);
@@ -77,7 +79,7 @@ public class CombatPacketCoordinator(
         worldEvents.Attack(session, attackResult, targetId);
     }
 
-    private async Task<AttackResult> StrikePlayerAsync(UserSession session, UserSession target, float reach)
+    private async Task<AttackResult> StrikePlayerAsync(UserSession session, UserSession target, float reach, bool isBowAttack)
     {
         if (!Reach.Within(session, target, reach + CombatReach.PlayerBodyRadius)
             || !PvpRules.CanAttackPlayer(session, target)
@@ -90,8 +92,14 @@ public class CombatPacketCoordinator(
             return AttackResult.Failed;
         }
 
-        var damage = GmMode.Taken(target, GmMode.Dealt(session, target.Hp,
-            PhysicalDamageCalculator.Calculate(session, PhysicalDefender.Of(target), gameDataService)));
+        if (tactics.Misses(session) || await tactics.TryAvoidAsync(target))
+            return AttackResult.Failed;
+
+        var blow = PhysicalDamageCalculator.Resolve(session, PhysicalDefender.Of(target), gameDataService);
+        if (blow.Evaded)
+            await tactics.NoteDodgeAsync(target);
+
+        var damage = GmMode.Taken(target, GmMode.Dealt(session, target.Hp, blow.Damage));
         var outcome = target.ApplyDamage(damage);
         if (outcome.Dealt <= 0)
             return AttackResult.Failed;
@@ -100,6 +108,8 @@ public class CombatPacketCoordinator(
 
         await combatLifecycleService.SendHpChangeAsync(target, session.CharacterId);
         await combatLifecycleService.SendPlayerTargetHpAsync(session, target, outcome.Dealt);
+        if (!isBowAttack)
+            await tactics.LeechAsync(session, outcome.Dealt);
         if (!outcome.Killed)
             return AttackResult.Succeeded;
 
@@ -107,7 +117,7 @@ public class CombatPacketCoordinator(
         return AttackResult.TargetDead;
     }
 
-    private async Task<AttackResult> StrikeNpcAsync(UserSession session, int targetId, float reach)
+    private async Task<AttackResult> StrikeNpcAsync(UserSession session, int targetId, float reach, bool isBowAttack)
     {
         var npcTarget = sessionManager.Regions.GetNpc(targetId);
         if (npcTarget == null
@@ -117,6 +127,8 @@ public class CombatPacketCoordinator(
             return AttackResult.Failed;
 
         combatLifecycleService.SetNpcAggro(npcTarget, session);
+        if (tactics.Misses(session))
+            return AttackResult.Failed;
 
         var outcome = npcTarget.ApplyDamage(GmMode.Dealt(session, npcTarget.Hp, PhysicalDamageCalculator.Calculate(
             session, PhysicalDefender.Of(npcTarget), gameDataService)));
@@ -125,6 +137,8 @@ public class CombatPacketCoordinator(
 
         npcTarget.RecordDamage(session.CharacterId, outcome.Dealt, session, id => sessionManager.GetByCharacterId(id));
         await combatLifecycleService.SendNpcTargetHpAsync(session, npcTarget, outcome.Dealt);
+        if (!isBowAttack)
+            await tactics.LeechAsync(session, outcome.Dealt);
         if (!outcome.Killed)
             return AttackResult.Succeeded;
 

@@ -13,6 +13,7 @@ public class MagicMeleeService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
     ICombatLifecycleService combatLifecycleService,
+    ICombatTactics tactics,
     IOptions<GameServerSettings> settings,
     WorldEventFanout worldEvents,
     TimeProvider timeProvider,
@@ -20,9 +21,10 @@ public class MagicMeleeService(
 {
 
     private const float AreaReach = 6f;
+    private const short NoOpening = 0;
     private const short AreaStruckFlag = 1;
 
-    public async Task ExecuteAsync(
+    public async Task<bool> ExecuteAsync(
         UserSession caster, MagicData magic, int skillId, int targetId, int[] data, MagicCharge charge)
     {
         if (!MagicTypeLookup.TryResolve(gameDataService.MagicType1Table, magic, skillId, out var type1Data))
@@ -30,7 +32,7 @@ public class MagicMeleeService(
             logger.LogWarning("Type1 TryResolve FAILED: {Name} skill={SkillId} etc={Etc} tableCount={Count}",
                 caster.Name, skillId, magic.Etc, gameDataService.MagicType1Table.Count);
             await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
-            return;
+            return false;
         }
 
         int finalDamage;
@@ -39,7 +41,7 @@ public class MagicMeleeService(
             if (type1Data.HitType != 0 || !await charge.TryPayAsync())
             {
                 await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
-                return;
+                return false;
             }
 
             finalDamage = await StrikeAreaAsync(caster, type1Data, data);
@@ -54,10 +56,12 @@ public class MagicMeleeService(
                 if (!PvpRules.CanAttackPlayer(caster, target) || !await charge.TryPayAsync())
                 {
                     await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
-                    return;
+                    return false;
                 }
 
-                finalDamage = await StrikePlayerAsync(caster, type1Data, target);
+                var opening = tactics.ClaimOpening(caster, skillId, target);
+                finalDamage = await StrikePlayerAsync(caster, type1Data, target, opening.Hit);
+                await tactics.ReportOpeningAsync(caster, targetId, opening);
             }
             else
             {
@@ -69,21 +73,24 @@ public class MagicMeleeService(
                         caster.Name, skillId, targetId,
                         npcTarget != null, npcTarget?.IsAlive, npcTarget?.IsAttackable);
                     await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
-                    return;
+                    return false;
                 }
 
                 if (!await charge.TryPayAsync())
                 {
                     await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
-                    return;
+                    return false;
                 }
 
-                finalDamage = await StrikeNpcAsync(caster, type1Data, npcTarget);
+                var opening = tactics.ClaimOpening(caster, skillId, npcTarget);
+                finalDamage = await StrikeNpcAsync(caster, type1Data, npcTarget, opening.Hit);
+                await tactics.ReportOpeningAsync(caster, targetId, opening);
             }
         }
 
         data[3] = (short)(finalDamage == 0 ? -100 : 0);
         worldEvents.Magic(caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, targetId, data);
+        return finalDamage > 0;
     }
 
     private async Task<int> StrikeAreaAsync(UserSession caster, MagicType1Data type1Data, int[] data)
@@ -99,7 +106,7 @@ public class MagicMeleeService(
                 continue;
             if (!WithinReach(npc.X, npc.Z, centreX, centreZ, reachSq))
                 continue;
-            total += await StrikeNpcAsync(caster, type1Data, npc);
+            total += await StrikeNpcAsync(caster, type1Data, npc, NoOpening);
         }
 
         var struck = new HashSet<int>();
@@ -115,7 +122,7 @@ public class MagicMeleeService(
         foreach (var victim in victims)
         {
             if (PvpRules.CanAttackPlayer(caster, victim))
-                total += await StrikePlayerAsync(caster, type1Data, victim);
+                total += await StrikePlayerAsync(caster, type1Data, victim, NoOpening);
         }
 
         return total;
@@ -128,14 +135,20 @@ public class MagicMeleeService(
         return dx * dx + dz * dz <= reachSq;
     }
 
-    private async Task<int> StrikePlayerAsync(UserSession caster, MagicType1Data type1Data, UserSession target)
+    private async Task<int> StrikePlayerAsync(UserSession caster, MagicType1Data type1Data, UserSession target, short openingHit)
     {
-        var finalDamage = CalculateMeleeDamage(
+        if (tactics.Misses(caster) || await tactics.TryAvoidAsync(target))
+            return 0;
+
+        var (finalDamage, evaded) = CalculateMeleeDamage(
             caster,
             type1Data,
             target.Stats.TotalAc,
             target.Stats.TotalEvasionrate,
-            isPlayerTarget: true);
+            isPlayerTarget: true,
+            openingHit);
+        if (evaded)
+            await tactics.NoteDodgeAsync(target);
         if (finalDamage > 0)
             finalDamage = CombatUtils.ApplyWeaponTypeResistance(finalDamage, caster, target, gameDataService);
         if (!target.BlockPhysical)
@@ -148,6 +161,7 @@ public class MagicMeleeService(
             target.CombatActions.LastHitTicks = timeProvider.GetUtcNow().UtcTicks;
             await combatLifecycleService.SendHpChangeAsync(target);
             await combatLifecycleService.SendPlayerTargetHpAsync(caster, target, outcome.Dealt);
+            await tactics.LeechAsync(caster, outcome.Dealt);
         }
 
         if (outcome.Killed)
@@ -156,15 +170,19 @@ public class MagicMeleeService(
         return outcome.Dealt;
     }
 
-    private async Task<int> StrikeNpcAsync(UserSession caster, MagicType1Data type1Data, NpcInstance npcTarget)
+    private async Task<int> StrikeNpcAsync(UserSession caster, MagicType1Data type1Data, NpcInstance npcTarget, short openingHit)
     {
         combatLifecycleService.SetNpcAggro(npcTarget, caster);
-        var finalDamage = CalculateMeleeDamage(
+        if (tactics.Misses(caster))
+            return 0;
+
+        var (finalDamage, _) = CalculateMeleeDamage(
             caster,
             type1Data,
             npcTarget.EffectiveAc,
             Math.Max(1f, npcTarget.EvadeRate),
-            isPlayerTarget: false);
+            isPlayerTarget: false,
+            openingHit);
         finalDamage += type1Data.AddDamage;
         var outcome = npcTarget.ApplyDamage(
             GmMode.Dealt(caster, npcTarget.Hp, Math.Min(finalDamage, CombatUtils.MaxDamage)));
@@ -172,6 +190,7 @@ public class MagicMeleeService(
         {
             npcTarget.RecordDamage(caster.CharacterId, outcome.Dealt, caster, id => sessionManager.GetByCharacterId(id));
             await combatLifecycleService.SendNpcTargetHpAsync(caster, npcTarget, outcome.Dealt);
+            await tactics.LeechAsync(caster, outcome.Dealt);
         }
 
         if (outcome.Killed)
@@ -190,12 +209,13 @@ public class MagicMeleeService(
                 ? WarZoneBonusDivisor
                 : PeaceZoneBonusDivisor);
 
-    private static int CalculateMeleeDamage(
+    private static (int Damage, bool Evaded) CalculateMeleeDamage(
         UserSession caster,
         MagicType1Data type1Data,
         int targetAc,
         float targetEvasion,
-        bool isPlayerTarget)
+        bool isPlayerTarget,
+        short openingHit)
     {
         targetAc = Math.Max(0, targetAc);
         var tempAp = MagicCombatHelper.GetSkillAttackPower(caster, isPlayerTarget);
@@ -213,10 +233,10 @@ public class MagicMeleeService(
         }
 
         if (result == AttackHitResult.Fail)
-            return 0;
+            return (0, type1Data.HitType == 0);
 
-        var tempHit = (int)(tempHitB * (type1Data.Hit / 100.0f));
+        var tempHit = (int)(tempHitB * ((type1Data.Hit + openingHit) / 100.0f));
         var random = Random.Shared.Next(0, Math.Max(1, tempHit));
-        return (int)(tempHit + 0.3f * random + 0.99f);
+        return ((int)(tempHit + 0.3f * random + 0.99f), false);
     }
 }

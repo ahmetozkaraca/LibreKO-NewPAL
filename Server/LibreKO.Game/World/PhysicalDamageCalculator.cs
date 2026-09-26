@@ -31,6 +31,8 @@ public readonly record struct PhysicalDefender(
         default);
 }
 
+public readonly record struct PhysicalBlow(int Damage, bool Evaded);
+
 public static class PhysicalDamageCalculator
 {
     private const float BaseDamageShare = 0.85f;
@@ -64,10 +66,14 @@ public static class PhysicalDamageCalculator
     }
 
     public static int Calculate(
+        UserSession attacker, PhysicalDefender defender, IGameDataService gameData) =>
+        Resolve(attacker, defender, gameData).Damage;
+
+    public static PhysicalBlow Resolve(
         UserSession attacker, PhysicalDefender defender, IGameDataService gameData)
     {
         if (defender.BlocksPhysical)
-            return 0;
+            return default;
 
         var armour = Math.Max(0, defender.Armour);
         var attackPower = attacker.Stats.TotalHit * attacker.AttackAmount;
@@ -78,11 +84,11 @@ public static class PhysicalDamageCalculator
 
         var hitBase = attackPower * ArmourPenetration / (armour + ArmourSoftening);
         if (hitBase <= 0)
-            return 0;
+            return default;
 
         var rate = attacker.Stats.TotalHitrate / Math.Max(1f, defender.EvasionRate) + 1f;
         if (CombatUtils.GetHitRate(rate) == AttackHitResult.Fail)
-            return 0;
+            return new PhysicalBlow(0, Evaded: true);
 
         var damage = (int)(BaseDamageShare * hitBase
             + RandomDamageShare * Random.Shared.Next(0, hitBase + 1));
@@ -95,7 +101,7 @@ public static class PhysicalDamageCalculator
         }
 
         damage = Math.Max(MinimumLandedDamage, damage);
-        return Math.Clamp(ZoneDamage(attacker.ZoneId, damage), 0, CombatUtils.MaxDamage);
+        return new PhysicalBlow(Math.Clamp(ZoneDamage(attacker.ZoneId, damage), 0, CombatUtils.MaxDamage), Evaded: false);
     }
 
     private static int ZoneDamage(byte zoneId, int damage) => zoneId switch

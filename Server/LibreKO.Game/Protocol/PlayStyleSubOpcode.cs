@@ -4,4 +4,7 @@ public enum PlayStyleSubOpcode : byte
 {
     Layout = 1,
     State = 2,
+    Opening = 3,
+    Riposte = 4,
+    CooldownReset = 5,
 }

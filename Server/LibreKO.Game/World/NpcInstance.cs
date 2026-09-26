@@ -41,7 +41,7 @@ public class NpcInstance
         if (Hp <= 0 || DeathTimeTicks > 0 || amount <= 0)
             return DamageOutcome.None;
 
-        var dealt = Math.Min(amount, Hp);
+        var dealt = Math.Min(amount * (NpcAilments.NeutralPercent + Ailments.DamageTakenBonus) / NpcAilments.NeutralPercent, Hp);
         Hp -= dealt;
         return new DamageOutcome(dealt, Hp <= 0);
     }

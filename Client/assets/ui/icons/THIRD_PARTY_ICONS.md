@@ -103,3 +103,39 @@ drawn as a single filled silhouette so it survives being tinted and scaled to 20
 | `skills/900403.png` | Berserker |
 | `skills/900404.png` | Might+ |
 | `skills/900405.png` | Wall Of Iron |
+| `skills/900501.png` | Stab |
+| `skills/900502.png` | Jab |
+| `skills/900503.png` | Jab+ |
+| `skills/900504.png` | Pierce |
+| `skills/900505.png` | Thrust |
+| `skills/900506.png` | Thrust+ |
+| `skills/900507.png` | Cut |
+| `skills/900508.png` | Spike |
+| `skills/900509.png` | Bloody Beast |
+| `skills/900510.png` | Critical Point |
+| `skills/900601.png` | Shadow Step |
+| `skills/900602.png` | Crippling Arrow |
+| `skills/900603.png` | Poison Arrow |
+| `skills/900604.png` | Shock Arrow |
+| `skills/900605.png` | Hunter's Mark |
+| `skills/900606.png` | Silencing Arrow |
+| `skills/900607.png` | Pinning Shot |
+| `skills/900608.png` | Blinding Strafe |
+| `skills/900701.png` | Hide |
+| `skills/900702.png` | Light Feet |
+| `skills/900703.png` | Evade |
+| `skills/900704.png` | Cat's Eyes |
+| `skills/900705.png` | Parry |
+| `skills/900706.png` | Blood Drain |
+| `skills/900707.png` | Tumble |
+| `skills/900708.png` | Light Feet+ |
+| `skills/900709.png` | Stealth |
+| `skills/900710.png` | Evade+ |
+| `skills/900711.png` | Lupine Eyes |
+| `skills/900712.png` | Parry+ |
+| `skills/900713.png` | Vampiric Touch |
+| `skills/900801.png` | Precision |
+| `skills/900802.png` | Hunter's Instinct |
+| `skills/900803.png` | Killing Intent |
+| `skills/900804.png` | Precision+ |
+| `skills/900805.png` | Vanish |

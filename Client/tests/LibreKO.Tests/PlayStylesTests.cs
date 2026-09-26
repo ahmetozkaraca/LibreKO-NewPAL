@@ -117,7 +117,7 @@ public class PlayStylesTests
     {
         var skill = new SkillData.Skill { Id = Hash, Name = "Hinder", Desc = "[Passive]", Msp = 0, Recast = 0, UseItem = 379059000, NeedItem = 379059000 };
 
-        skill.ApplyServerValues(4, 30, 300, 20, 2, 100, 101007, 0, "", "Raises your defense.");
+        skill.ApplyServerValues(new SkillData.ServerValues(4, 0, 0, 9, 30, 300, 20, 2, 100, 101007, 0), "", "Raises your defense.");
 
         Assert.Equal("Hinder", skill.Name);
         Assert.Equal("Raises your defense.", skill.Desc);
@@ -153,10 +153,63 @@ public class PlayStylesTests
         var skill = new SkillData.Skill { Id = legCutting, Type1 = MagicType.Melee };
         styles.ApplyLayout(new[] { new PlayStyles.Entry(legCutting, PlayStyles.Page.Foreign, 0, 1, PlayStyles.Side.Any, legCutting) });
 
-        skill.ApplyServerValues(MagicType.Buff, 0, 0, 6, BuffKind.Speed, slowed, legCutting, 0, "", "");
+        skill.ApplyServerValues(new SkillData.ServerValues(MagicType.Buff, 0, 0, 0, 0, 0, 6, BuffKind.Speed, slowed, legCutting, 0), "", "");
 
         Assert.Equal(slowed, skill.MoveSpeedPercent);
         Assert.Empty(styles.Pages());
+    }
+
+    [Fact]
+    public void AnArrowThatPinsStopsMovementAndTheServerSetsItsCastAndWeapon()
+    {
+        const int pinningShot = 107550, noSpeed = 0, instant = 0, anyWeapon = 9, retailCast = 13;
+        var skill = new SkillData.Skill { Id = pinningShot, Type1 = MagicType.Ranged, Cast = retailCast, ItemGroup = 7 };
+
+        skill.ApplyServerValues(new SkillData.ServerValues(
+            MagicType.Ranged, MagicType.Buff, instant, anyWeapon, 0, 0, 2, BuffKind.Freeze, noSpeed, pinningShot, 0), "Pinning Shot", "");
+
+        Assert.True(skill.CursesOnHit);
+        Assert.Equal(BuffKind.StoppedPercent, skill.MoveSpeedPercent);
+        Assert.Equal(instant, skill.Cast);
+        Assert.Equal(anyWeapon, skill.ItemGroup);
+    }
+
+    [Theory]
+    [InlineData(6, true)]
+    [InlineData(1, false)]
+    public void OnlyAPoisonRidingOnAHitCountsAsPoison(int attribute, bool poisons)
+    {
+        var skill = new SkillData.Skill { Type1 = MagicType.Ranged, Type2 = MagicType.DotHeal, Attribute = attribute };
+
+        Assert.Equal(poisons, skill.PoisonsOnHit);
+    }
+
+    [Theory]
+    [InlineData(PlayStyles.Stance.Dagger, PlayStyles.StanceNeed.Dagger, true)]
+    [InlineData(PlayStyles.Stance.Bow, PlayStyles.StanceNeed.Dagger, false)]
+    [InlineData(PlayStyles.Stance.Bow, PlayStyles.StanceNeed.Bow, true)]
+    [InlineData(PlayStyles.Stance.Dagger | PlayStyles.Stance.Shield, PlayStyles.StanceNeed.Shield, true)]
+    [InlineData(PlayStyles.Stance.Dagger, PlayStyles.StanceNeed.Shield, false)]
+    [InlineData(PlayStyles.Stance.None, PlayStyles.StanceNeed.Any, true)]
+    public void ASkillWaitsForTheStanceItNeeds(PlayStyles.Stance held, PlayStyles.StanceNeed need, bool usable)
+    {
+        const int assassin = 3, bothRogueStyles = 0b11, stab = 102005;
+        var styles = new PlayStyles();
+        styles.ApplyLayout(new[] { new PlayStyles.Entry(stab, PlayStyles.Page.Style, assassin, 1, PlayStyles.Side.Right, stab, need) });
+
+        styles.ApplyState(assassin, bothRogueStyles, held);
+
+        Assert.True(styles.TryGet(stab, out var entry));
+        Assert.Equal(usable, styles.IsUsable(entry));
+    }
+
+    [Fact]
+    public void TheRoguesSecondPageIsUtilityAndOpeningsAreCounted()
+    {
+        const int utility = 4;
+        Assert.Equal("Utility", PlayStyles.StyleName(utility));
+        Assert.Equal("Opening", PlayStyles.OpeningText(1));
+        Assert.Equal("Opening x3", PlayStyles.OpeningText(3));
     }
 
     [Fact]

@@ -47,6 +47,8 @@ public static class BuffKind
     public const int AttackSpeed = 5;
     public const int Speed = 6;
     public const int Freeze = 22;
+    public const int Blind = 21;
+    public const int Mark = 26;
     public const int TripleAcHalfSpeed = 28;
     public const int Speed2 = 40;
     public const int Stun = 47;

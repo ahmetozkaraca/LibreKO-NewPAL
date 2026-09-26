@@ -96,13 +96,19 @@ public partial class World
     }
 
     private static string? CurseLabel(SkillData.Skill s) =>
-        s.Type1 != MagicType.Buff || !s.IsEnemy ? null : s.BuffType switch
+        !s.IsEnemy ? null
+        : s.PoisonsOnHit ? "Poisoned"
+        : s.Type1 != MagicType.Buff && !s.CursesOnHit ? null
+        : s.BuffType switch
         {
             BuffKind.Stun => "Stunned",
             BuffKind.Silence => "Silenced",
             BuffKind.ArmorBreak => "Armor broken",
             BuffKind.Weaken => "Weakened",
             BuffKind.AttackSpeed => "Crippled",
+            BuffKind.Blind => "Blinded",
+            BuffKind.Mark => "Marked",
+            BuffKind.Freeze when s.MoveSpeedPercent == BuffKind.StoppedPercent => "Pinned",
             _ when s.MoveSpeedPercent < BuffKind.NeutralPercent => "Slowed",
             _ => null,
         };
@@ -119,7 +125,7 @@ public partial class World
     {
         if (_buffPanel == null || targetId != _myId || duration <= 0) return;
         if (s.Type1 is not (MagicType.Buff or MagicType.DotHeal or MagicType.Stealth
-            or MagicType.Transform)) return;
+            or MagicType.Transform) && !s.CursesOnHit && !s.PoisonsOnHit) return;
         AddBuffChip(s, Now() + duration);
     }
 

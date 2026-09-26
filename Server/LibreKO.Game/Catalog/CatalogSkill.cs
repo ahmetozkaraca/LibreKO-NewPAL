@@ -26,6 +26,18 @@ public enum CatalogCurseKind : byte
     ArmorBreak = 3,
     Weaken = 4,
     Cripple = 5,
+    Poison = 6,
+    Mark = 7,
+    Root = 8,
+    Blind = 9,
+}
+
+public enum CatalogStance : byte
+{
+    Any = 0,
+    Dagger = 1,
+    Bow = 2,
+    Shield = 3,
 }
 
 public enum CatalogSide : byte
@@ -63,7 +75,19 @@ public sealed record CatalogBuff(
     short? Resist = null,
     short? Speed = null,
     short? AttackSpeed = null,
-    bool Party = false);
+    bool Party = false,
+    short? Dex = null,
+    short? Evasion = null,
+    short? Lifesteal = null,
+    bool Parry = false,
+    bool Riposte = false,
+    string? Resets = null,
+    bool Exposes = false);
+
+public sealed record CatalogStealth(
+    short Duration,
+    bool Party = false,
+    bool Vanish = false);
 
 public sealed record CatalogSkill(
     int Id,
@@ -84,6 +108,10 @@ public sealed record CatalogSkill(
     string? CooldownGroup = null,
     short? Dash = null,
     bool Cleanse = false,
+    CatalogStance Stance = CatalogStance.Any,
+    bool Finisher = false,
+    short? Leap = null,
+    CatalogStealth? Stealth = null,
     string? Name = null)
 {
     public bool IsOpenTo(short classId) => Class switch
@@ -97,5 +125,10 @@ public sealed record CatalogSkill(
     };
 
     public bool IsTuned =>
-        Msp != null || Cooldown != null || Buff != null || Strike != null || Curse != null || Dash != null;
+        Msp != null || Cooldown != null || Buff != null || Strike != null || Curse != null || Dash != null
+        || Leap != null || Stealth != null;
+
+    public bool Shoots => Strike != null && Stance == CatalogStance.Bow;
+
+    public bool Steps => Dash != null && Curse == null;
 }

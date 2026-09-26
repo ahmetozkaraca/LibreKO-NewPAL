@@ -170,6 +170,13 @@ public sealed class ContentCatalog
                     $"Chain {chain.Key} in {SkillsFile} mixes pages, classes or styles, or repeats a level.");
         }
 
+        foreach (var skill in skills.Values.Where(skill => skill.Buff?.Resets != null))
+        {
+            if (!skills.Values.Any(other => other.Chain == skill.Buff!.Resets))
+                throw new InvalidOperationException(
+                    $"Skill {skill.Id} in {SkillsFile} resets chain {skill.Buff!.Resets}, which no skill belongs to.");
+        }
+
         return skills;
     }
 
@@ -181,12 +188,26 @@ public sealed class ContentCatalog
         if (skill.Strike is { } strike && (strike.Hit < 0 || strike.TrueDamage < 0))
             return false;
 
-        if (skill.Dash is { } dash && (dash <= 0 || skill.Curse == null))
+        if (skill.Finisher && (skill.Strike == null || skill.Shoots))
+            return false;
+
+        if (skill.Dash is { } dash && (dash <= 0 || skill.Buff != null || skill.Strike != null))
+            return false;
+
+        if (skill.Leap is { } leap
+            && (leap <= 0 || skill.Buff != null || skill.Strike != null || skill.Curse != null || skill.Dash != null))
+            return false;
+
+        if (skill.Stealth is { } stealth
+            && (stealth.Duration <= 0 || skill.Buff != null || skill.Strike != null || skill.Curse != null
+                || skill.Dash != null || skill.Leap != null))
             return false;
 
         return skill.Curse is not { } curse
             || (curse.Duration > 0
-                && (curse.Kind is CatalogCurseKind.Stun or CatalogCurseKind.Silence || curse.Amount is > 0 and < 100));
+                && (curse.Kind is CatalogCurseKind.Stun or CatalogCurseKind.Silence or CatalogCurseKind.Root
+                    || curse.Amount is > 0 and < 100)
+                && (curse.Kind != CatalogCurseKind.Poison || skill.Strike != null));
     }
 
     private static Dictionary<int, int> LoadRemap(string directory, HashSet<int> itemIds)

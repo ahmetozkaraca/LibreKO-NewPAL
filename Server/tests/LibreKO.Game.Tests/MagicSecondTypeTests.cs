@@ -60,10 +60,27 @@ public class MagicSecondTypeTests
         await combat.DidNotReceiveWithAnyArgs().ExecuteAsync(default!, default!, 0, 0, 0, default!, default!);
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public async Task AnArrowsCurseLandsOnlyWithTheArrow(bool hit, int curses)
+    {
+        var tactics = Substitute.For<ICombatTactics>();
+        tactics.RidesOnHit(SkillId).Returns(true);
+        var (execution, combat, status, _) = CreateExecutionService(tactics);
+        var magic = new MagicData { Id = SkillId, Type1 = 1, Type2 = 4 };
+        combat.ExecuteAsync(default!, default!, default, default, default, default!, default!).ReturnsForAnyArgs(hit);
+
+        await execution.ExecuteAsync(null!, magic, SkillId, TargetId, new int[7], MagicCharge.Prepaid);
+
+        await status.Received(curses).ExecuteAsync(
+            Arg.Any<UserSession>(), magic, MagicSkillType.Buff, SkillId, TargetId, Arg.Any<int[]>(), Arg.Any<MagicCharge>());
+    }
+
     private static (IMagicExecutionService Execution,
                     IMagicCombatEffectService Combat,
                     IMagicStatusEffectService Status,
-                    IMagicMovementEffectService Movement) CreateExecutionService()
+                    IMagicMovementEffectService Movement) CreateExecutionService(ICombatTactics? tactics = null)
     {
         var combat = Substitute.For<IMagicCombatEffectService>();
         var status = Substitute.For<IMagicStatusEffectService>();
@@ -83,7 +100,8 @@ public class MagicSecondTypeTests
             combat,
             status,
             movement,
-            Substitute.For<IStealthService>());
+            Substitute.For<IStealthService>(),
+            tactics ?? Substitute.For<ICombatTactics>());
 
         return (execution, combat, status, movement);
     }

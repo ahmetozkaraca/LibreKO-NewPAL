@@ -265,7 +265,7 @@ public sealed class CharacterMigrationTests : GameTestBase, IDisposable
         Directory.CreateDirectory(items);
         File.WriteAllText(Path.Combine(items, "Items.json"),
             $"[{{ \"Id\": {KeptSword}, \"Style\": \"WarriorDefence\", \"Tier\": 1 }}, {{ \"Id\": {KeptPotion} }}, " +
-            $"{{ \"Id\": {KeptShield}, \"Tier\": 1 }}, {{ \"Id\": {KeptBow}, \"Style\": \"RogueArcher\", \"Tier\": 1 }}]");
+            $"{{ \"Id\": {KeptShield}, \"Tier\": 1 }}, {{ \"Id\": {KeptBow}, \"Style\": \"RogueAssassin\", \"Tier\": 1 }}]");
         File.WriteAllText(Path.Combine(_catalogRoot, ContentCatalog.RemapFile),
             $"[{{ \"From\": {RetiredSword}, \"To\": {KeptSword} }}, {{ \"From\": {RetiredCostume}, \"To\": 0 }}]");
         File.WriteAllText(Path.Combine(_catalogRoot, ContentCatalog.SkillsFile),

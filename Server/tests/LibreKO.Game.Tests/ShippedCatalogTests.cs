@@ -48,7 +48,7 @@ public class ShippedCatalogTests
     [Fact]
     public void EveryStyleHasAWeaponAtTheFirstTier()
     {
-        foreach (var style in Enum.GetValues<WeaponStyle>().Where(style => style != WeaponStyle.None))
+        foreach (var style in Enum.GetValues<WeaponStyle>().Where(style => style != WeaponStyle.None && style.GateOf() == StyleGate.Wielded))
         {
             Catalog.WeaponStyles
                 .Where(pair => pair.Value == style)

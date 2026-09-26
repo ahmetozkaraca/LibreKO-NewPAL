@@ -10,16 +10,17 @@ public class MagicRangedService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
     ICombatLifecycleService combatLifecycleService,
+    ICombatTactics tactics,
     WorldEventFanout worldEvents,
     TimeProvider timeProvider)
 {
-    public async Task ExecuteAsync(
+    public async Task<bool> ExecuteAsync(
         UserSession caster, MagicData magic, int skillId, int targetId, int[] data, MagicCharge charge)
     {
         if (!MagicTypeLookup.TryResolve(gameDataService.MagicType2Table, magic, skillId, out var type2Data))
         {
             await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
-            return;
+            return false;
         }
 
         var finalDamage = 0;
@@ -29,15 +30,19 @@ public class MagicRangedService(
             if (!PvpRules.CanAttackPlayer(caster, target) || !await charge.TryPayAsync())
             {
                 await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
-                return;
+                return false;
             }
 
-            var damage = CalculateRangedDamage(
-                caster,
-                type2Data,
-                target.Stats.TotalAc,
-                target.Stats.TotalEvasionrate,
-                isPlayerTarget: true);
+            var (damage, evaded) = tactics.Misses(caster) || await tactics.TryAvoidAsync(target)
+                ? (0, false)
+                : CalculateRangedDamage(
+                    caster,
+                    type2Data,
+                    target.Stats.TotalAc,
+                    target.Stats.TotalEvasionrate,
+                    isPlayerTarget: true);
+            if (evaded)
+                await tactics.NoteDodgeAsync(target);
             if (damage > 0)
                 damage = CombatUtils.ApplyWeaponTypeResistance(damage, caster, target, gameDataService);
 
@@ -60,28 +65,30 @@ public class MagicRangedService(
             if (npcTarget != null && npcTarget.IsAlive && !NpcHostility.IsAttackableBy(npcTarget, caster))
             {
                 await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
-                return;
+                return false;
             }
 
             if (npcTarget == null || !npcTarget.IsAlive || npcTarget.ZoneId != caster.ZoneId)
             {
                 Echo(caster, skillId, targetId, data, 0);
-                return;
+                return false;
             }
 
             if (!await charge.TryPayAsync())
             {
                 await MagicCombatHelper.SendMagicFailAsync(caster, skillId);
-                return;
+                return false;
             }
 
             combatLifecycleService.SetNpcAggro(npcTarget, caster);
-            var damage = CalculateRangedDamage(
-                caster,
-                type2Data,
-                npcTarget.EffectiveAc,
-                Math.Max(1f, npcTarget.EvadeRate),
-                isPlayerTarget: false);
+            var (damage, _) = tactics.Misses(caster)
+                ? (0, false)
+                : CalculateRangedDamage(
+                    caster,
+                    type2Data,
+                    npcTarget.EffectiveAc,
+                    Math.Max(1f, npcTarget.EvadeRate),
+                    isPlayerTarget: false);
             var outcome = npcTarget.ApplyDamage(
                 GmMode.Dealt(caster, npcTarget.Hp, Math.Min(damage, CombatUtils.MaxDamage)));
             finalDamage = outcome.Dealt;
@@ -96,6 +103,7 @@ public class MagicRangedService(
         }
 
         Echo(caster, skillId, targetId, data, finalDamage);
+        return finalDamage > 0;
     }
 
     private void Echo(UserSession caster, int skillId, int targetId, int[] data, int finalDamage)
@@ -104,7 +112,7 @@ public class MagicRangedService(
         worldEvents.Magic(caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, targetId, data);
     }
 
-    private static int CalculateRangedDamage(
+    private static (int Damage, bool Evaded) CalculateRangedDamage(
         UserSession caster,
         MagicType2Data type2Data,
         int targetAc,
@@ -127,13 +135,13 @@ public class MagicRangedService(
         }
 
         if (result == AttackHitResult.Fail)
-            return 0;
+            return (0, type2Data.HitType == 0);
 
         var tempHit = type2Data.HitType == 1
             ? (int)(tempAp * (type2Data.AddDamage / 100.0f) / MagicCombatHelper.PercentScale)
             : (int)(tempHitB * (type2Data.AddDamage / 100.0f));
 
         var random = Random.Shared.Next(0, Math.Max(1, tempHit));
-        return (int)(tempHit * 0.6f + random + 0.99f);
+        return ((int)(tempHit * 0.6f + random + 0.99f), false);
     }
 }

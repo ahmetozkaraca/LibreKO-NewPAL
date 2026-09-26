@@ -24,6 +24,7 @@ public class NpcAiCombatService(
     INpcAiMagicService npcAiMagicService,
     INpcAiDeathService npcAiDeathService,
     ICombatNotificationService combatNotificationService,
+    ICombatTactics tactics,
     TimeProvider timeProvider,
     ILogger<NpcAiCombatService> logger) : INpcAiCombatService
 {
@@ -133,7 +134,8 @@ public class NpcAiCombatService(
             npc.Attack2,
             npc.HitRate);
 
-        if (!target.BlockPhysical)
+        var avoided = tactics.Misses(npc) || await tactics.TryAvoidAsync(target);
+        if (!avoided && !target.BlockPhysical)
         {
             var totalHit = npc.Ailments.Weakened(npc.Attack1 > 0 ? npc.Attack1 : npc.Attack2);
             if (totalHit > 0)
@@ -201,6 +203,7 @@ public class NpcAiCombatService(
                     }
                     else
                     {
+                        await tactics.NoteDodgeAsync(target);
                         logger.LogDebug(
                             "NPC physical attack missed: npc={NpcId}/{UniqueId} npcName=\"{NpcName}\" target={TargetId}/{TargetName} totalHit={TotalHit} tempAc={TempAc} hitBase={HitBase} hitRateRatio={HitRateRatio}",
                             npc.NpcId,
