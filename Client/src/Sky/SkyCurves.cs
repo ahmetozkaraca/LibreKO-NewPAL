@@ -67,7 +67,7 @@ public static class SkyCurves
     public const float BoltGapRange = 9f;
 
     public static readonly Color SunBlockColor = new(0.74f, 0.80f, 0.93f);
-    public static readonly Color NightFill = new(0.20f, 0.26f, 0.42f);
+    public static readonly Color NightFill = new(0.40f, 0.46f, 0.62f);
     public static readonly Color DayFill = new(0.62f, 0.64f, 0.68f);
     public static readonly Color GoldHorizon = new(0.95f, 0.45f, 0.18f);
     public static readonly Color NightFogAlbedo = new(0.16f, 0.18f, 0.24f);
