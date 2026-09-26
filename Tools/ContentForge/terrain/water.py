@@ -17,6 +17,18 @@ def patch(tex, cols, rows, level, verts):
                       for v in verts]}
 
 
+def runs(mask):
+    """Index ranges of consecutive True entries."""
+    out, start = [], None
+    for i, m in enumerate(list(mask) + [False]):
+        if m and start is None:
+            start = i
+        elif not m and start is not None:
+            out.append(np.arange(start, i))
+            start = None
+    return [r for r in out if len(r) >= 2]
+
+
 def build(hf):
     out = []
     if hf.level is None:
@@ -28,10 +40,15 @@ def build(hf):
         tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-6)
         nrm = np.stack([-tan[:, 1], tan[:, 0]], axis=1)
         off = r["hw"] + RIVER_PAD
-        verts = []
-        for p, n in zip(pts, nrm):
-            verts += [p - n * off, p + n * off]
-        out.append(patch(RIVER_TEX, 2, len(pts), lvl, verts))
+        in_lake = np.zeros(len(pts), dtype=bool)
+        for lk in hf.lakes:
+            if not lk["frozen"]:
+                in_lake |= hf.g.sample(lk["sd"], pts[:, 0], pts[:, 1]) < 0.0
+        for run in runs(~in_lake):
+            verts = []
+            for p, n in zip(pts[run], nrm[run]):
+                verts += [p - n * off, p + n * off]
+            out.append(patch(RIVER_TEX, 2, len(run), lvl, verts))
     for lk in hf.lakes:
         if lk["frozen"]:
             continue

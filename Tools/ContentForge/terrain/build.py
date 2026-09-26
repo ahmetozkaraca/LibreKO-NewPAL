@@ -16,7 +16,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from terrain import checks, design, ground, preview, textures, water  # noqa: E402
+from terrain import checks, design, fxplace, ground, preview, textures, water  # noqa: E402
 from terrain.collide import Collision  # noqa: E402
 from terrain.heights import HeightField  # noqa: E402
 from terrain.layout import Layout  # noqa: E402
@@ -79,7 +79,7 @@ def build_zone(zone, colors, preview_dir):
         {"texture": n, "scale": textures.scale(n), "color": colors[n]} for n in names]})
     write_json(os.path.join(out, "water.json"), water.build(hf))
     write_json(os.path.join(out, "placements.json"), lay.pl.items)
-    write_json(os.path.join(out, "fx_placements.json"), [])
+    write_json(os.path.join(out, "fx_placements.json"), fxplace.build(hf, lay.pl.items))
     tris = coll.write(os.path.join(out, "collision.bin"))
     keep_import(os.path.join(out, "collision.bin"))
     if preview_dir:

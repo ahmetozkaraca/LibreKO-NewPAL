@@ -20,6 +20,14 @@ public class OriginalFxContentTests
 
     private static readonly int[] CodeFxIds = { 13042, 13080, 30732, 32160 };
 
+    private static readonly string[] AmbientEffects =
+    {
+        "o_amb_campfire", "o_amb_warpstone", "o_amb_portal", "o_amb_waterfall", "o_amb_lava", "o_amb_torch",
+    };
+
+    private const string OriginalZonePattern = "zone_*";
+    private const string FxPlacementFile = "fx_placements.json";
+
     private static string RepoRoot([CallerFilePath] string source = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "..", "..", ".."));
 
@@ -134,6 +142,40 @@ public class OriginalFxContentTests
             Assert.True(ids.TryGetValue(id, out var name), $"fx id {id}");
             Assert.True(EffectExists(name!), name);
         }
+    }
+
+    [Fact]
+    public void AmbientEffectsParseAndKeepRunning()
+    {
+        foreach (var name in AmbientEffects)
+        {
+            Assert.True(EffectExists(name), name);
+            var def = FxDefinitionParser.Parse(File.ReadAllText(Path.Combine(FxDir, name + FxSources.JsonExtension)))!;
+            Assert.Contains(def.Parts, p => p.Life <= FxPartDef.Epsilon);
+        }
+    }
+
+    [Fact]
+    public void EveryMapPlacementNamesAnExistingEffect()
+    {
+        var zones = Directory.GetDirectories(Path.Combine(RepoRoot(), "Client", "assets", "terrain"), OriginalZonePattern);
+        Assert.NotEmpty(zones);
+        int placed = 0;
+        foreach (var zone in zones)
+        {
+            var path = Path.Combine(zone, FxPlacementFile);
+            Assert.True(File.Exists(path), path);
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            foreach (var entry in doc.RootElement.EnumerateArray())
+            {
+                string name = entry.GetProperty("fx").GetString()!;
+                Assert.True(EffectExists(name), $"{path}: {name}");
+                Assert.Equal(3, entry.GetProperty("p").GetArrayLength());
+                Assert.Equal(4, entry.GetProperty("q").GetArrayLength());
+                placed++;
+            }
+        }
+        Assert.True(placed > 0);
     }
 
     [Fact]
