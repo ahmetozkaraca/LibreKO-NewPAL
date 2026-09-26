@@ -60,7 +60,7 @@ def party_wave(palette):
     ], life=1.4)
 
 
-def curse_names(kind, tier, plus, strike=None):
+def curse_names(kind, tier, plus, strike=None, prefix="o_curse"):
     palette, sigil, glyph = CURSES[kind]
     extra = None
     if kind == "Root":
@@ -69,7 +69,7 @@ def curse_names(kind, tier, plus, strike=None):
         style, strike_palette = strike
         return fx.curse_strike(f"o_hexstrike_{kind.lower()}_{style}_{strike_palette}_{tag(tier, plus)}", palette, sigil,
                                glyph, tier, strike_palette, style, extra)
-    return fx.curse(f"o_curse_{kind.lower()}_{tag(tier, plus)}", palette, sigil, tier, glyph, extra)
+    return fx.curse(f"{prefix}_{kind.lower()}_{tag(tier, plus)}", palette, sigil, tier, glyph, extra)
 
 
 def buff_names(skill, palette, sigil, glyph, dome=None):

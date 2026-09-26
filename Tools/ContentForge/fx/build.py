@@ -16,6 +16,7 @@ sys.path.insert(0, HERE)
 
 import forge  # noqa: E402
 import meshgen  # noqa: E402
+import monsters  # noqa: E402
 import named  # noqa: E402
 import skillmap  # noqa: E402
 import sky  # noqa: E402
@@ -27,6 +28,8 @@ TEX_DIR = os.path.join(FX_DIR, "tex")
 MESH_DIR = os.path.join(FX_DIR, "mesh")
 SKY_DIR = os.path.join(REPO, "Client", "assets", "original", "sky")
 CATALOG = os.path.join(REPO, "Server", "LibreKO.Game", "Seed", "Catalog", "Skills.json")
+CLIENT_SKILLS = os.path.join(REPO, "Client", "assets", "original", "data", "skills.json")
+MONSTER_SKILLS = os.path.join(REPO, "Tools", "ContentForge", "data", "monster_skills.json")
 KEEP_IMPORT = '[remap]\n\nimporter="keep"\n'
 
 
@@ -54,6 +57,8 @@ def write_png(path, rgba):
 
 def build(previews):
     mapping = skillmap.build(CATALOG)
+    mapping.update(monsters.build(MONSTER_SKILLS, CLIENT_SKILLS, set(mapping)))
+    mapping = dict(sorted(mapping.items(), key=lambda kv: int(kv[0])))
     ids = named.build()
 
     clean(FX_DIR, (".json",))
@@ -111,6 +116,14 @@ def render_previews(out, textures, shapes, mapping):
     fields = [n for n in effects if n.startswith(("o_firefield", "o_frostfield", "o_fogfield", "o_meteor", "o_sanctuary", "o_frostring"))]
     preview.frames_sheet(effects, [(n, 30.0) for n in fields], textures, shapes, os.path.join(out, "fx_fields.png"),
                          times=(0.2, 0.6, 1.0, 1.6))
+    mobs = ["o_mob_strike_t6", "o_mob_heavy_t6", "o_mob_thrown_t3", "o_mob_fire_bolt_t6", "o_mob_poison_bolt_t2",
+            "o_mob_magic_bolt_t5", "o_mob_mend_t4", "o_potion_heal_3", "o_potion_azure_1", "o_scroll_earth_shield",
+            "o_recall"]
+    preview.frames_sheet(effects, [(n, 7.0) for n in mobs if n in effects], textures, shapes,
+                         os.path.join(out, "fx_monsters.png"))
+    bosses = sorted(n for n in effects if n.startswith("o_boss_") and n.endswith("_t6"))
+    preview.frames_sheet(effects, [(n, 12.0) for n in bosses], textures, shapes, os.path.join(out, "fx_bosses.png"),
+                         times=(0.1, 0.3, 0.6, 1.0))
     flights = [n for n in effects if n.startswith(("o_arrow_", "o_bolt_", "o_orb_", "o_spear_", "o_lob_"))][:8]
     preview.frames_sheet(effects, [(n, 4.0) for n in flights], textures, shapes, os.path.join(out, "fx_flights.png"),
                          times=(0.3, 0.6, 0.9, 1.2))
