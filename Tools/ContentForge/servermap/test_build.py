@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import math
 import struct
 import sys
 import tempfile
@@ -61,11 +62,15 @@ def synthetic_design() -> dict:
                 "stem": "zone_900",
                 "sizeM": SIZE_M,
                 "water": {"level": WATER_LEVEL},
-                "features": [{"kind": "town", "name": "test_town", "center": [20, 20], "radiusM": 10}],
+                "features": [
+                    {"kind": "town", "name": "test_town", "center": [20, 20], "radiusM": 10},
+                    {"kind": "arena", "name": "pit", "center": [40, 52], "radiusM": 6, "party": True},
+                    {"kind": "arena", "name": "ring", "center": [56, 56], "radiusM": 4},
+                ],
                 "npcSpots": {"gatekeeper": [50, 30]},
                 "arrivals": {"default": [20, 20], "from_south": [30, 20]},
                 "respawn": {"karus": [20, 22]},
-                "safeAreas": [{"center": [20, 20], "radiusM": 12}],
+                "safeAreas": [{"center": [20, 20], "radiusM": 12}, {"center": [58, 8], "radiusM": 4, "nation": "karus"}],
                 "gates": [
                     {"name": "stone", "at": [32, 32], "kind": "warp_list", "targets": [
                         {"zone": 92, "arrival": "default", "minLevel": 10, "nation": "karus"},
@@ -190,6 +195,23 @@ class BuildTests(unittest.TestCase):
     def test_design_points_stay_walkable(self):
         *_, tiles, _ = self.built()
         self.assertEqual(tiles[cell(50, 30)], build.TILE_WALKABLE)
+
+    def test_safe_areas_and_arenas(self):
+        *_, doc = self.built()
+        self.assertEqual(doc["safeAreas"], [
+            {"x": 20.0, "z": 20.0, "radius": 12.0, "nation": 0},
+            {"x": 58.0, "z": 8.0, "radius": 4.0, "nation": 1},
+        ])
+        pit, ring = doc["arenas"]
+        self.assertEqual((pit["kind"], pit["x"], pit["z"], pit["radius"]), (build.ARENA_PARTY, 40.0, 52.0, 6.0))
+        self.assertEqual((pit["exitX"], pit["exitZ"]), (20.0, 22.0), "the first respawn point outside the ring")
+        self.assertEqual(ring["kind"], build.ARENA_PERSONAL)
+
+    def test_real_design_arena_ring(self):
+        entries = build.build_entries(build.load_design(build.DEFAULT_DESIGN))
+        (arena,) = entries["zone_048"].arenas
+        self.assertEqual((arena["kind"], arena["x"], arena["z"], arena["radius"]), (build.ARENA_PERSONAL, 128.0, 128.0, 60.0))
+        self.assertGreater(math.hypot(arena["exitX"] - 128.0, arena["exitZ"] - 128.0), arena["radius"])
 
     def test_missing_heightmap_is_skipped(self):
         design_path, terrain = make_workspace(self.root)

@@ -63,7 +63,9 @@ public static class ZoneMapFile
             foreach (var objectEvent in entries.Objects)
                 objectEvent.Life = ObjectEvent.Alive;
 
-            return new ZoneMap(vertsPerSide, cellSize, heights, tiles, entries.Objects, entries.Warps, entries.Portals);
+            return new ZoneMap(
+                vertsPerSide, cellSize, heights, tiles,
+                entries.Objects, entries.Warps, entries.Portals, entries.SafeAreas, entries.Arenas);
         }
         catch (Exception ex) when (ex is EndOfStreamException or JsonException or ArgumentException)
         {
@@ -76,5 +78,7 @@ public static class ZoneMapFile
         public List<ObjectEvent> Objects { get; set; } = [];
         public List<WarpInfo> Warps { get; set; } = [];
         public List<ZonePortal> Portals { get; set; } = [];
+        public List<ZoneSafeArea> SafeAreas { get; set; } = [];
+        public List<ZoneArena> Arenas { get; set; } = [];
     }
 }

@@ -29,7 +29,9 @@ public class ZoneMapTests
             Verts, Cell, heights, tiles,
             [new ObjectEvent { Index = 2101, Type = 5, Belong = 1, ControlNpcId = 1, PosX = 6, PosY = 2, PosZ = 7 }],
             [new WarpInfo { WarpId = 2101, Group = 1, Name = "Karus Hold", Fee = 300, Zone = 1, X = 420, Z = 440, Nation = 1, MinLevel = 35 }],
-            [new ZonePortal { Event = PortalEvent, Name = "pass", Zone = 11, X = 140, Z = 512, Nation = 1, MinLevel = 60, MaxLevel = 70 }]));
+            [new ZonePortal { Event = PortalEvent, Name = "pass", Zone = 11, X = 140, Z = 512, Nation = 1, MinLevel = 60, MaxLevel = 70 }],
+            [new ZoneSafeArea { X = 8, Z = 8, Radius = 3, Nation = 2 }],
+            [new ZoneArena { Kind = ArenaZones.MoradonPersonArena, X = 4, Z = 12, Radius = 2, ExitX = 12, ExitZ = 12 }]));
 
         map.Should().NotBeNull();
         map!.VertsPerSide.Should().Be(Verts);
@@ -53,6 +55,13 @@ public class ZoneMapTests
         (portal!.Zone, portal.X, portal.Z, portal.Nation, portal.MinLevel, portal.MaxLevel)
             .Should().Be(((short)11, 140f, 512f, (short)1, (byte)60, (byte)70));
         map.PortalAt(5f, 5f).Should().BeNull();
+
+        map.SafeAreaAt(10f, 8f)!.Nation.Should().Be(2);
+        map.SafeAreaAt(12f, 8f).Should().BeNull();
+        var arena = map.ArenaAt(5f, 13f);
+        arena.Should().NotBeNull();
+        (arena!.Kind, arena.ExitX, arena.ExitZ).Should().Be((ArenaZones.MoradonPersonArena, 12f, 12f));
+        map.Arena(ArenaZones.MoradonPartyArena).Should().BeNull();
     }
 
     [Fact]
@@ -108,6 +117,11 @@ public class ZoneMapTests
         map.Warps[9001].Admit(traveller).Should().Be(ZoneEntryResult.NotQualified);
         map.ObjectEvents[9003].ControlNpcId.Should().Be(2);
         map.PortalAt(8f, 56f)!.Zone.Should().Be(92);
+        map.SafeAreaAt(20f, 20f)!.Nation.Should().Be(0);
+        map.SafeAreaAt(58f, 8f)!.Nation.Should().Be(1);
+        map.ArenaAt(40f, 52f)!.Kind.Should().Be(ArenaZones.MoradonPartyArena);
+        (map.Arena(ArenaZones.MoradonPartyArena)!.ExitX, map.Arena(ArenaZones.MoradonPartyArena)!.ExitZ).Should().Be((20f, 22f));
+        map.ArenaAt(56f, 56f)!.Kind.Should().Be(ArenaZones.MoradonPersonArena);
     }
 
     [Fact]

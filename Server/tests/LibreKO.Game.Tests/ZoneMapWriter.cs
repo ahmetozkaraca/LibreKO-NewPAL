@@ -16,6 +16,8 @@ internal static class ZoneMapWriter
         IEnumerable<ObjectEvent>? objects = null,
         IEnumerable<WarpInfo>? warps = null,
         IEnumerable<ZonePortal>? portals = null,
+        IEnumerable<ZoneSafeArea>? safeAreas = null,
+        IEnumerable<ZoneArena>? arenas = null,
         uint version = ZoneMapFile.Version)
     {
         using var stream = new MemoryStream();
@@ -35,6 +37,8 @@ internal static class ZoneMapWriter
                 objects = objects ?? [],
                 warps = warps ?? [],
                 portals = portals ?? [],
+                safeAreas = safeAreas ?? [],
+                arenas = arenas ?? [],
             }, JsonOptions);
             writer.Write(json.Length);
             writer.Write(json);

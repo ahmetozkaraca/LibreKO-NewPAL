@@ -51,6 +51,28 @@ public class ZonePortal
     public ZoneEntryResult Admit(UserSession session) => TravelLimits.Check(session, Nation, MinLevel, MaxLevel);
 }
 
+public class ZoneSafeArea
+{
+    public float X { get; set; }
+    public float Z { get; set; }
+    public float Radius { get; set; }
+    public short Nation { get; set; }
+
+    public bool Contains(float x, float z) => ZoneMap.InCircle(X, Z, Radius, x, z);
+}
+
+public class ZoneArena
+{
+    public byte Kind { get; set; }
+    public float X { get; set; }
+    public float Z { get; set; }
+    public float Radius { get; set; }
+    public float ExitX { get; set; }
+    public float ExitZ { get; set; }
+
+    public bool Contains(float x, float z) => ZoneMap.InCircle(X, Z, Radius, x, z);
+}
+
 public static class TravelLimits
 {
     public static bool Serves(short limit, AccountNation nation)

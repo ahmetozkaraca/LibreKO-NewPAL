@@ -46,6 +46,10 @@ WALL_NORMAL_Y = 0.5
 WALL_MIN_HEIGHT_M = 1.0
 PORTAL_RADIUS_M = 6.0
 
+ARENA_PARTY = 1
+ARENA_PERSONAL = 2
+ARENA_EXIT_MARGIN_M = 4.0
+
 SETTLEMENT_KINDS = ("castle_town", "town", "castle")
 
 
@@ -58,6 +62,8 @@ class ZoneEntries:
     objects: list
     warps: list
     portals: list
+    safe_areas: list
+    arenas: list
 
 
 def load_design(path: Path) -> dict:
@@ -152,6 +158,47 @@ def arrival_point(dest: dict, target: dict) -> tuple[float, float]:
     return float(x), float(z)
 
 
+def arena_exit(zone: dict, feature: dict) -> tuple[float, float]:
+    cx, cz = (float(v) for v in feature["center"])
+    radius = float(feature["radiusM"])
+    if "exit" in feature:
+        return tuple(float(v) for v in feature["exit"])
+    for x, z in zone.get("respawn", {}).values():
+        if math.hypot(x - cx, z - cz) > radius:
+            return float(x), float(z)
+    return cx, max(cz - radius - ARENA_EXIT_MARGIN_M, 0.0)
+
+
+def build_arenas(zone: dict) -> list:
+    arenas = []
+    for feature in zone.get("features", []):
+        if feature.get("kind") != "arena":
+            continue
+        ex, ez = arena_exit(zone, feature)
+        arenas.append({
+            "kind": ARENA_PARTY if feature.get("party") else ARENA_PERSONAL,
+            "x": float(feature["center"][0]),
+            "z": float(feature["center"][1]),
+            "radius": float(feature["radiusM"]),
+            "exitX": ex,
+            "exitZ": ez,
+            "name": feature["name"],
+        })
+    return arenas
+
+
+def build_safe_areas(design: dict, zone: dict) -> list:
+    return [
+        {
+            "x": float(area["center"][0]),
+            "z": float(area["center"][1]),
+            "radius": float(area["radiusM"]),
+            "nation": nation_id(design, area.get("nation")),
+        }
+        for area in zone.get("safeAreas", [])
+    ]
+
+
 def build_entries(design: dict) -> dict[str, ZoneEntries]:
     by_id = zones_by_id(design)
     result = {}
@@ -223,7 +270,7 @@ def build_entries(design: dict) -> dict[str, ZoneEntries]:
                 })
             else:
                 raise DesignError(f"{zone['stem']}: gate {gate['name']} has unknown kind '{kind}'")
-        result[zone["stem"]] = ZoneEntries(objects, warps, portals)
+        result[zone["stem"]] = ZoneEntries(objects, warps, portals, build_safe_areas(design, zone), build_arenas(zone))
     return result
 
 
@@ -294,6 +341,8 @@ def design_points(zone: dict):
             yield f"gate {gate['name']}", gate["at"]
     for area in zone.get("safeAreas", []):
         yield "safe area", area["center"]
+    for arena in build_arenas(zone):
+        yield f"arena exit {arena['name']}", (arena["exitX"], arena["exitZ"])
 
 
 def build_tiles(zone: dict, heights: np.ndarray, tris: np.ndarray | None, portals: list, warn) -> np.ndarray:
@@ -338,10 +387,8 @@ def encode(heights: np.ndarray, tiles: np.ndarray, zone: dict, entries: ZoneEntr
         "objects": entries.objects,
         "warps": entries.warps,
         "portals": entries.portals,
-        "safeAreas": [
-            {"x": float(a["center"][0]), "z": float(a["center"][1]), "radius": float(a["radiusM"])}
-            for a in zone.get("safeAreas", [])
-        ],
+        "safeAreas": entries.safe_areas,
+        "arenas": entries.arenas,
     }
     body = json.dumps(doc, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return b"".join([

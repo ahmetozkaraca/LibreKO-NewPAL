@@ -53,7 +53,9 @@ public abstract class GameTestBase
         ushort tile = ZoneMap.TileWalkable,
         IEnumerable<ObjectEvent>? objectEvents = null,
         IEnumerable<WarpInfo>? warps = null,
-        IEnumerable<ZonePortal>? portals = null)
+        IEnumerable<ZonePortal>? portals = null,
+        IEnumerable<ZoneSafeArea>? safeAreas = null,
+        IEnumerable<ZoneArena>? arenas = null)
     {
         var cells = vertsPerSide - 1;
         return new ZoneMap(
@@ -63,7 +65,9 @@ public abstract class GameTestBase
             Enumerable.Repeat(tile, cells * cells).ToArray(),
             objectEvents ?? [],
             warps ?? [],
-            portals ?? []);
+            portals ?? [],
+            safeAreas,
+            arenas);
     }
 
     protected static ServiceProvider CreateProvider(

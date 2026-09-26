@@ -118,6 +118,21 @@ public class MapManager(ILogger<MapManager> logger)
         return GetMap(zoneId)?.PortalAt(x, z);
     }
 
+    public ZoneSafeArea? GetSafeArea(short zoneId, float x, float z)
+    {
+        return GetMap(zoneId)?.SafeAreaAt(x, z);
+    }
+
+    public byte GetArenaId(short zoneId, float x, float z)
+    {
+        return GetMap(zoneId)?.ArenaAt(x, z)?.Kind ?? ArenaZones.NoArena;
+    }
+
+    public ZoneArena? GetArena(short zoneId, byte arenaId)
+    {
+        return GetMap(zoneId)?.Arena(arenaId);
+    }
+
     public GameEventData? GetZoneEvent(short zoneId, short eventNum)
     {
         if (_zoneEvents.TryGetValue(zoneId, out var events))

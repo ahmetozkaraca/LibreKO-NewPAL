@@ -56,7 +56,7 @@ The generator blocks a cell when its steepest edge rises more than 50 degrees, w
 sit more than 1.2 m under the zone's water level and no flat collision surface above the water (a
 bridge deck) covers it, or when a collision triangle steeper than the client's floor limit (normal
 y below 0.5) rises at least 1 m above the ground crossing it. Every design point (arrivals, starts,
-respawns, NPC spots, warp gates, safe-area centres) is kept walkable, with a warning if the terrain
+respawns, NPC spots, warp gates, safe-area centres, arena exits) is kept walkable, with a warning if the terrain
 had blocked it. Portal cells are those whose centre lies within 6 m of the portal's `at`.
 
 ### JSON document
@@ -72,7 +72,8 @@ had blocked it. Portal cells are those whose centre lies within 6 m of the porta
                   "minLevel": 35, "maxLevel": 255 } ],
   "portals":  [ { "event": 2, "name": "eslant_pass", "zone": 11, "x": 140.0, "z": 512.0,
                   "nation": 1, "minLevel": 60, "maxLevel": 255, "at": [1920.0, 1920.0], "radius": 6.0 } ],
-  "safeAreas": [ { "x": 512.0, "z": 512.0, "radius": 95.0 } ]
+  "safeAreas": [ { "x": 512.0, "z": 512.0, "radius": 95.0, "nation": 0 } ],
+  "arenas":   [ { "kind": 2, "x": 128.0, "z": 128.0, "radius": 60.0, "exitX": 128.0, "exitZ": 60.0, "name": "ring" } ]
 }
 ```
 
@@ -89,7 +90,15 @@ had blocked it. Portal cells are those whose centre lies within 6 m of the porta
   `zone` at `x`/`z`, if `nation` and the level range allow it and the destination zone's entry rules
   do; otherwise the player gets a notice and may retry after a few seconds. `at`/`radius` record
   where the generator painted the event cells.
-- `safeAreas`, `stem`, `zoneIds`, object `name`, portal `at`/`radius`: informational, for tools and
+- `safeAreas`: circles where players cannot fight. `nation` 0 shields everyone and stops anyone
+  inside from attacking; a nation's own area shields that nation and stops an enemy standing in it
+  from attacking. From design.json `safeAreas` (optional `"nation": "karus"|"elmorad"`).
+- `arenas`: free-for-all rings. `kind` 2 is a personal arena (everyone inside may fight everyone),
+  `kind` 1 a party arena (party members are spared). A player who dies inside respawns near
+  `exitX`/`exitZ`. From design.json features of kind `arena` (`"party": true` for kind 1); the exit
+  is the feature's `exit`, else the zone's first respawn point outside the ring, else 4 m past the
+  ring's south edge. Two rings of the same kind in one zone count as one arena.
+- `stem`, `zoneIds`, object `name`, portal `at`/`radius`, arena `name`: informational, for tools and
   the client; the server ignores unknown fields.
 
 ### Numbering

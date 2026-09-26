@@ -20,7 +20,9 @@ public sealed class ZoneMap
         ushort[] tiles,
         IEnumerable<ObjectEvent> objectEvents,
         IEnumerable<WarpInfo> warps,
-        IEnumerable<ZonePortal> portals)
+        IEnumerable<ZonePortal> portals,
+        IEnumerable<ZoneSafeArea>? safeAreas = null,
+        IEnumerable<ZoneArena>? arenas = null)
     {
         if (vertsPerSide < MinVertsPerSide || !(cellSize > 0f))
             throw new ArgumentException("A zone map needs at least one cell of positive size.");
@@ -37,6 +39,8 @@ public sealed class ZoneMap
             .ToDictionary(group => group.Key, group => group.First());
         Warps = warps.Where(warp => warp.WarpId > 0).GroupBy(warp => (int)warp.WarpId)
             .ToDictionary(group => group.Key, group => group.First());
+        SafeAreas = [.. safeAreas ?? []];
+        Arenas = [.. (arenas ?? []).Where(arena => arena.Kind != ArenaZones.NoArena)];
         _portals = portals.Where(portal => portal.Event >= FirstEventTile).GroupBy(portal => portal.Event)
             .ToDictionary(group => group.Key, group => group.First());
     }
@@ -47,6 +51,8 @@ public sealed class ZoneMap
     public float Extent => CellsPerSide * CellSize;
     public IReadOnlyDictionary<int, ObjectEvent> ObjectEvents { get; }
     public IReadOnlyDictionary<int, WarpInfo> Warps { get; }
+    public IReadOnlyList<ZoneSafeArea> SafeAreas { get; }
+    public IReadOnlyList<ZoneArena> Arenas { get; }
 
     public bool Contains(float x, float z) => x >= 0f && x < Extent && z >= 0f && z < Extent;
 
@@ -81,6 +87,15 @@ public sealed class ZoneMap
         => TileAt((int)MathF.Floor(x / CellSize), (int)MathF.Floor(z / CellSize));
 
     public ZonePortal? PortalAt(float x, float z) => _portals.GetValueOrDefault(TileAtPosition(x, z));
+
+    public ZoneSafeArea? SafeAreaAt(float x, float z) => SafeAreas.FirstOrDefault(area => area.Contains(x, z));
+
+    public ZoneArena? ArenaAt(float x, float z) => Arenas.FirstOrDefault(arena => arena.Contains(x, z));
+
+    public ZoneArena? Arena(byte kind) => Arenas.FirstOrDefault(arena => arena.Kind == kind);
+
+    public static bool InCircle(float centerX, float centerZ, float radius, float x, float z)
+        => (x - centerX) * (x - centerX) + (z - centerZ) * (z - centerZ) <= radius * radius;
 
     private float Vertex(int x, int z) => _heights[z * VertsPerSide + x];
 }

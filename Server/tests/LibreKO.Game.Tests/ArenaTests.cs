@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Protocol;
@@ -16,19 +16,21 @@ public class ArenaTests : GameTestBase
     private const float PartyArenaZ = 386f;
     private const float PersonArenaX = 710f;
     private const float PersonArenaZ = 466f;
+    private const float ArenaRadius = 28f;
+    private const float ArenaExitX = 760f;
+    private const float ArenaExitZ = 426f;
     private const float TownSquareX = 816f;
     private const float TownSquareZ = 531f;
 
     [Theory]
     [InlineData(Moradon, PartyArenaX, PartyArenaZ, ArenaZones.MoradonPartyArena)]
     [InlineData(Moradon, PersonArenaX, PersonArenaZ, ArenaZones.MoradonPersonArena)]
-    [InlineData(Moradon, 680f, 356f, ArenaZones.MoradonPartyArena)]
-    [InlineData(Moradon, 736f, 496f, ArenaZones.MoradonPersonArena)]
+    [InlineData(Moradon, PartyArenaX + ArenaRadius, PartyArenaZ, ArenaZones.MoradonPartyArena)]
+    [InlineData(Moradon, PersonArenaX, PersonArenaZ + ArenaRadius + 1f, ArenaZones.NoArena)]
     [InlineData(Moradon, TownSquareX, TownSquareZ, ArenaZones.NoArena)]
-    [InlineData(Moradon, 710f, 424f, ArenaZones.NoArena)]
     [InlineData(BattleZoneManager.ZONE_RONARK_LAND, PartyArenaX, PartyArenaZ, ArenaZones.NoArena)]
-    public void ArenaZones_GetArenaId_MatchesRetailRegionBounds(byte zoneId, float x, float z, byte expected)
-        => ArenaZones.GetArenaId(zoneId, x, z).Should().Be(expected);
+    public void MapManager_GetArenaId_ReadsTheZoneMapsRings(byte zoneId, float x, float z, byte expected)
+        => ArenaMap().GetArenaId(zoneId, x, z).Should().Be(expected);
 
     [Fact]
     public void ZoneTransitionService_GetZoneAbilityType_ArenaOverridesNeutralTown()
@@ -52,8 +54,9 @@ public class ArenaTests : GameTestBase
         client.SendPacket(Arg.Do<Packet>(packet => sentPacket = packet), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
 
-        var session = provider.GetRequiredService<SessionManager>()
-            .CreateSession(client, characterId: 8100, accountId: 8101);
+        var sessionManager = provider.GetRequiredService<SessionManager>();
+        sessionManager.Maps = ArenaMap();
+        var session = sessionManager.CreateSession(client, characterId: 8100, accountId: 8101);
         session.ZoneId = Moradon;
         session.Nation = AccountNation.ElMorad;
         session.X = PersonArenaX;
@@ -156,26 +159,29 @@ public class ArenaTests : GameTestBase
     [Theory]
     [InlineData(ArenaZones.MoradonPartyArena)]
     [InlineData(ArenaZones.MoradonPersonArena)]
-    public void ArenaZones_TryGetExit_LandsOutsideEveryArena(byte arenaId)
+    public void MapManager_GetArena_ExitLandsOutsideEveryArena(byte arenaId)
     {
-        ArenaZones.TryGetExit(arenaId, out var x, out var z).Should().BeTrue();
+        var maps = ArenaMap();
+        var arena = maps.GetArena(Moradon, arenaId);
+        arena.Should().NotBeNull();
 
         for (var dx = -2; dx <= 2; dx++)
         {
             for (var dz = -2; dz <= 2; dz++)
-                ArenaZones.GetArenaId(Moradon, x + dx, z + dz).Should().Be(ArenaZones.NoArena);
+                maps.GetArenaId(Moradon, arena!.ExitX + dx, arena.ExitZ + dz).Should().Be(ArenaZones.NoArena);
         }
     }
 
     [Fact]
-    public void ArenaZones_TryGetExit_UnknownArenaHasNoExit()
-        => ArenaZones.TryGetExit(ArenaZones.NoArena, out _, out _).Should().BeFalse();
+    public void MapManager_GetArena_UnknownArenaHasNoExit()
+        => ArenaMap().GetArena(Moradon, ArenaZones.NoArena).Should().BeNull();
 
     [Fact]
     public async Task CombatLifecycleService_HandleRegeneAsync_ArenaDeathRespawnsAtTheArenaExit()
     {
         using var provider = CreateProvider(_ => { });
         var sessionManager = provider.GetRequiredService<SessionManager>();
+        sessionManager.Maps = ArenaMap();
 
         var victim = CreateSession(sessionManager, 8500, AccountNation.Karus, Moradon);
         victim.Hp = 0;
@@ -188,12 +194,27 @@ public class ArenaTests : GameTestBase
         await provider.GetRequiredService<ICombatLifecycleService>()
             .HandleRegeneAsync(victim.Client, victim, 1);
 
-        ArenaZones.TryGetExit(ArenaZones.MoradonPersonArena, out var exitX, out var exitZ);
-        victim.X.Should().BeInRange(exitX - 2f, exitX + 2f);
-        victim.Z.Should().BeInRange(exitZ - 2f, exitZ + 2f);
+        victim.X.Should().BeInRange(ArenaExitX - 2f, ArenaExitX + 2f);
+        victim.Z.Should().BeInRange(ArenaExitZ - 2f, ArenaExitZ + 2f);
         victim.Hp.Should().Be(victim.MaxHp);
         victim.ArenaId.Should().Be(ArenaZones.NoArena);
     }
+
+    private static MapManager ArenaMap() => CreateMapManager(Moradon, CreateFlatMap(
+        TestMapVertsPerSide, TestMapCellSize,
+        arenas:
+        [
+            new ZoneArena
+            {
+                Kind = ArenaZones.MoradonPartyArena, X = PartyArenaX, Z = PartyArenaZ, Radius = ArenaRadius,
+                ExitX = ArenaExitX, ExitZ = ArenaExitZ,
+            },
+            new ZoneArena
+            {
+                Kind = ArenaZones.MoradonPersonArena, X = PersonArenaX, Z = PersonArenaZ, Radius = ArenaRadius,
+                ExitX = ArenaExitX, ExitZ = ArenaExitZ,
+            },
+        ]));
 
     private static UserSession CreateSession(
         SessionManager sessionManager, int characterId, AccountNation nation, byte zoneId)

@@ -128,13 +128,17 @@ public class ZoneTransitionService(
     }
 
     public Task RefreshArenaAsync(UserSession session)
-        => ArenaZones.GetArenaId(session.ZoneId, session.X, session.Z) == session.ArenaId
+    {
+        session.SafeArea = sessionManager.Maps?.GetSafeArea(session.ZoneId, session.X, session.Z);
+        return ArenaAt(session) == session.ArenaId
             ? Task.CompletedTask
             : SendZoneAbilityAsync(session);
+    }
 
     public async Task SendZoneAbilityAsync(UserSession session)
     {
-        session.ArenaId = ArenaZones.GetArenaId(session.ZoneId, session.X, session.Z);
+        session.ArenaId = ArenaAt(session);
+        session.SafeArea = sessionManager.Maps?.GetSafeArea(session.ZoneId, session.X, session.Z);
         var rule = ZoneRules.For(session.ZoneId);
         var zoneType = GetZoneAbilityType(session.ZoneId, session.ArenaId);
         var kingData = gameDataService.KingSystemTable.TryGetValue((byte)session.Nation, out var data) ? data : null;
@@ -258,6 +262,9 @@ public class ZoneTransitionService(
         logger.LogWarning("ResolveZeroCoords: no coords for zone {Zone} — using Moradon fallback", zoneId);
         return (MoradonTownX, MoradonTownZ);
     }
+
+    private byte ArenaAt(UserSession session)
+        => sessionManager.Maps?.GetArenaId(session.ZoneId, session.X, session.Z) ?? ArenaZones.NoArena;
 
     public static ZoneAbilityType GetZoneAbilityType(byte zoneId, byte arenaId)
         => arenaId != ArenaZones.NoArena

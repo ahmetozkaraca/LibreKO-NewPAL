@@ -15,6 +15,7 @@ public class PvpRulesTests : GameTestBase
     private const float KarusLandingZ = 770f;
     private const float DelosCentreX = 500f;
     private const float DelosCentreZ = 180f;
+    private const float SafeRadius = 50f;
     private const float MoradonPartyArenaX = 700f;
     private const float MoradonPartyArenaZ = 380f;
 
@@ -168,54 +169,83 @@ public class PvpRulesTests : GameTestBase
     }
 
     [Fact]
-    public void NobodyMaySwingWhileStandingOnGroundTheEnemyHolds()
+    public async Task NobodyMaySwingWhileStandingOnGroundTheEnemyHolds()
     {
         using var provider = CreateProvider(_ => { });
+        UseSafetyMap(provider);
         var (karus, elmorad) = CreatePair(
             provider, BattleZoneManager.ZONE_BIFROST, AccountNation.Karus, AccountNation.ElMorad);
 
-        Place(elmorad, KarusLandingX, KarusLandingZ);
+        await PlaceAsync(provider, elmorad, KarusLandingX, KarusLandingZ);
 
         PvpRules.CanAttackPlayer(elmorad, karus).Should().BeFalse();
         PvpRules.CanAttackPlayer(karus, elmorad).Should().BeTrue("a trespasser is still fair game");
     }
 
     [Fact]
-    public void ANationIsUntouchableOnItsOwnLandingGround()
+    public async Task ANationIsUntouchableOnItsOwnLandingGround()
     {
         using var provider = CreateProvider(_ => { });
+        UseSafetyMap(provider);
         var (karus, elmorad) = CreatePair(
             provider, BattleZoneManager.ZONE_BIFROST, AccountNation.Karus, AccountNation.ElMorad);
 
-        Place(karus, KarusLandingX, KarusLandingZ);
+        await PlaceAsync(provider, karus, KarusLandingX, KarusLandingZ);
         PvpRules.CanAttackPlayer(elmorad, karus).Should().BeFalse();
 
-        Place(karus, KarusLandingX, KarusLandingZ + 200f);
+        await PlaceAsync(provider, karus, KarusLandingX, KarusLandingZ + 200f);
         PvpRules.CanAttackPlayer(elmorad, karus).Should().BeTrue();
     }
 
     [Fact]
-    public void TheSharedGroundInDelosShieldsBothNations()
+    public async Task TheSharedGroundInDelosShieldsBothNations()
+    {
+        using var provider = CreateProvider(_ => { });
+        UseSafetyMap(provider);
+        var (karus, elmorad) = CreatePair(
+            provider, BattleZoneManager.ZONE_DELOS, AccountNation.Karus, AccountNation.ElMorad);
+
+        await PlaceAsync(provider, karus, DelosCentreX, DelosCentreZ);
+        await PlaceAsync(provider, elmorad, DelosCentreX, DelosCentreZ);
+
+        ZoneSafetyAreas.IsInOwnSafetyArea(karus).Should().BeTrue();
+        ZoneSafetyAreas.IsInOwnSafetyArea(elmorad).Should().BeTrue();
+        ZoneSafetyAreas.IsInEnemySafetyArea(karus).Should().BeTrue();
+        PvpRules.CanAttackPlayer(karus, elmorad).Should().BeFalse();
+
+        await PlaceAsync(provider, karus, DelosCentreX + 200f, DelosCentreZ);
+        ZoneSafetyAreas.IsInOwnSafetyArea(karus).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AZoneWithoutAMapHasNoSafeGround()
     {
         using var provider = CreateProvider(_ => { });
         var (karus, elmorad) = CreatePair(
             provider, BattleZoneManager.ZONE_DELOS, AccountNation.Karus, AccountNation.ElMorad);
 
-        Place(karus, DelosCentreX, DelosCentreZ);
-        Place(elmorad, DelosCentreX, DelosCentreZ);
+        await PlaceAsync(provider, karus, DelosCentreX, DelosCentreZ);
 
-        ZoneSafetyAreas.IsInOwnSafetyArea(karus).Should().BeTrue();
-        ZoneSafetyAreas.IsInOwnSafetyArea(elmorad).Should().BeTrue();
-        ZoneSafetyAreas.IsInEnemySafetyArea(karus).Should().BeTrue();
-
-        Place(karus, DelosCentreX + 200f, DelosCentreZ);
         ZoneSafetyAreas.IsInOwnSafetyArea(karus).Should().BeFalse();
+        ZoneSafetyAreas.IsInEnemySafetyArea(elmorad).Should().BeFalse();
     }
 
-    private static void Place(UserSession session, float x, float z)
+    private static void UseSafetyMap(ServiceProvider provider)
+    {
+        var maps = CreateMapManager(BattleZoneManager.ZONE_DELOS, CreateFlatMap(
+            TestMapVertsPerSide, TestMapCellSize,
+            safeAreas: [new ZoneSafeArea { X = DelosCentreX, Z = DelosCentreZ, Radius = SafeRadius }]));
+        maps.Add(BattleZoneManager.ZONE_BIFROST, CreateFlatMap(
+            TestMapVertsPerSide, TestMapCellSize,
+            safeAreas: [new ZoneSafeArea { X = KarusLandingX, Z = KarusLandingZ, Radius = SafeRadius, Nation = (short)AccountNation.Karus }]));
+        provider.GetRequiredService<SessionManager>().Maps = maps;
+    }
+
+    private static Task PlaceAsync(ServiceProvider provider, UserSession session, float x, float z)
     {
         session.X = x;
         session.Z = z;
+        return provider.GetRequiredService<IZoneTransitionService>().RefreshArenaAsync(session);
     }
 
     private static Task KillAsync(ServiceProvider provider, UserSession victim, UserSession killer)
