@@ -61,7 +61,7 @@ public sealed class PriestKitTests : EconomyTestBase, IDisposable
     private const short SmiteHit = 80;
     private const short Lifesteal = 10;
     private const short Recovery = 10;
-    private const int LayoutFixedBytes = 36;
+    private const int LayoutFixedBytes = 37;
     private const int EffectData = 7;
     private const int CentreX = 0;
     private const int CentreZ = 2;
@@ -615,8 +615,9 @@ public sealed class PriestKitTests : EconomyTestBase, IDisposable
         {
             var id = layout.ReadInt();
             var page = layout.ReadByte();
-            layout.ReadBytes(LayoutFixedBytes - sizeof(byte) - sizeof(byte) - sizeof(byte) - sizeof(int) - sizeof(short));
+            layout.ReadBytes(LayoutFixedBytes - sizeof(byte) - sizeof(byte) - sizeof(byte) - sizeof(int) - sizeof(short) - sizeof(byte));
             rows[id] = new LayoutRow(page, layout.ReadByte(), layout.ReadByte(), layout.ReadInt(), layout.ReadShort());
+            layout.ReadByte();
             layout.ReadString();
             layout.ReadString();
         }

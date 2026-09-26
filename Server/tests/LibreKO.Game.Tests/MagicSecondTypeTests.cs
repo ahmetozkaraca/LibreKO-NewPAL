@@ -102,7 +102,8 @@ public class MagicSecondTypeTests
             movement,
             Substitute.For<IStealthService>(),
             tactics ?? Substitute.For<ICombatTactics>(),
-            Substitute.For<IHealingService>());
+            Substitute.For<IHealingService>(),
+            Substitute.For<ISpellService>());
 
         return (execution, combat, status, movement);
     }

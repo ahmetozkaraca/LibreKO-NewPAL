@@ -152,6 +152,9 @@ internal static class MagicCombatHelper
              + ElementalScaling(attributeDamage, caster.Level);
     }
 
+    internal static int ElementalGearBonus(UserSession caster, MagicAttribute attribute, IGameDataService gameData) =>
+        ElementalScaling(GetStaffAndAttributeDamage(caster, attribute, gameData).AttributeDamage, caster.Level);
+
     private static int ElementalScaling(int amount, byte level) =>
         (int)(amount * ElementalBaseShare + amount * level / ElementalLevelDivisor);
 

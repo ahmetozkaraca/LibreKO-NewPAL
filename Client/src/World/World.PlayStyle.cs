@@ -19,6 +19,7 @@ public partial class World
         Net.I.RiposteEvent += OnRiposte;
         Net.I.CooldownResetEvent += OnCooldownReset;
         Net.I.SanctuaryEvent += OnSanctuary;
+        Net.I.FieldEvent += OnField;
     }
 
     private void PlayStyleDispose()
@@ -30,6 +31,7 @@ public partial class World
         Net.I.RiposteEvent -= OnRiposte;
         Net.I.CooldownResetEvent -= OnCooldownReset;
         Net.I.SanctuaryEvent -= OnSanctuary;
+        Net.I.FieldEvent -= OnField;
     }
 
     private void OnOpening(int targetId, int conditions) => Floaters.Status(targetId, PlayStyles.OpeningText(conditions));

@@ -27,6 +27,7 @@ public static class PlayStylePacketWriter
         byte Radius,
         int RecoveryKey,
         short Recovery,
+        bool Auto,
         string Title,
         string Description);
 
@@ -59,6 +60,7 @@ public static class PlayStylePacketWriter
             packet.WriteByte(entry.Radius);
             packet.WriteInt(entry.RecoveryKey);
             packet.WriteShort(entry.Recovery);
+            packet.WriteByte(entry.Auto ? (byte)1 : (byte)0);
             packet.WriteString(entry.Title);
             packet.WriteString(entry.Description);
         }
@@ -103,6 +105,22 @@ public static class PlayStylePacketWriter
         packet.WriteShort(z);
         packet.WriteByte(radius);
         packet.WriteByte(seconds);
+        return packet;
+    }
+
+    public static Packet Field(
+        int casterId, int skillId, short x, short z, byte radius, byte delayTenths, byte seconds, bool burns)
+    {
+        var packet = new Packet(GameOpcodes.GS_PLAY_STYLE);
+        packet.WriteByte((byte)PlayStyleSubOpcode.Field);
+        packet.WriteInt(casterId);
+        packet.WriteInt(skillId);
+        packet.WriteShort(x);
+        packet.WriteShort(z);
+        packet.WriteByte(radius);
+        packet.WriteByte(delayTenths);
+        packet.WriteByte(seconds);
+        packet.WriteByte(burns ? (byte)1 : (byte)0);
         return packet;
     }
 

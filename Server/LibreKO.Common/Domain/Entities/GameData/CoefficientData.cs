@@ -1,3 +1,5 @@
+﻿using System.ComponentModel.DataAnnotations.Schema;
+using LibreKO.Common.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -21,6 +23,9 @@ public class CoefficientData
     public double Ac { get; set; }
     public double Hitrate { get; set; }
     public double Evasionrate { get; set; }
+
+    [NotMapped]
+    public AttackStat AttackStat { get; set; }
 
     internal class EntityConfiguration : IEntityTypeConfiguration<CoefficientData>
     {

@@ -172,7 +172,11 @@ internal static class UserSessionMagicState
                 gameData,
                 session.Stats.StrBonus,
                 session.Stats.DexBonus,
-                flatWeaponDamageBonus);
+                flatWeaponDamageBonus,
+                session.Intelligence,
+                session.Magic,
+                session.Stats.IntBonus,
+                session.Stats.ChaBonus);
         }
     }
 
@@ -358,6 +362,7 @@ internal static class UserSessionMagicState
         session.MirrorDamageAmount = 0;
         session.SpeedAmount = 100;
         session.ManaAbsorbPct = 0;
+        session.Encased = false;
         session.MagicDamageReduction = 100;
         session.ExpGainAmount = 100;
         session.LoyaltyGainAmount = 100;
@@ -489,6 +494,11 @@ internal static class UserSessionMagicState
                 break;
             case BuffType.AbsorbShield when buff.SpecialAmount > 0:
                 session.Shielded = true;
+                break;
+            case BuffType.Encased:
+                session.Encased = true;
+                session.IsStunned = true;
+                session.CanUseSkills = false;
                 break;
             case BuffType.DeathWard:
                 session.DeathWardPct = (byte)Math.Min(buff.SpecialAmount, CombatOpenings.WholePercent);

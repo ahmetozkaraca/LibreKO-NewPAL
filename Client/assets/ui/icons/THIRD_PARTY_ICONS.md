@@ -179,3 +179,37 @@ drawn as a single filled silhouette so it survives being tinted and scaled to 20
 | `skills/901502.png` | Guardian Angel |
 | `skills/901503.png` | Devotion |
 | `skills/901504.png` | Salvation |
+| `skills/901601.png` | Burn |
+| `skills/901602.png` | Burn+ |
+| `skills/901603.png` | Scorch |
+| `skills/901604.png` | Spark |
+| `skills/901605.png` | Spark+ |
+| `skills/901606.png` | Thunderclap |
+| `skills/901607.png` | Fire Blast |
+| `skills/901608.png` | Fire Blast+ |
+| `skills/901609.png` | Hellfire |
+| `skills/901701.png` | Flame Bolt |
+| `skills/901702.png` | Flame Bolt+ |
+| `skills/901703.png` | Blazing Bolt |
+| `skills/901704.png` | Fire Ball |
+| `skills/901705.png` | Fire Spear |
+| `skills/901706.png` | Fire Lance |
+| `skills/901707.png` | Burning Ground |
+| `skills/901708.png` | Inferno |
+| `skills/901709.png` | Meteor Fall |
+| `skills/901801.png` | Chill |
+| `skills/901802.png` | Freeze |
+| `skills/901803.png` | Dazzle |
+| `skills/901804.png` | Counter Spell |
+| `skills/901805.png` | Frost Field |
+| `skills/901806.png` | Blizzard |
+| `skills/901807.png` | Mind Fog |
+| `skills/901808.png` | Frost Ring |
+| `skills/901809.png` | Blink |
+| `skills/901810.png` | Frozen Armor |
+| `skills/901901.png` | Arcane Focus |
+| `skills/901902.png` | Arcane Focus+ |
+| `skills/901903.png` | Elemental Ward |
+| `skills/901904.png` | Mana Shield |
+| `skills/901905.png` | Instantly Magic |
+| `skills/901906.png` | Ice Block |

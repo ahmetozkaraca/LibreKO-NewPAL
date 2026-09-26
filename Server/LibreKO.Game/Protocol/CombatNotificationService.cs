@@ -52,6 +52,8 @@ public class CombatNotificationService(SessionManager sessionManager,
     {
         var packet = VitalsPacketWriter.HpChange(session.MaxHp, session.Hp, attackerId);
         await session.Client.SendPacket(packet);
+        if (session.TakeManaDrawn())
+            await session.Client.SendPacket(VitalsPacketWriter.MpChange(session.MaxMp, session.Mp));
 
         await SendPartyHpUpdateAsync(session);
     }

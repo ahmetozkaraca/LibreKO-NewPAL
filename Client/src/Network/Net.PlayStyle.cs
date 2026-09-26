@@ -12,6 +12,10 @@ public partial class Net
     public event Action<int>? RiposteEvent;
     public event Action<int>? CooldownResetEvent;
     public event Action<int, int, int, int, int, int>? SanctuaryEvent;
+    public event Action<FieldCast>? FieldEvent;
+
+    public readonly record struct FieldCast(
+        int CasterId, int SkillId, int KoX, int KoZ, int Radius, int DelayTenths, int Seconds, bool Burns);
 
     private void HandlePlayStyle(Packet p)
     {
@@ -29,6 +33,9 @@ public partial class Net
             CooldownResetEvent?.Invoke(p.ReadInt());
         else if (sub == PlayStyles.SanctuarySubOpcode && p.RemainingBytes >= PlayStyles.SanctuaryBytes)
             SanctuaryEvent?.Invoke(p.ReadInt(), p.ReadInt(), p.ReadShort(), p.ReadShort(), p.ReadByte(), p.ReadByte());
+        else if (sub == PlayStyles.FieldSubOpcode && p.RemainingBytes >= PlayStyles.FieldBytes)
+            FieldEvent?.Invoke(new FieldCast(
+                p.ReadInt(), p.ReadInt(), p.ReadShort(), p.ReadShort(), p.ReadByte(), p.ReadByte(), p.ReadByte(), p.ReadByte() != 0));
     }
 
     private void HandlePlayStyleLayout(Packet p)
@@ -63,13 +70,14 @@ public partial class Net
             int radius = p.ReadByte();
             int recoveryKey = p.ReadInt();
             int recovery = p.ReadShort();
+            bool auto = p.ReadByte() != 0;
             string title = p.ReadString();
             string description = p.ReadString();
             SkillData.Get(skillId)?.ApplyServerValues(
                 new SkillData.ServerValues(
                     primaryType, secondaryType, castTime, itemGroup, msp, recast, duration, buffType, speed, iconId, range, moral, radius),
                 title, description);
-            entries.Add(new PlayStyles.Entry(skillId, page, style, requirement, side, cooldownKey, need, recoveryKey, recovery));
+            entries.Add(new PlayStyles.Entry(skillId, page, style, requirement, side, cooldownKey, need, recoveryKey, recovery, auto));
         }
         PlayStyles.ApplyLayout(entries);
         PlayStyleLayoutEvent?.Invoke();

@@ -4,6 +4,8 @@ namespace LibreKO.Common.Domain.Services;
 
 public interface IGameContentFilter
 {
+    IReadOnlyDictionary<short, CoefficientData> FilterCoefficients(IReadOnlyDictionary<short, CoefficientData> coefficients);
+
     IReadOnlyDictionary<int, ItemData> FilterItems(IReadOnlyDictionary<int, ItemData> items);
 
     IReadOnlyDictionary<int, MagicData> FilterMagic(IReadOnlyDictionary<int, MagicData> magic);

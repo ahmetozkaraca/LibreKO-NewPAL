@@ -1,4 +1,5 @@
-﻿using LibreKO.Game.World;
+﻿using LibreKO.Common.Enums;
+using LibreKO.Game.World;
 
 namespace LibreKO.Game.Catalog;
 
@@ -9,6 +10,16 @@ public enum CatalogClass : byte
     Rogue = 2,
     Mage = 3,
     Priest = 4,
+}
+
+public static class CatalogClasses
+{
+    public static CatalogClass Of(short classId) =>
+        ClassIdHelper.IsWarrior(classId) ? CatalogClass.Warrior
+        : ClassIdHelper.IsRogue(classId) ? CatalogClass.Rogue
+        : ClassIdHelper.IsMage(classId) ? CatalogClass.Mage
+        : ClassIdHelper.IsPriest(classId) ? CatalogClass.Priest
+        : CatalogClass.All;
 }
 
 public enum CatalogSkillPage : byte
@@ -105,7 +116,26 @@ public sealed record CatalogBuff(
     short? Shield = null,
     short? Rescue = null,
     short? Healing = null,
-    short? Guard = null);
+    short? Guard = null,
+    short? Cha = null,
+    short? ManaShield = null);
+
+public sealed record CatalogSpell(
+    short Hit,
+    MagicAttribute Element,
+    bool Far = false);
+
+public sealed record CatalogField(
+    byte Radius,
+    byte Duration,
+    short Tick = 0,
+    MagicAttribute Element = MagicAttribute.None,
+    CatalogCurse? Curse = null,
+    byte Delay = 0,
+    bool AroundCaster = false)
+{
+    public bool Burns => Tick > 0;
+}
 
 public readonly record struct CatalogRecovery(int Key, short Tenths);
 
@@ -140,6 +170,10 @@ public sealed record CatalogSkill(
     CatalogHeal? Heal = null,
     short? Revive = null,
     short? Recovery = null,
+    CatalogSpell? Spell = null,
+    CatalogField? Field = null,
+    byte? Cast = null,
+    bool Auto = false,
     string? Name = null)
 {
     public bool IsOpenTo(short classId) => Class switch
@@ -154,7 +188,10 @@ public sealed record CatalogSkill(
 
     public bool IsTuned =>
         Msp != null || Cooldown != null || Buff != null || Strike != null || Curse != null || Dash != null
-        || Leap != null || Stealth != null || Heal != null || Revive != null;
+        || Leap != null || Stealth != null || Heal != null || Revive != null || Spell != null || Field != null
+        || Cast != null;
+
+    public bool Casts => Spell != null || Field != null;
 
     public bool Shoots => Strike != null && Stance == CatalogStance.Bow;
 

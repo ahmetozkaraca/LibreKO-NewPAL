@@ -259,7 +259,8 @@ public class GameDataService(
 
             LevelUpTable = await LoadDictionaryAsync(db.LevelUp, x => x.Level, x => x.Exp, "level-up entries", cancellationToken);
             WarnOnIncompleteLevelTable();
-            CoefficientTable = await LoadDictionaryAsync(db.Coefficients, x => x.ClassId, "coefficient entries", cancellationToken);
+            CoefficientTable = contentFilter.FilterCoefficients(
+                await LoadDictionaryAsync(db.Coefficients, x => x.ClassId, "coefficient entries", cancellationToken));
             StartPositionTable = await LoadDictionaryAsync(db.StartPositions, x => x.ZoneId, "start position entries", cancellationToken);
             ItemTable = contentFilter.FilterItems(
                 await LoadDictionaryAsync(db.Items, x => x.Num, "item entries", cancellationToken));

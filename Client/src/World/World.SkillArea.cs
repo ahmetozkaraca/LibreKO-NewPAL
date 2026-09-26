@@ -21,6 +21,9 @@ public partial class World
     private const string AreaRingFx = "zone_pointer";
     private const string AreaMarkerFxKarus = "region_target_ka_wizard";
     private const string AreaMarkerFxElMorad = "region_target_el_wizard";
+    private const double FieldPulseSeconds = 2.0;
+    private const double TenthsPerSecond = 10.0;
+    private const int NoTarget = -1;
 
     private sealed class AreaRing
     {
@@ -32,7 +35,19 @@ public partial class World
         public float Spin;
     }
 
+    private sealed class FieldView
+    {
+        public required AreaRing? Ring;
+        public required int CasterId;
+        public required int SkillId;
+        public required double Starts;
+        public required double Until;
+        public double NextPulse;
+    }
+
     private readonly List<(AreaRing Ring, double Until)> _sanctuaries = new();
+    private readonly Dictionary<(int Caster, bool Burns), FieldView> _fields = new();
+    private readonly List<(int Caster, bool Burns)> _endedFields = new();
     private int _areaSkillId = -1;
     private AreaRing? _areaAim;
     private Vector3 _areaAimPoint;
@@ -116,6 +131,46 @@ public partial class World
 
         if (_areaAim != null) AnimateAreaRing(_areaAim, delta);
         SanctuaryTick(delta, now);
+        FieldTick(delta, now);
+    }
+
+    private void OnField(Net.FieldCast cast)
+    {
+        if (_self == null) return;
+        var key = (cast.CasterId, cast.Burns);
+        if (_fields.Remove(key, out var replaced)) FreeAreaRing(replaced.Ring);
+        var centre = GroundPos(cast.KoX, cast.KoZ, _self.GlobalPosition.Y, 0f);
+        double starts = Now() + cast.DelayTenths / TenthsPerSecond;
+        _fields[key] = new FieldView
+        {
+            Ring = NewAreaRing(centre, Mathf.Max(AreaRingMinRadius, cast.Radius - AreaRingInset), marker: false),
+            CasterId = cast.CasterId,
+            SkillId = cast.SkillId,
+            Starts = starts,
+            Until = starts + cast.Seconds,
+            NextPulse = starts + FieldPulseSeconds,
+        };
+    }
+
+    private void FieldTick(double delta, double now)
+    {
+        if (_fields.Count == 0) return;
+        _endedFields.Clear();
+        foreach (var (key, view) in _fields)
+        {
+            if (now >= view.Until)
+            {
+                FreeAreaRing(view.Ring);
+                _endedFields.Add(key);
+                continue;
+            }
+            if (view.Ring != null) AnimateAreaRing(view.Ring, delta);
+            if (now < view.NextPulse || view.Ring == null) continue;
+            view.NextPulse = now + FieldPulseSeconds;
+            if (SkillData.Get(view.SkillId)?.TargetFx is { } fx)
+                EmitGroundFx(new FxCast(view.CasterId, view.SkillId, FxRelationOf(view.CasterId, NoTarget)), fx, view.Ring.Centre);
+        }
+        foreach (var key in _endedFields) _fields.Remove(key);
     }
 
     private void OnSanctuary(int casterId, int skillId, int koX, int koZ, int radius, int seconds)

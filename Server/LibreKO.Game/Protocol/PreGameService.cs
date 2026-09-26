@@ -422,7 +422,8 @@ public class PreGameService(
                 character.Class, coefficient,
                 HandLayout.ForStats(inventory, HandLayout.Resolve(inventory, false, gameData)), gameData, null, null,
                 new RebirthBonus(character.RebStr, character.RebSta, character.RebDex,
-                    character.RebIntel, character.RebMagic))
+                    character.RebIntel, character.RebMagic),
+                magic: character.Magic)
             : new DerivedStats();
 
         var clan = character.KnightsId > 0 ? sessionManager.Knights.GetClan(character.KnightsId) : null;

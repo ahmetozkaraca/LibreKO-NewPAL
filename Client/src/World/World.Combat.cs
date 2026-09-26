@@ -209,7 +209,7 @@ public partial class World
         if (_swingTarget < 0 || now < _swingCommitAt) return;
         int target = _swingTarget;
         _swingTarget = -1;
-        if (_selfDead || SelfUnder(BuffKind.Stun)) return;
+        if (_selfDead || SelfUnder(BuffKind.Stun) || SelfUnder(BuffKind.Encased)) return;
         if (!_ents.TryGetValue(target, out var t) || t.Dead || !t.Attackable) return;
         Net.I.SendAttack(target, SwingDelay());
     }
@@ -282,6 +282,7 @@ public partial class World
 
     private float BasicAttackRange(Ent? target)
     {
+        if (AutoSpell() is { } spell) return SkillCastRange(spell) + (target?.Radius ?? 0f);
         int ranged = RangedWeaponItem();
         float weapon = ranged != 0
             ? (ItemData.Get(ranged)?.Range ?? 0) / 10f

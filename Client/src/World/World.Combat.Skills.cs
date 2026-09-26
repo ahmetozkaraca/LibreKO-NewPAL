@@ -21,6 +21,11 @@ public partial class World
             CombatNotice(StanceNotice(s));
             return;
         }
+        if (SelfUnder(BuffKind.Encased))
+        {
+            CombatNotice("You are encased in ice.");
+            return;
+        }
         if (SelfUnder(BuffKind.Stun) || SelfUnder(BuffKind.Silence))
         {
             CombatNotice(SelfUnder(BuffKind.Stun) ? "You are stunned." : "You are silenced.");
@@ -142,7 +147,7 @@ public partial class World
         return DefaultSkillRange;
     }
 
-    private static double CastDelay(SkillData.Skill s) => Mathf.Max(0f, s.CastSeconds);
+    private double CastDelay(SkillData.Skill s) => SelfUnder(BuffKind.InstantMagic) ? 0 : Mathf.Max(0f, s.CastSeconds);
 
     private void QueuePendingStage(int skillId, int targetId, int stage, double delay, short[]? data = null, bool replace = true)
     {
@@ -334,6 +339,8 @@ public partial class World
         if (s.Range > 0) timing.Add($"Range {s.Range}");
         if (timing.Count > 0) lines.Add(string.Join("  ", timing));
 
+        if (s.Described) return string.Join("\n", lines);
+
         if (s.Hit > 0) lines.Add($"Damage {s.Hit}%");
         else if (s.Type1 == MagicType.Ranged && s.AddDamage > 0) lines.Add($"Damage {s.AddDamage}%");
         else if (s.AddDamage is > 0 and not 100) lines.Add($"Add damage {s.AddDamage}");
@@ -348,10 +355,14 @@ public partial class World
 
     private SkillData.Skill? BasicRangedAttackSkill()
     {
+        if (AutoSpell() is { } spell) return spell;
         if (RangedWeaponItem() == 0) return null;
         int id = BasicRangedSkillId();
         return id != 0 ? SkillData.Get(id) : null;
     }
+
+    private SkillData.Skill? AutoSpell() =>
+        Net.I.PlayStyles.AutoSkill(Sheet.Level) is var id && id != PlayStyles.NoSkill ? SkillData.Get(id) : null;
 
     private int BasicRangedSkillId()
     {

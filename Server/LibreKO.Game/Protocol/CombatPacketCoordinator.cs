@@ -22,6 +22,7 @@ public class CombatPacketCoordinator(
     ICombatLifecycleService combatLifecycleService,
     IStealthService stealthService,
     ICombatTactics tactics,
+    IPlayStyleService playStyles,
     InterestPolicy interestPolicy,
     WorldEventFanout worldEvents,
     TimeProvider timeProvider,
@@ -51,6 +52,12 @@ public class CombatPacketCoordinator(
         if (session.WeaponsDisabled || session.IsBlinded || session.IsStunned
             || UserSessionMagicState.DisguiseForbidsAttack(session, gameDataService))
             return;
+
+        if (playStyles.CastsInsteadOfSwinging(session))
+        {
+            worldEvents.Attack(session, AttackResult.Failed, targetId);
+            return;
+        }
 
         if (!TryTakeSwing(session, timeProvider.GetUtcNow().UtcTicks))
         {

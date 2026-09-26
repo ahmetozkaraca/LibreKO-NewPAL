@@ -126,6 +126,7 @@ public class UserSession
     public TravelState Travel { get; } = new();
 
     private short _hp;
+    private bool _manaDrawn;
     private bool _deathHandled;
     private bool _revivalPending;
 
@@ -176,12 +177,12 @@ public class UserSession
     public DamageOutcome ApplyDamage(int amount)
     {
         using var scope = _sync.EnterScope();
-        if (_hp <= 0 || amount <= 0)
+        if (_hp <= 0 || amount <= 0 || Encased)
             return DamageOutcome.None;
 
         var scaled = amount * Math.Max(0, CombatOpenings.WholePercent + DamageTakenBonus - DamageTakenCut)
             / CombatOpenings.WholePercent;
-        var dealt = Math.Min(Absorb(scaled), (int)_hp);
+        var dealt = Math.Min(DrawMana(Absorb(scaled)), (int)_hp);
         if (dealt >= _hp && TrySpendDeathWard() is { } kept)
         {
             var before = _hp;
@@ -216,6 +217,25 @@ public class UserSession
         }
 
         return damage;
+    }
+
+    private int DrawMana(int damage)
+    {
+        if (ManaAbsorbPct == 0 || damage <= 0 || Mp <= 0)
+            return damage;
+
+        var drawn = Math.Min(Mp, damage * ManaAbsorbPct / CombatOpenings.WholePercent);
+        Mp = (short)(Mp - drawn);
+        _manaDrawn = true;
+        return damage - drawn;
+    }
+
+    public bool TakeManaDrawn()
+    {
+        using var scope = _sync.EnterScope();
+        var drawn = _manaDrawn;
+        _manaDrawn = false;
+        return drawn;
     }
 
     private short? TrySpendDeathWard()
@@ -420,6 +440,7 @@ public class UserSession
     public byte MirrorDamageAmount { get; set; }
     public byte SpeedAmount { get; set; } = 100;
     public byte ManaAbsorbPct { get; set; }
+    public bool Encased { get; set; }
     public byte MagicDamageReduction { get; set; } = 100;
     public byte ExpGainAmount { get; set; } = 100;
     public byte LoyaltyGainAmount { get; set; } = 100;
@@ -505,7 +526,8 @@ public class UserSession
             Level, Strength, Stamina, Dexterity, Intelligence,
             Class, coefficient, HandLayout.ForStats(Inventory, Hands), gameData, SkillPoints, TitleBonuses(gameData),
             new RebirthBonus(RebStr, RebSta, RebDex, RebIntel, RebMagic),
-            UserSessionMagicState.BuffStats(this));
+            UserSessionMagicState.BuffStats(this),
+            Magic);
         UserSessionMagicState.ApplyBuffBonuses(this, gameData, coefficient);
         MaxHp = Stats.MaxHp;
         MaxMp = Stats.MaxMp;

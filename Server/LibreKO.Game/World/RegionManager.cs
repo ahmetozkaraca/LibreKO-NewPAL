@@ -170,12 +170,15 @@ public class RegionManager(TimeProvider time)
     }
 
     public IEnumerable<NpcInstance> GetNearbyNpcs(UserSession session)
+        => GetNearbyNpcsAt(session.Room, session.ZoneId, session.RegionX, session.RegionZ);
+
+    public IEnumerable<NpcInstance> GetNearbyNpcsAt(ushort room, byte zoneId, int regionX, int regionZ)
     {
         for (var dx = -ViewDistance; dx <= ViewDistance; dx++)
         {
             for (var dz = -ViewDistance; dz <= ViewDistance; dz++)
             {
-                var key = RegionKey(session.Room, session.ZoneId, session.RegionX + dx, session.RegionZ + dz);
+                var key = RegionKey(room, zoneId, regionX + dx, regionZ + dz);
                 if (_npcRegions.TryGetValue(key, out var region))
                 {
                     foreach (var kvp in region)
