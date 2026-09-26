@@ -113,10 +113,11 @@ class Scatter:
         SCATTER[self.hf.stem](self)
         return self
 
-    def trees(self, density, table, spacing=7.0, max_slope=32.0):
+    def trees(self, density, table, spacing=5.0, max_slope=32.0):
         self.forest = np.maximum(self.forest, density * ~self.ex)
         ok = ~self.ex & (self.hf.slope < max_slope)
-        self.place(*self.candidates(spacing, np.clip(density, 0, 1), ok), table, max_slope=max_slope)
+        clump = 0.25 + 0.6 * smoothstep(-0.5, 0.5, self.fb(22, 77 + len(self.pl.items) % 7))
+        self.place(*self.candidates(spacing, np.clip(density, 0, 1) * clump, ok), table, max_slope=max_slope)
 
     def rocks(self, density, table, spacing=16.0):
         ok = ~self.ex
@@ -197,10 +198,10 @@ def s_030(sc):
 
 def s_071(sc):
     b = sc.hf
-    f = smoothstep(0.35, 0.6, sc.fb(300, 1)) * 0.5
-    sc.trees(f, OAKS[2:] + PINES[:1] + DEAD[:1], spacing=9.0)
-    sc.trees(0.05 * np.ones_like(b.H), [("cf_bush_dry_a", 3), ("cf_tree_dead_a", 1), ("cf_bush_a", 1)], spacing=16.0)
-    sc.rocks(0.05 + 0.4 * smoothstep(10, 28, b.slope), GREY_ROCKS)
+    f = smoothstep(0.2, 0.55, sc.fb(300, 1)) * 0.6
+    sc.trees(f, OAKS[2:] + PINES[:1] + DEAD[:1] + OAKS[:1])
+    sc.trees(0.2 + 0.2 * f, [("cf_bush_dry_a", 3), ("cf_tree_dead_a", 1), ("cf_bush_a", 2)], spacing=10.0)
+    sc.rocks(0.12 + 0.4 * smoothstep(8, 24, b.slope), GREY_ROCKS, spacing=13.0)
 
 
 def s_072(sc):
@@ -233,8 +234,8 @@ def s_061(sc):
     ok = b.g.edge_dist() > 10
     sc.forest = np.maximum(sc.forest, mountain)
     sc.place(*sc.candidates(8.0, mountain, ok & (b.slope < 38)), PINES)
-    sc.trees(0.05 * np.ones_like(b.H), BUSHES, spacing=16.0)
-    sc.rocks(0.05 + 0.5 * smoothstep(-12, -2, b.floor_sd) * (b.floor_sd < 0), GREY_ROCKS, spacing=12.0)
+    sc.trees(0.1 + 0.2 * smoothstep(0.2, 0.6, sc.fb(90, 3)), BUSHES + OAKS[2:] + PINES[:1], spacing=12.0)
+    sc.rocks(0.08 + 0.5 * smoothstep(-12, -2, b.floor_sd) * (b.floor_sd < 0), GREY_ROCKS, spacing=12.0)
     sc.cliffs("cf_cliff_a", spacing=22.0)
 
 

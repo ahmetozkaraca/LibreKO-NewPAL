@@ -313,26 +313,34 @@ def boulder_snow_a(m):
 
 
 def _cliff(m, color):
-    m.blob((5.5, 9.0, 4.0), color, T(0, 7.0, 0), subdiv=2, noise=0.3, jitter=0.07)
-    m.blob((3.5, 5.0, 3.0), color, T(3.5, 3.5, 1.0), subdiv=1, noise=0.3)
+    rng = m.rng
+    x = z = 0.0
+    for k in range(3):
+        r0 = 5.0 * (1.0 - 0.22 * k)
+        x += rng.uniform(-0.6, 0.6)
+        z += rng.uniform(-0.6, 0.6)
+        m.frustum(r0, r0 * 0.78, 5.6, 7, color, T(x, k * 4.8 - 1.0, z), phase=rng.uniform(0, 1), wobble=0.28)
+    for a in (0.6, 2.9):
+        m.frustum(2.6, 1.6, 7.0, 5, color, T(np.cos(a) * 4.2, -0.5, np.sin(a) * 3.0) @ Rz(0.12 * np.cos(a)),
+                  phase=a, wobble=0.25)
 
 
-@model("cliff_a", 6.0, [("box", 0, 0, 0, 8.0, 14.0, 5.5)], ao=(12.0, 0.65))
+@model("cliff_a", 6.0, [("box", 0, 0, 0, 8.0, 14.0, 8.0)], ao=(12.0, 0.65))
 def cliff_a(m):
     _cliff(m, bands(ROCK_GREY, (0.36, 0.35, 0.34), 1.6))
 
 
-@model("cliff_red_a", 6.0, [("box", 0, 0, 0, 8.0, 14.0, 5.5)], ao=(12.0, 0.7))
+@model("cliff_red_a", 6.0, [("box", 0, 0, 0, 8.0, 14.0, 8.0)], ao=(12.0, 0.7))
 def cliff_red_a(m):
     _cliff(m, bands(ROCK_RED, (0.46, 0.24, 0.15), 1.4))
 
 
-@model("cliff_dark_a", 6.0, [("box", 0, 0, 0, 8.0, 14.0, 5.5)], ao=(12.0, 0.7))
+@model("cliff_dark_a", 6.0, [("box", 0, 0, 0, 8.0, 14.0, 8.0)], ao=(12.0, 0.7))
 def cliff_dark_a(m):
     _cliff(m, bands(ROCK_DARK, (0.12, 0.11, 0.11), 1.8))
 
 
-@model("cliff_snow_a", 6.0, [("box", 0, 0, 0, 8.0, 14.0, 5.5)], ao=(12.0, 0.75))
+@model("cliff_snow_a", 6.0, [("box", 0, 0, 0, 8.0, 14.0, 8.0)], ao=(12.0, 0.75))
 def cliff_snow_a(m):
     _cliff(m, snow_top(ROCK_GREY, 0.4))
 

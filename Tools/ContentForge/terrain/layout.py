@@ -642,4 +642,5 @@ def steppe_071(lay):
         lay.scatter_pieces(q, 18, ["cf_ruin_wall_b", "cf_column_fallen", "cf_column_broken", "cf_boulder_a"], 3)
 
 
-DUNGEON = {"zone_071": steppe_071, "zone_081": dungeon_081, "zone_032": dungeon_032, "zone_082": dungeon_082, "zone_030": farms_030}
+DUNGEON = {"zone_071": steppe_071, "zone_081": dungeon_081, "zone_032": dungeon_032, "zone_082": dungeon_082,
+           "zone_030": farms_030}

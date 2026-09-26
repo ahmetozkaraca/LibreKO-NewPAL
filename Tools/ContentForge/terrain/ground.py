@@ -103,7 +103,7 @@ def temperate(p, forest_mat="forest_floor"):
     p.paint("meadow", smoothstep(0.05, 0.3, p.fb(180, 1)) * 0.9)
     p.paint("dirt", smoothstep(0.45, 0.65, p.fb(60, 2)) * 0.5)
     if forest_mat in p.w:
-        p.paint(forest_mat, smoothstep(0.25, 0.6, p.sc.forest) * (0.6 + 0.4 * smoothstep(-0.3, 0.3, p.fb(30, 3))))
+        p.paint(forest_mat, smoothstep(0.25, 0.6, p.sc.forest) * (0.35 + 0.45 * smoothstep(-0.3, 0.3, p.fb(30, 3))))
     p.slopes()
     p.water()
     p.roads()
@@ -140,13 +140,14 @@ def g_030(p):
         p.paint("farmland", smoothstep(hx + 1, hx - 1, a) * smoothstep(hz + 1, hz - 1, b))
 
 
-def g_indoor(p, floor="gravel", wall="cave_rock", extra=None):
+def g_indoor(p, extra=None):
     b = p.hf
-    p.base(floor)
-    p.paint("dirt", smoothstep(0.2, 0.6, p.fb(40, 1)) * 0.6)
+    p.base("cave_rock")
+    p.paint("dirt", smoothstep(0.0, 0.5, p.fb(40, 1)) * 0.7 * smoothstep(0.0, -4.0, b.floor_sd))
+    p.paint("gravel", smoothstep(8.0, 3.0, p.road_dist()) * 0.8)
     if extra:
         extra(p)
-    p.paint(wall, smoothstep(-2.0, 2.0, b.floor_sd) * 0.7 + smoothstep(24, 34, b.slope))
+    p.paint("cave_rock", smoothstep(-2.0, 2.0, b.floor_sd) * 0.7 + smoothstep(24, 34, b.slope))
 
 
 def lava(p):
@@ -158,7 +159,8 @@ def lava(p):
 
 def g_071(p):
     p.base("dry_grass")
-    p.paint("grass", smoothstep(0.1, 0.35, p.fb(260, 1)) * 0.85)
+    p.paint("grass", smoothstep(-0.1, 0.45, p.fb(260, 1) + 0.25 * p.fb(40, 5)) * 0.8)
+    p.paint("dirt", smoothstep(0.35, 0.7, p.fb(70, 6)) * 0.45)
     p.paint("cracked_earth", smoothstep(0.45, 0.7, p.fb(160, 2)) * 0.7)
     p.slopes()
     p.water()
@@ -208,8 +210,8 @@ GROUND = {
     "zone_021": temperate, "zone_002": temperate, "zone_072": temperate, "zone_001": g_001, "zone_011": g_011,
     "zone_030": g_030, "zone_071": g_071, "zone_073": g_073, "zone_048": g_048, "zone_061": g_061,
     "zone_082": g_082,
-    "zone_032": lambda p: g_indoor(p, extra=lava),
-    "zone_081": lambda p: g_indoor(p),
+    "zone_032": lambda p: g_indoor(p, lava),
+    "zone_081": g_indoor,
 }
 
 

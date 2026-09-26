@@ -218,7 +218,7 @@ def snow_path(s):
     sc, _ = snow(s + 10)
     dc, _ = dirt(s + 11)
     rut = unit(pf(5, s, 4) + 0.5 * pf(12, s + 1, 3) + 0.25 * np.sin(2 * np.pi * _U * 3))
-    c = mix(sc * 0.9, dc, sm(0.45, 0.75, rut) * 0.75)
+    c = mix(sc * 0.92, dc, sm(0.5, 0.8, rut) * 0.5)
     return c, 0.3 + 0.4 * (1 - rut)
 
 
@@ -260,7 +260,7 @@ MATERIALS = {
     "mud": (mud, 6.0), "cobble": (cobble, 5.0), "paving": (paving, 6.0), "rock": (rock, 12.0),
     "cave_rock": (cave_rock, 10.0), "red_rock": (red_rock, 14.0), "sand": (sand, 8.0), "red_sand": (red_sand, 8.0),
     "cracked_earth": (cracked_earth, 8.0), "badland_dirt": (badland_dirt, 8.0), "gravel": (gravel, 5.0),
-    "snow": (snow, 10.0), "ice": (ice, 12.0), "snow_path": (snow_path, 6.0), "forest_floor": (forest_floor, 7.0),
+    "snow": (snow, 10.0), "ice": (ice, 12.0), "snow_path": (snow_path, 11.0), "forest_floor": (forest_floor, 7.0),
     "lava_crack": (lava_crack, 8.0), "farmland": (farmland, 8.0),
 }
 

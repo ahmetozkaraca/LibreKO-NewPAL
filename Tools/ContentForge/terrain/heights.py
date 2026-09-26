@@ -412,8 +412,8 @@ def r_030(b):
 
 
 def r_071(b):
-    h = 28 + 5 * b.fb(650) + 2 * b.fb(140, 1, 4)
-    h += 7 * smoothstep(0.55, 0.85, ridged(b.X / 500, b.Z / 500, b.seed + 2, 3)) * (1 - b.P)
+    h = 28 + 9 * b.fb(520) + 3 * b.fb(130, 1, 4)
+    h += 10 * smoothstep(0.5, 0.85, ridged(b.X / 450, b.Z / 450, b.seed + 2, 3)) * (1 - b.P)
     return h
 
 
@@ -449,7 +449,9 @@ def r_032(b):
     shapes += [(s["center"], s["radiusM"] * 0.8) for s in b.zone["spawnAreas"]]
     sd = b.floor_from_shapes(shapes, 13.0, 4.0, warp=16.0)
     floor = 22 - 7 * smoothstep(360, 425, b.Z) + 1.2 * b.fb(50, 3, 3)
-    return floor + 36 * smoothstep(0, 18, sd) + 6 * b.fb(30, 4, 3) * smoothstep(0, 10, sd)
+    crags = ridged(b.X / 45, b.Z / 45, b.seed + 5, 4)
+    walls = 44 * smoothstep(0, 12, sd) + 14 * crags * smoothstep(4, 24, sd)
+    return floor + walls + 6 * b.fb(30, 4, 3) * smoothstep(0, 10, sd)
 
 
 def r_081(b):
@@ -457,7 +459,9 @@ def r_081(b):
     shapes += [((128, 120), 34.0)]
     sd = b.floor_from_shapes(shapes, 7.0, 2.0, warp=7.0)
     floor = 20 + 0.02 * b.Z + 0.8 * b.fb(40, 3, 3)
-    return floor + 24 * smoothstep(0, 10, sd) + 4 * b.fb(20, 4, 3) * smoothstep(0, 6, sd)
+    crags = ridged(b.X / 30, b.Z / 30, b.seed + 5, 4)
+    walls = 26 * smoothstep(0, 8, sd) + 8 * crags * smoothstep(3, 14, sd)
+    return floor + walls + 4 * b.fb(20, 4, 3) * smoothstep(0, 6, sd)
 
 
 def r_082(b):
@@ -492,11 +496,11 @@ def after_002(b):
     b.sd = np.minimum(b.sd, low)
     b.pool_sd = pool_sd
     g = np.linspace(-pond_r - 8, pond_r + 8, 3)
+    fall_rows = ((edge_z + 1, top), ((edge_z + foot_z) / 2, (top + lvl) / 2 + 1.5), (foot_z, lvl))
     b.extra_water += [
         ("cf_pond", 3, 3, top, [(pond[0] + x, pond[1] + z, top) for z in g for x in g]),
         ("cf_river", 2, 2, top, [(pond[0] + x, z, top) for z in (pond[1], edge_z + 1) for x in (-hw - 3, hw + 3)]),
-        ("cf_river", 2, 3, top, [(pond[0] + x, z, y) for z, y in ((edge_z + 1, top), ((edge_z + foot_z) / 2, (top + lvl) / 2 + 1.5),
-                                                              (foot_z, lvl)) for x in (-hw - 1, hw + 1)]),
+        ("cf_river", 2, 3, top, [(pond[0] + x, z, y) for z, y in fall_rows for x in (-hw - 1, hw + 1)]),
         ("cf_river", 2, 2, lvl, [(pond[0] + x, z, lvl) for z in (foot_z - 2, shore + 12) for x in (-hw - 4, hw + 4)]),
     ]
 
