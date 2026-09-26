@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Infrastructure.Persistence.Seed;
 using LibreKO.Common.Infrastructure.Persistence.Seed.Entities;
 using System.Collections;
@@ -89,8 +89,8 @@ public class GameDataSeedingTests
             "the client's copy of this table flattens the column to a single placeholder, so a "
             + "handful of distinct values is the signature of that copy leaking back into the seed");
 
-        rows.Single(row => row.Id == CryEchoSkillId).AddDamage.Should().Be(CryEchoAdditionalDamage,
-            "the shipped skill description promises this much additional damage");
+        rows.Single(row => row.Id == WrathbrandPlusSkillId).AddDamage.Should().Be(WrathbrandPlusTrueDamage,
+            "the shipped skill description promises this much damage that ignores defense");
     }
 
     [Fact]
@@ -102,8 +102,8 @@ public class GameDataSeedingTests
             "anything above this came from a column that is not the nation");
     }
 
-    private const int CryEchoSkillId = 106782;
-    private const short CryEchoAdditionalDamage = 200;
+    private const int WrathbrandPlusSkillId = 106580;
+    private const short WrathbrandPlusTrueDamage = 300;
     private const byte MaxNationCode = 2;
 
     [Fact]

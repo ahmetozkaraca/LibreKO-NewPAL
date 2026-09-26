@@ -35,10 +35,13 @@ public class PhantomCrowdSkillTests : GameTestBase
     private const int SelfBuff = 110610;
     private const int FireNova = 110560;
     private const int FireBolt = 110515;
-    private const int KarusSupernova = 109560;
-    private const int KarusFrostNova = 109660;
-    private const int KarusStaticNova = 109760;
-    private const int ScrollBolt = 109557;
+    private const int KindledEarth = 109533;
+    private const int Wildfire = 109545;
+    private const int SkyCinders = 110571;
+    private const int Whiteout = 109645;
+    private const int RimeBurst = 109660;
+    private const int HealingDraught = 490011;
+    private const int ShippedNovas = 7;
 
     private static readonly IReadOnlyDictionary<int, MagicData> SeedMagic =
         new MagicSeed().GetSeedData().ToDictionary(skill => skill.Id);
@@ -139,7 +142,7 @@ public class PhantomCrowdSkillTests : GameTestBase
         },
         new MagicData
         {
-            Id = FireNova, Type1 = (byte)MagicSkillType.OverTime, Moral = (byte)SkillMoral.AreaEnemy, SkillLevel = PhantomSkills.NovaLevel,
+            Id = FireNova, Type1 = (byte)MagicSkillType.OverTime, Moral = (byte)SkillMoral.AreaEnemy,
             TargetEffect = 2901, Range = 25, CastTime = 15, ReCastTime = 153, ItemGroup = NoWeaponNeeded,
         },
         new MagicData
@@ -181,7 +184,7 @@ public class PhantomCrowdSkillTests : GameTestBase
         PhantomSkills.Preset(PhantomPreset.Bolt, SeedMagic.Values, _ => true).Should().OnlyContain(skill => skill.FlyingEffect != 0);
         PhantomSkills.Preset(PhantomPreset.Melee, SeedMagic.Values, _ => true)
             .Should().OnlyContain(skill => skill.PrimaryType == MagicSkillType.Melee);
-        PhantomSkills.Preset(PhantomPreset.All, SeedMagic.Values, _ => true).Select(skill => skill.Id).Should().NotContain(ScrollBolt);
+        PhantomSkills.Preset(PhantomPreset.All, SeedMagic.Values, _ => true).Select(skill => skill.Id).Should().NotContain(HealingDraught);
     }
 
     [Fact]
@@ -189,10 +192,10 @@ public class PhantomCrowdSkillTests : GameTestBase
     {
         var novas = PhantomSkills.Preset(PhantomPreset.Nova, SeedMagic.Values, _ => true);
 
-        novas.Select(skill => skill.Id).Should().Contain(new[] { KarusSupernova, KarusFrostNova, KarusStaticNova, FireNova });
-        novas.Should().OnlyContain(skill => ClassIdHelper.IsMage(MagicSkillRequirement.OwnerClassOf(skill))
-            && (SkillMoral)skill.Moral == SkillMoral.AreaEnemy && skill.SkillLevel == PhantomSkills.NovaLevel);
-        novas.Select(skill => skill.TargetEffect).Distinct().Should().HaveCount(3, "fire, ice and lightning each have one nova");
+        novas.Select(skill => skill.Id).Should().Contain(new[] { KindledEarth, Wildfire, SkyCinders, Whiteout, RimeBurst });
+        novas.Should().HaveCount(ShippedNovas).And.OnlyContain(skill => ClassIdHelper.IsMage(MagicSkillRequirement.OwnerClassOf(skill))
+            && ((SkillMoral)skill.Moral == SkillMoral.AreaEnemy || (SkillMoral)skill.Moral == SkillMoral.SelfArea));
+        novas.Select(skill => skill.TargetEffect).Should().OnlyHaveUniqueItems("every area spell shows its own effect");
     }
 
     [Fact]
@@ -223,22 +226,22 @@ public class PhantomCrowdSkillTests : GameTestBase
         rig.Crowd.Rotation.Name.Should().Be("nova");
         rig.Crowd.Rotation.Skills.Should().OnlyContain(skill => PhantomSkills.IsNova(skill));
 
-        await rig.RunAsync($"skills {KarusSupernova},{KarusFrostNova}");
+        await rig.RunAsync($"skills {KindledEarth},{Whiteout}");
         rig.Crowd.Rotation.Name.Should().Be(PhantomCrowd.CustomRotation);
-        rig.Crowd.Rotation.Skills.Select(skill => skill.Id).Should().Equal(KarusSupernova, KarusFrostNova);
+        rig.Crowd.Rotation.Skills.Select(skill => skill.Id).Should().Equal(KindledEarth, Whiteout);
 
         var unknown = await rig.RunAsync("skills fireworks");
-        var missing = await rig.RunAsync($"skills {KarusSupernova},99");
-        var scroll = await rig.RunAsync($"skills {ScrollBolt}");
+        var missing = await rig.RunAsync($"skills {KindledEarth},99");
+        var scroll = await rig.RunAsync($"skills {HealingDraught}");
 
         unknown.Should().ContainSingle().Which.Should().Contain("fireworks");
         missing.Should().ContainSingle().Which.Should().Contain("99");
         scroll.Should().ContainSingle().Which.Should().Contain("not castable");
-        rig.Crowd.Rotation.Skills.Select(skill => skill.Id).Should().Equal(KarusSupernova, KarusFrostNova);
+        rig.Crowd.Rotation.Skills.Select(skill => skill.Id).Should().Equal(KindledEarth, Whiteout);
 
         var described = await rig.RunAsync("skills");
         described.Should().HaveCount(3);
-        described[2].Should().Contain("nova 12").And.Contain("mixed");
+        described[2].Should().Contain($"nova {ShippedNovas}").And.Contain("mixed");
     }
 
     [Fact]

@@ -20,6 +20,7 @@ public class NpcShopTests : EconomyTestBase
     private const byte RepairInBag = 2;
 
     private const int Sundries = 255000;
+    private const int PlazaApothecary = 190103;
     private const int LoyaltyMerchant = 249000;
     private const int TablelessGroup = 201007;
     private const int NoGroup = 0;
@@ -326,15 +327,15 @@ public class NpcShopTests : EconomyTestBase
     }
 
     [Fact]
-    public void TheShopTableMirrorsTheSellingGroupsTheClientShows()
+    public void TheShopTableListsOnlyShippedItems()
     {
         var rows = new SellingGroupItemSeed().GetSeedData().ToList();
+        var items = new ItemSeed().GetSeedData().Select(item => item.Num).ToHashSet();
 
         rows.Should().NotBeEmpty();
         rows.Select(row => (row.SellingGroup, row.Line, row.Index)).Should().OnlyHaveUniqueItems();
-        rows.Should().Contain(row => row.SellingGroup == Sundries && row.Line == 0 && row.Index == 0
-            && row.ItemId == Arrow);
-        rows.Should().Contain(row => row.SellingGroup == LoyaltyMerchant && row.ItemId == KnightsMedal);
+        rows.Should().OnlyContain(row => items.Contains(row.ItemId));
+        rows.Should().Contain(row => row.SellingGroup == PlazaApothecary && row.ItemId == Arrow);
     }
 
     private ServiceProvider Shop() => CreateProvider(_ => { }, gameData =>

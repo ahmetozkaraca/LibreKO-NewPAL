@@ -190,35 +190,35 @@ public partial class World : Node3D
                 (d, e) => (d.Ac > 0 ? d.Ac : d.Value) + (e?.BonusAc ?? 0));
         }
 
-        AddStatLine(lines, absSlot, def, ext, 4521, "Strength Bonus", 0, ext?.BonusStr ?? 0,
-            (_, e) => e?.BonusStr ?? 0, 4);
-        AddStatLine(lines, absSlot, def, ext, 0, "Health Bonus", 0, ext?.BonusSta ?? 0,
-            (_, e) => e?.BonusSta ?? 0, 4);
-        AddStatLine(lines, absSlot, def, ext, 4518, "Dexterity Bonus", 0, ext?.BonusDex ?? 0,
-            (_, e) => e?.BonusDex ?? 0, 4);
-        AddStatLine(lines, absSlot, def, ext, 4520, "Intelligence Bonus", 0, ext?.BonusInt ?? 0,
-            (_, e) => e?.BonusInt ?? 0, 4);
-        AddStatLine(lines, absSlot, def, ext, 4517, "Magic Power Bonus", 0, ext?.BonusCha ?? 0,
-            (_, e) => e?.BonusCha ?? 0, 4);
-        AddStatLine(lines, absSlot, def, ext, 4519, "HP Bonus", 0, ext?.BonusMaxHp ?? 0,
-            (_, e) => e?.BonusMaxHp ?? 0, 4);
-        AddStatLine(lines, absSlot, def, ext, 4522, "MP Bonus", 0, ext?.BonusMaxMp ?? 0,
-            (_, e) => e?.BonusMaxMp ?? 0, 4);
+        AddStatLine(lines, absSlot, def, ext, 4521, "Strength Bonus", def.Str, ext?.BonusStr ?? 0,
+            (d, e) => d.Str + (e?.BonusStr ?? 0), 4);
+        AddStatLine(lines, absSlot, def, ext, 0, "Health Bonus", def.Sta, ext?.BonusSta ?? 0,
+            (d, e) => d.Sta + (e?.BonusSta ?? 0), 4);
+        AddStatLine(lines, absSlot, def, ext, 4518, "Dexterity Bonus", def.Dex, ext?.BonusDex ?? 0,
+            (d, e) => d.Dex + (e?.BonusDex ?? 0), 4);
+        AddStatLine(lines, absSlot, def, ext, 4520, "Intelligence Bonus", def.Int, ext?.BonusInt ?? 0,
+            (d, e) => d.Int + (e?.BonusInt ?? 0), 4);
+        AddStatLine(lines, absSlot, def, ext, 4517, "Magic Power Bonus", def.Cha, ext?.BonusCha ?? 0,
+            (d, e) => d.Cha + (e?.BonusCha ?? 0), 4);
+        AddStatLine(lines, absSlot, def, ext, 4519, "HP Bonus", def.MaxHp, ext?.BonusMaxHp ?? 0,
+            (d, e) => d.MaxHp + (e?.BonusMaxHp ?? 0), 4);
+        AddStatLine(lines, absSlot, def, ext, 4522, "MP Bonus", def.MaxMp, ext?.BonusMaxMp ?? 0,
+            (d, e) => d.MaxMp + (e?.BonusMaxMp ?? 0), 4);
 
         AddSpecialLine(lines, ext);
 
-        AddStatLine(lines, absSlot, def, ext, 4548, "Resistance to Flame", 0, ext?.BonusFireR ?? 0,
-            (_, e) => e?.BonusFireR ?? 0, 3);
-        AddStatLine(lines, absSlot, def, ext, 4549, "Resistance to Glacier", 0, ext?.BonusColdR ?? 0,
-            (_, e) => e?.BonusColdR ?? 0, 3);
-        AddStatLine(lines, absSlot, def, ext, 4547, "Resistance to Lightning", 0, ext?.BonusLightningR ?? 0,
-            (_, e) => e?.BonusLightningR ?? 0, 3);
-        AddStatLine(lines, absSlot, def, ext, 4550, "Resistance to Magic", 0, ext?.BonusMagicR ?? 0,
-            (_, e) => e?.BonusMagicR ?? 0, 3);
-        AddStatLine(lines, absSlot, def, ext, 4551, "Resistance to Poison", 0, ext?.BonusPoisonR ?? 0,
-            (_, e) => e?.BonusPoisonR ?? 0, 3);
-        AddStatLine(lines, absSlot, def, ext, 4546, "Resistance to Curse", 0, ext?.BonusCurseR ?? 0,
-            (_, e) => e?.BonusCurseR ?? 0, 3);
+        AddStatLine(lines, absSlot, def, ext, 4548, "Resistance to Flame", def.FireR, ext?.BonusFireR ?? 0,
+            (d, e) => d.FireR + (e?.BonusFireR ?? 0), 3);
+        AddStatLine(lines, absSlot, def, ext, 4549, "Resistance to Glacier", def.ColdR, ext?.BonusColdR ?? 0,
+            (d, e) => d.ColdR + (e?.BonusColdR ?? 0), 3);
+        AddStatLine(lines, absSlot, def, ext, 4547, "Resistance to Lightning", def.LightningR, ext?.BonusLightningR ?? 0,
+            (d, e) => d.LightningR + (e?.BonusLightningR ?? 0), 3);
+        AddStatLine(lines, absSlot, def, ext, 4550, "Resistance to Magic", def.MagicR, ext?.BonusMagicR ?? 0,
+            (d, e) => d.MagicR + (e?.BonusMagicR ?? 0), 3);
+        AddStatLine(lines, absSlot, def, ext, 4551, "Resistance to Poison", def.PoisonR, ext?.BonusPoisonR ?? 0,
+            (d, e) => d.PoisonR + (e?.BonusPoisonR ?? 0), 3);
+        AddStatLine(lines, absSlot, def, ext, 4546, "Resistance to Curse", def.CurseR, ext?.BonusCurseR ?? 0,
+            (d, e) => d.CurseR + (e?.BonusCurseR ?? 0), 3);
 
         if (def.Weight > 0)
             lines.Add(new TooltipLine(FormatFloatText(4553, "Weight", def.Weight / 10.0f), 0));
