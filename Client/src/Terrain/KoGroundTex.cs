@@ -1,4 +1,5 @@
-﻿using FileAccess = Godot.FileAccess;
+﻿using System.Text.Json;
+using FileAccess = Godot.FileAccess;
 using Godot;
 
 namespace LibreKO;
@@ -6,6 +7,11 @@ namespace LibreKO;
 public sealed class KoGroundTex
 {
     private const int Channels = 4;
+    public const int MaxLayers = 16;
+    private const float UnusedLayerScale = 1f;
+    private const string LayerDir = "res://assets/original/ground/";
+
+    public readonly record struct Layer(string Texture, float Scale);
 
     public int MapSize;
     public int TileCount;
@@ -13,6 +19,9 @@ public sealed class KoGroundTex
     public byte[] Atlas = System.Array.Empty<byte>();
     public byte[] Splat = System.Array.Empty<byte>();
     public byte[][] LayerMips = System.Array.Empty<byte[]>();
+    public float[] LayerScales = System.Array.Empty<float>();
+
+    public bool Blended => LayerScales.Length > 0;
 
     public static KoGroundTex? LoadPng(string stem)
     {
@@ -29,6 +38,10 @@ public sealed class KoGroundTex
         if (n < 2 || simg.GetHeight() != n) return null;
         byte[] splat = simg.GetData();
         if (splat.Length < n * n * Channels) return null;
+
+        using (var gf = FileAccess.Open($"{root}/ground.json", FileAccess.ModeFlags.Read))
+            if (gf != null)
+                return ParseLayers(gf.GetBuffer((long)gf.GetLength())) is { } layers ? LoadLayers(n, splat, layers) : null;
 
         using var tf = FileAccess.Open($"{root}/tiles.png", FileAccess.ModeFlags.Read);
         if (tf == null) return null;
@@ -50,6 +63,74 @@ public sealed class KoGroundTex
             TilePx = px,
             Atlas = timg.GetData(),
             Splat = splat,
+        };
+    }
+
+    public static Layer[]? ParseLayers(byte[] json)
+    {
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(json); }
+        catch (JsonException) { return null; }
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
+                !doc.RootElement.TryGetProperty("layers", out var arr) || arr.ValueKind != JsonValueKind.Array)
+                return null;
+            int count = arr.GetArrayLength();
+            if (count == 0 || count > MaxLayers) return null;
+            var layers = new Layer[count];
+            int i = 0;
+            foreach (var o in arr.EnumerateArray())
+            {
+                string texture = o.GetProperty("texture").GetString() ?? "";
+                float scale = o.GetProperty("scale").GetSingle();
+                if (texture.Length == 0 || !(scale > 0f)) return null;
+                layers[i++] = new Layer(texture, scale);
+            }
+            return layers;
+        }
+    }
+
+    public static float[] PaddedScales(float[] scales)
+    {
+        var padded = new float[MaxLayers];
+        for (int i = 0; i < padded.Length; i++)
+            padded[i] = i < scales.Length ? scales[i] : UnusedLayerScale;
+        return padded;
+    }
+
+    private static KoGroundTex? LoadLayers(int mapSize, byte[] splat, Layer[] layers)
+    {
+        byte[]? atlas = null;
+        int px = 0;
+        for (int i = 0; i < layers.Length; i++)
+        {
+            using var f = FileAccess.Open(LayerDir + layers[i].Texture + ".png", FileAccess.ModeFlags.Read);
+            if (f == null) return null;
+            var img = new Image();
+            if (img.LoadPngFromBuffer(f.GetBuffer((long)f.GetLength())) != Error.Ok ||
+                img.GetFormat() != Image.Format.Rgba8 || img.GetWidth() != img.GetHeight())
+                return null;
+            if (atlas == null)
+            {
+                px = img.GetWidth();
+                atlas = new byte[px * px * Channels * layers.Length];
+            }
+            else if (img.GetWidth() != px)
+                return null;
+            var data = img.GetData();
+            System.Buffer.BlockCopy(data, 0, atlas, i * px * px * Channels, px * px * Channels);
+        }
+        var scales = new float[layers.Length];
+        for (int i = 0; i < scales.Length; i++) scales[i] = layers[i].Scale;
+        return new KoGroundTex
+        {
+            MapSize = mapSize,
+            TileCount = layers.Length,
+            TilePx = px,
+            Atlas = atlas!,
+            Splat = splat,
+            LayerScales = scales,
         };
     }
 

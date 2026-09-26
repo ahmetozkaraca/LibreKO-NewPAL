@@ -189,6 +189,17 @@ public partial class Terrain : Node3D
             return new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 1.0f };
 
         var tiles = ground.BuildTextureArray();
+        if (ground.Blended)
+        {
+            var blend = Shaders.Material("terrain_blend");
+            blend.SetShaderParameter("tiles", tiles);
+            blend.SetShaderParameter("splat", ground.BuildSplatTexture());
+            blend.SetShaderParameter("cell_size", baked.Heights.CellSize);
+            blend.SetShaderParameter("map_cells", baked.Heights.MapSize - 1);
+            blend.SetShaderParameter("layer_count", ground.TileCount);
+            blend.SetShaderParameter("layer_scale", KoGroundTex.PaddedScales(ground.LayerScales));
+            return blend;
+        }
         var material = Shaders.Material("terrain_tile");
         material.SetShaderParameter("tiles", tiles);
         material.SetShaderParameter("tiles_srgb", tiles);
