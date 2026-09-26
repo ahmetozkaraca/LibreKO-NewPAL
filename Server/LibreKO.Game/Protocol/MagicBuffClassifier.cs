@@ -1,4 +1,4 @@
-using LibreKO.Common.Domain.Entities.GameData;
+﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Enums;
 
 namespace LibreKO.Game.Protocol;
@@ -47,7 +47,6 @@ internal static class MagicBuffClassifier
                 or BuffType.DamageDouble
                 or BuffType.InstantMagic
                 or BuffType.MageArmor
-                or BuffType.ProhibitInvis
                 or BuffType.ResisAndMagicDmg
                 or BuffType.TripleAcHalfSpeed
                 or BuffType.BlockCurse

@@ -21,6 +21,10 @@ public static class SkillData
 
     public static bool FlightHomesFor(int type1, int hitType) => type1 != MagicType.Ranged || hitType != 0;
 
+    public readonly record struct ServerValues(
+        int PrimaryType, int SecondaryType, int CastTime, int ItemGroup, int Msp, int Recast, int Duration,
+        int BuffType, int Speed, int IconId, int Range);
+
     public sealed class Skill
     {
         public int Id;
@@ -56,6 +60,7 @@ public static class SkillData
         public int NeedWeapon, NeedItem;
         public int CooldownGroup;
         private const int PotionItemGroup = 9;
+        private const int PoisonAttribute = 6;
         private Godot.Collections.Dictionary? _effect;
         public Godot.Collections.Dictionary Effect { get => _effect ??= new(); set => _effect = value; }
 
@@ -101,8 +106,13 @@ public static class SkillData
         public int? ServerSpeed;
         public int IconId;
 
+        public bool CursesOnHit => Type1 != MagicType.Buff && Type2 == MagicType.Buff;
+
+        public bool PoisonsOnHit => Type1 != MagicType.DotHeal && Type2 == MagicType.DotHeal && Attribute == PoisonAttribute;
+
         public int MoveSpeedPercent =>
-            BuffKind.MoveSpeedPercent(Type1, BuffType, ServerSpeed ?? (Effect.TryGetValue("Speed", out var v) ? (int)v : null));
+            BuffKind.MoveSpeedPercent(
+                CursesOnHit ? MagicType.Buff : Type1, BuffType, ServerSpeed ?? (Effect.TryGetValue("Speed", out var v) ? (int)v : null));
 
         public int AttackSpeedPercent =>
             Type1 == MagicType.Buff && BuffType == BuffKind.AttackSpeed
@@ -125,18 +135,19 @@ public static class SkillData
         public float CastSeconds => Cast / 10f;
         public float RecastSeconds => Recast / 10f;
 
-        public void ApplyServerValues(
-            int primaryType, int msp, int recast, int duration, int buffType, int speed, int iconId, int range,
-            string title, string description)
+        public void ApplyServerValues(ServerValues values, string title, string description)
         {
-            ServerSpeed = speed;
-            IconId = iconId;
-            if (range > 0) Range = range;
-            Type1 = primaryType;
-            Msp = msp;
-            Recast = recast;
-            Duration = duration;
-            BuffType = buffType;
+            ServerSpeed = values.Speed;
+            IconId = values.IconId;
+            if (values.Range > 0) Range = values.Range;
+            Type1 = values.PrimaryType;
+            Type2 = values.SecondaryType;
+            Cast = values.CastTime;
+            ItemGroup = values.ItemGroup;
+            Msp = values.Msp;
+            Recast = values.Recast;
+            Duration = values.Duration;
+            BuffType = values.BuffType;
             UseItem = NeedItem = 0;
             if (title.Length > 0) Name = title;
             if (description.Length > 0) Desc = description;

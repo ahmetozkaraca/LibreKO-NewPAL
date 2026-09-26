@@ -8,6 +8,9 @@ public partial class Net
     public PlayStyles PlayStyles { get; } = new();
     public event Action? PlayStyleLayoutEvent;
     public event Action<bool>? PlayStyleStateEvent;
+    public event Action<int, int>? OpeningEvent;
+    public event Action<int>? RiposteEvent;
+    public event Action<int>? CooldownResetEvent;
 
     private void HandlePlayStyle(Packet p)
     {
@@ -17,6 +20,12 @@ public partial class Net
             HandlePlayStyleLayout(p);
         else if (sub == PlayStyles.StateSubOpcode)
             HandlePlayStyleState(p);
+        else if (sub == PlayStyles.OpeningSubOpcode && p.RemainingBytes >= 5)
+            OpeningEvent?.Invoke(p.ReadInt(), p.ReadByte());
+        else if (sub == PlayStyles.RiposteSubOpcode && p.RemainingBytes >= 1)
+            RiposteEvent?.Invoke(p.ReadByte());
+        else if (sub == PlayStyles.CooldownResetSubOpcode && p.RemainingBytes >= 4)
+            CooldownResetEvent?.Invoke(p.ReadInt());
     }
 
     private void HandlePlayStyleLayout(Packet p)
@@ -34,7 +43,11 @@ public partial class Net
             int style = p.ReadByte();
             int requirement = p.ReadByte();
             var side = (PlayStyles.Side)p.ReadByte();
+            var need = (PlayStyles.StanceNeed)p.ReadByte();
             int primaryType = p.ReadByte();
+            int secondaryType = p.ReadByte();
+            int castTime = p.ReadByte();
+            int itemGroup = p.ReadByte();
             int msp = p.ReadShort();
             int recast = p.ReadShort();
             int duration = p.ReadShort();
@@ -45,8 +58,10 @@ public partial class Net
             int range = p.ReadShort();
             string title = p.ReadString();
             string description = p.ReadString();
-            SkillData.Get(skillId)?.ApplyServerValues(primaryType, msp, recast, duration, buffType, speed, iconId, range, title, description);
-            entries.Add(new PlayStyles.Entry(skillId, page, style, requirement, side, cooldownKey));
+            SkillData.Get(skillId)?.ApplyServerValues(
+                new SkillData.ServerValues(primaryType, secondaryType, castTime, itemGroup, msp, recast, duration, buffType, speed, iconId, range),
+                title, description);
+            entries.Add(new PlayStyles.Entry(skillId, page, style, requirement, side, cooldownKey, need));
         }
         PlayStyles.ApplyLayout(entries);
         PlayStyleLayoutEvent?.Invoke();
@@ -54,10 +69,11 @@ public partial class Net
 
     private void HandlePlayStyleState(Packet p)
     {
-        if (p.RemainingBytes < 2) return;
+        if (p.RemainingBytes < PlayStyles.StateBytes) return;
         int active = p.ReadByte();
         byte usable = p.ReadByte();
-        bool changed = PlayStyles.ApplyState(active, usable);
+        var stance = (PlayStyles.Stance)p.ReadByte();
+        bool changed = PlayStyles.ApplyState(active, usable, stance);
         PlayStyleStateEvent?.Invoke(changed);
     }
 }

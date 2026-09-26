@@ -43,6 +43,8 @@ internal static class UserSessionMagicState
         // Percentage AC multiplier (default 100 = no change).
         // Various buff types modify this; applied to TotalAc after the loop.
         int acPct = 100;
+        int evasionPct = 100;
+        int hitPct = 100;
         short flatAcBonus = 0;
         short flatWeaponDamageBonus = 0;
         short magicAttackBonus = 0;
@@ -117,6 +119,11 @@ internal static class UserSessionMagicState
             if (buff.BonusMagicAttack != 0)
                 magicAttackBonus += (short)(buff.BonusMagicAttack - 100);
 
+            if (buff.BonusAvoidRate > 0)
+                evasionPct += buff.BonusAvoidRate - 100;
+            if (buff.BonusHitRate > 0)
+                hitPct += buff.BonusHitRate - 100;
+
             ApplyBuffTypeFlags(session, buff);
         }
 
@@ -130,6 +137,8 @@ internal static class UserSessionMagicState
             session.Stats.TotalAc = (short)(session.Stats.TotalAc * acPct / 100);
 
         session.Stats.TotalAc += flatAcBonus;
+        session.Stats.TotalEvasionrate = Math.Max(1f, session.Stats.TotalEvasionrate * evasionPct / 100);
+        session.Stats.TotalHitrate = Math.Max(1f, session.Stats.TotalHitrate * hitPct / 100);
 
         session.MagicAttackAmount = magicAttackBonus;
 
@@ -318,6 +327,8 @@ internal static class UserSessionMagicState
         session.AttackSpeedAmount = 100;
         session.MagicAttackAmount = 0;
         session.ReflectArmorType = 0;
+        session.MissChance = 0;
+        session.DamageTakenBonus = 0;
     }
 
     private static void ApplyBuffTypeFlags(UserSession session, ActiveBuff buff)
@@ -352,6 +363,9 @@ internal static class UserSessionMagicState
                 if (buff.BonusAttack > 0)
                     session.PlayerAttackAmount = (byte)buff.BonusAttack;
                 break;
+            case BuffType.Blind when buff.SpecialAmount > 0:
+                session.MissChance = (byte)Math.Max(session.MissChance, Math.Min(buff.SpecialAmount, CombatOpenings.WholePercent));
+                break;
             case BuffType.DisableTargeting:
             case BuffType.Blind:
             case BuffType.Unsight:
@@ -381,6 +395,7 @@ internal static class UserSessionMagicState
                 break;
             case BuffType.ProhibitInvis:
                 session.StealthProhibited = true;
+                session.DamageTakenBonus = (byte)Math.Max(session.DamageTakenBonus, Math.Min(buff.SpecialAmount, CombatOpenings.WholePercent));
                 break;
             case BuffType.IgnoreWeapon:
                 session.WeaponsDisabled = true;

@@ -29,6 +29,7 @@ public class MagicStatusEffectService(
     IStealthService stealthService,
     ICrowdControlService crowdControl,
     IBuffRules buffRules,
+    ICombatTactics tactics,
     IContentCatalogSource catalogSource,
     WorldEventFanout worldEvents,
     ILogger<MagicStatusEffectService> logger) : IMagicStatusEffectService
@@ -37,6 +38,7 @@ public class MagicStatusEffectService(
     private const int PercentRoll = 100;
     private const int CurseReflectChance = 25;
     private const int NoStones = 0;
+    private const short PartyStealthRadius = 30;
 
     public Task ExecuteAsync(
         UserSession caster, MagicData magic, MagicSkillType skillType, int skillId, int targetId,
@@ -250,6 +252,9 @@ public class MagicStatusEffectService(
 
         if (replaced)
             await recipient.Client.SendPacket(MagicProcessPacketWriter.CreateDurationExpired((byte)buffType));
+
+        if (buffType == BuffType.ProhibitInvis)
+            await stealthService.RevealAsync(recipient, InvisibilityType.None);
 
         logger.LogDebug("Buff {SkillId} applied to {Name} type={BuffType} duration={Duration}s",
             skillId, recipient.Name, buffType, duration);
@@ -612,7 +617,14 @@ public class MagicStatusEffectService(
             ? caster
             : sessionManager.GetByCharacterId(targetId);
 
+        var tuned = catalogSource.Current?.Skills.GetValueOrDefault(skillId)?.Stealth;
         var stealthType = (MagicStealthType)type9Data.StateChange;
+        if (tuned?.Party == true && target != null)
+        {
+            await HidePartyAsync(caster, skillId, type9Data, data, charge);
+            return;
+        }
+
         var applied = target != null && stealthType switch
         {
             MagicStealthType.DispelOnMove or MagicStealthType.DispelOnAttack =>
@@ -630,6 +642,34 @@ public class MagicStatusEffectService(
 
         if (stealthType is MagicStealthType.DispelOnMove or MagicStealthType.DispelOnAttack)
             await AnnounceStealthAsync(caster, target!, skillId, type9Data, data);
+
+        if (tuned?.Vanish == true)
+        {
+            await tactics.ClearMovementCursesAsync(caster);
+            sessionManager.Regions.DropAggroOn(caster.CharacterId);
+        }
+    }
+
+    private async Task HidePartyAsync(
+        UserSession caster, int skillId, MagicType9Data type9Data, int[] data, MagicCharge charge)
+    {
+        var hidden = buffRules.PartyAround(caster, type9Data.Radius > 0 ? type9Data.Radius : PartyStealthRadius)
+            .Where(member => !member.StealthProhibited && !member.IsInvisible)
+            .ToList();
+        if (hidden.Count == 0 || caster.ZoneId == ZoneForgottenTemple || caster.ZoneId == ZoneDungeonDefence
+            || !await charge.TryPayAsync())
+        {
+            await SendMagicFailAsync(caster, skillId);
+            return;
+        }
+
+        var invisibility = StealthRules.InvisibilityOf(gameDataService, skillId, MagicStealthType.DispelOnAttack);
+        foreach (var member in hidden)
+        {
+            await stealthService.HideAsync(member, invisibility);
+            AddStealthBuff(member, caster, skillId, type9Data);
+            await AnnounceStealthAsync(caster, member, skillId, type9Data, data);
+        }
     }
 
     private async Task<bool> HideAsync(

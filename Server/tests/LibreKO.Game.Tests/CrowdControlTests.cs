@@ -61,7 +61,7 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
     private const int RetailHitType = 1;
     private const byte RetailSecondaryCurse = 4;
     private const int EffectData = 7;
-    private const int LayoutFixedBytes = 24;
+    private const int LayoutFixedBytes = 28;
     private const byte ForeignPage = 3;
     private const short KarusMage = 103;
 
@@ -132,7 +132,13 @@ public sealed class CrowdControlTests : EconomyTestBase, IDisposable
     [InlineData("\"Curse\": { \"Kind\": \"Slow\", \"Duration\": 5, \"Amount\": 100 }")]
     [InlineData("\"Curse\": { \"Kind\": \"Stun\", \"Duration\": 0 }")]
     [InlineData("\"Strike\": { \"Hit\": -1 }")]
-    [InlineData("\"Dash\": 8")]
+    [InlineData("\"Dash\": 0")]
+    [InlineData("\"Dash\": 8, \"Buff\": { \"BuffType\": 2, \"Duration\": 5 }")]
+    [InlineData("\"Finisher\": true")]
+    [InlineData("\"Leap\": 6, \"Curse\": { \"Kind\": \"Stun\", \"Duration\": 2 }")]
+    [InlineData("\"Stealth\": { \"Duration\": 0 }")]
+    [InlineData("\"Curse\": { \"Kind\": \"Poison\", \"Duration\": 6, \"Amount\": 10 }")]
+    [InlineData("\"Curse\": { \"Kind\": \"Blind\", \"Duration\": 4 }")]
     [InlineData("\"Curse\": { \"Kind\": \"Weaken\", \"Duration\": 5 }")]
     public void AnImpossibleSkillEffectIsRefused(string effect)
     {

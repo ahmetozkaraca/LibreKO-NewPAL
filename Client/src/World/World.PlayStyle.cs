@@ -15,6 +15,9 @@ public partial class World
         Net.I.PlayStyleLayoutEvent += OnPlayStyleLayout;
         Net.I.PlayStyleStateEvent += OnPlayStyleState;
         Net.I.LevelChangeEvent += OnPlayStyleLevel;
+        Net.I.OpeningEvent += OnOpening;
+        Net.I.RiposteEvent += OnRiposte;
+        Net.I.CooldownResetEvent += OnCooldownReset;
     }
 
     private void PlayStyleDispose()
@@ -22,6 +25,19 @@ public partial class World
         Net.I.PlayStyleLayoutEvent -= OnPlayStyleLayout;
         Net.I.PlayStyleStateEvent -= OnPlayStyleState;
         Net.I.LevelChangeEvent -= OnPlayStyleLevel;
+        Net.I.OpeningEvent -= OnOpening;
+        Net.I.RiposteEvent -= OnRiposte;
+        Net.I.CooldownResetEvent -= OnCooldownReset;
+    }
+
+    private void OnOpening(int targetId, int conditions) => Floaters.Status(targetId, PlayStyles.OpeningText(conditions));
+
+    private void OnRiposte(int seconds) => Floaters.Status(_myId, $"Riposte {seconds}s");
+
+    private void OnCooldownReset(int cooldownKey)
+    {
+        _skillReady.Remove(cooldownKey);
+        RefreshSkillsEnabled();
     }
 
     private void OnPlayStyleLevel(int level, int statPoints, int skillPool, long maxExp, long exp, int maxHp, int hp, int maxMp, int mp)
@@ -56,4 +72,9 @@ public partial class World
 
     private bool SkillUsableNow(SkillData.Skill s) =>
         !Net.I.PlayStyles.TryGet(s.Id, out var styled) || Net.I.PlayStyles.IsUsable(styled);
+
+    private static string StanceNotice(SkillData.Skill s) =>
+        Net.I.PlayStyles.TryGet(s.Id, out var styled) && styled.Need != PlayStyles.StanceNeed.Any
+            ? $"{s.Name} cannot be used without: {PlayStyles.StanceName(styled.Need)}."
+            : $"{s.Name} cannot be used in your current stance.";
 }

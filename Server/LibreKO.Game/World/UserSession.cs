@@ -179,7 +179,7 @@ public class UserSession
         if (_hp <= 0 || amount <= 0)
             return DamageOutcome.None;
 
-        var dealt = Math.Min(amount, (int)_hp);
+        var dealt = Math.Min(amount * (CombatOpenings.WholePercent + DamageTakenBonus) / CombatOpenings.WholePercent, (int)_hp);
         _hp = (short)(_hp - dealt);
         return new DamageOutcome(dealt, _hp <= 0);
     }
@@ -374,6 +374,9 @@ public class UserSession
     public short AttackSpeedAmount { get; set; } = 100;
     public short MagicAttackAmount { get; set; }
     public byte ReflectArmorType { get; set; }
+    public byte MissChance { get; set; }
+    public byte DamageTakenBonus { get; set; }
+    public CombatOpenings Openings { get; } = new();
 
     // Quest & NPC interaction state
     public QuestState Quest { get; } = new();

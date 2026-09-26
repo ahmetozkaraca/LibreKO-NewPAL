@@ -11,6 +11,7 @@ public interface IBuffRules
 {
     bool Blocks(UserSession target, int skillId, MagicType4Data row);
     IReadOnlyList<UserSession> Recipients(UserSession caster, UserSession target, MagicData magic, MagicType4Data row);
+    IReadOnlyList<UserSession> PartyAround(UserSession caster, short radius);
 }
 
 public sealed class BuffRules(
@@ -49,7 +50,12 @@ public sealed class BuffRules(
         if (!settings.Value.PlayStyles.Enabled || (SkillMoral)magic.Moral != SkillMoral.PartyAll || row.Radius <= 0)
             return [target];
 
-        var reachSq = (float)row.Radius * row.Radius;
+        return PartyAround(caster, row.Radius);
+    }
+
+    public IReadOnlyList<UserSession> PartyAround(UserSession caster, short radius)
+    {
+        var reachSq = (float)radius * radius;
         List<UserSession> recipients = [caster];
         if (!caster.IsInParty || sessionManager.Parties.GetParty(caster.PartyIndex) is not { } party)
             return recipients;
@@ -78,6 +84,7 @@ public sealed class BuffRules(
         BuffType.Damage => row.Attack,
         BuffType.AttackSpeed => row.AttackSpeed,
         BuffType.Speed => row.Speed,
+        BuffType.Accuracy => row.AvoidRate + row.HitRate,
         _ => null,
     };
 }

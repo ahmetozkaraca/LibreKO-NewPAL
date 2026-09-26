@@ -6,7 +6,7 @@ public enum WeaponStyle : byte
     WarriorDefence = 1,
     WarriorAttack = 2,
     RogueAssassin = 3,
-    RogueArcher = 4,
+    RogueUtility = 4,
     MageFire = 5,
     MageIce = 6,
     PriestHealer = 7,
@@ -20,7 +20,7 @@ public enum StyleGate : byte
     ShieldRaised = 2,
 }
 
-public readonly record struct StyleReport(WeaponStyle Active, byte Usable);
+public readonly record struct StyleReport(WeaponStyle Active, byte Usable, CombatStance Stance);
 
 public static class WeaponStyles
 {
@@ -32,7 +32,7 @@ public static class WeaponStyles
     public static Catalog.CatalogClass ClassOf(this WeaponStyle style) => style switch
     {
         WeaponStyle.WarriorDefence or WeaponStyle.WarriorAttack => Catalog.CatalogClass.Warrior,
-        WeaponStyle.RogueAssassin or WeaponStyle.RogueArcher => Catalog.CatalogClass.Rogue,
+        WeaponStyle.RogueAssassin or WeaponStyle.RogueUtility => Catalog.CatalogClass.Rogue,
         WeaponStyle.MageFire or WeaponStyle.MageIce => Catalog.CatalogClass.Mage,
         WeaponStyle.PriestHealer or WeaponStyle.PriestBattle => Catalog.CatalogClass.Priest,
         _ => Catalog.CatalogClass.All,
@@ -50,7 +50,7 @@ public static class WeaponStyles
 
     public static StyleGate GateOf(this WeaponStyle style) => style switch
     {
-        WeaponStyle.WarriorAttack => StyleGate.Armed,
+        WeaponStyle.WarriorAttack or WeaponStyle.RogueAssassin or WeaponStyle.RogueUtility => StyleGate.Armed,
         WeaponStyle.WarriorDefence => StyleGate.ShieldRaised,
         _ => StyleGate.Wielded,
     };
@@ -58,7 +58,7 @@ public static class WeaponStyles
     public static bool BelongsTo(this WeaponStyle style, short classId) => style switch
     {
         WeaponStyle.WarriorDefence or WeaponStyle.WarriorAttack => ClassIdHelper.IsWarrior(classId),
-        WeaponStyle.RogueAssassin or WeaponStyle.RogueArcher => ClassIdHelper.IsRogue(classId),
+        WeaponStyle.RogueAssassin or WeaponStyle.RogueUtility => ClassIdHelper.IsRogue(classId),
         WeaponStyle.MageFire or WeaponStyle.MageIce => ClassIdHelper.IsMage(classId),
         WeaponStyle.PriestHealer or WeaponStyle.PriestBattle => ClassIdHelper.IsPriest(classId),
         _ => false,

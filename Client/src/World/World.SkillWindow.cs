@@ -245,7 +245,9 @@ public partial class World
             _skillLevelLbl.Text = $"Required Level : {s.Level}";
         }
 
-        string weapon = SkillData.WeaponRequirementName(s.NeedWeapon);
+        string weapon = Net.I.PlayStyles.TryGet(s.Id, out var need)
+            ? PlayStyles.StanceName(need.Need)
+            : SkillData.WeaponRequirementName(s.NeedWeapon);
         _skillItem0Lbl.Text = weapon.Length > 0 ? $"Basic item : Required Item : {weapon}" : "No basic item";
         _skillItem1Lbl.Text = s.NeedItem != 0
             ? $"Required item : {ItemData.DisplayName(s.NeedItem)}"

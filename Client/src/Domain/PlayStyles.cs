@@ -10,13 +10,23 @@ public sealed class PlayStyles
 
     public const byte LayoutSubOpcode = 1;
     public const byte StateSubOpcode = 2;
-    public const int LayoutFixedBytes = 28;
+    public const byte OpeningSubOpcode = 3;
+    public const byte RiposteSubOpcode = 4;
+    public const byte CooldownResetSubOpcode = 5;
+    public const int LayoutFixedBytes = 32;
+    public const int StateBytes = 3;
 
     public enum Page : byte { Basic = 0, Style = 1, Mastery = 2, Foreign = 3 }
 
     public enum Side : byte { Any = 0, Left = 1, Right = 2 }
 
-    public readonly record struct Entry(int SkillId, Page Page, int Style, int Requirement, Side Side, int CooldownKey);
+    public enum StanceNeed : byte { Any = 0, Dagger = 1, Bow = 2, Shield = 3 }
+
+    [System.Flags]
+    public enum Stance : byte { None = 0, Dagger = 1, Bow = 2, Shield = 4 }
+
+    public readonly record struct Entry(
+        int SkillId, Page Page, int Style, int Requirement, Side Side, int CooldownKey, StanceNeed Need = StanceNeed.Any);
 
     private readonly List<Entry> _entries = new();
     private readonly Dictionary<int, Entry> _byId = new();
@@ -24,6 +34,7 @@ public sealed class PlayStyles
     public bool HasLayout => _entries.Count > 0;
     public int ActiveStyle { get; private set; }
     public byte UsableStyles { get; private set; }
+    public Stance HeldStance { get; private set; }
 
     public void ApplyLayout(IEnumerable<Entry> entries)
     {
@@ -36,11 +47,12 @@ public sealed class PlayStyles
         }
     }
 
-    public bool ApplyState(int activeStyle, byte usableStyles)
+    public bool ApplyState(int activeStyle, byte usableStyles, Stance stance = Stance.None)
     {
         bool changed = activeStyle != ActiveStyle;
         ActiveStyle = activeStyle;
         UsableStyles = usableStyles;
+        HeldStance = stance;
         return changed;
     }
 
@@ -54,10 +66,29 @@ public sealed class PlayStyles
 
     public bool IsUsable(Entry entry)
     {
+        if (!Allows(HeldStance, entry.Need)) return false;
         if (entry.Page != Page.Style) return true;
         int slot = SlotOf(entry.Style);
         return slot >= 0 && (UsableStyles & (1 << slot)) != 0;
     }
+
+    public static bool Allows(Stance held, StanceNeed need) => need switch
+    {
+        StanceNeed.Dagger => (held & Stance.Dagger) != 0,
+        StanceNeed.Bow => (held & Stance.Bow) != 0,
+        StanceNeed.Shield => (held & Stance.Shield) != 0,
+        _ => true,
+    };
+
+    public static string StanceName(StanceNeed need) => need switch
+    {
+        StanceNeed.Dagger => "Dagger",
+        StanceNeed.Bow => "Bow",
+        StanceNeed.Shield => "Raised shield",
+        _ => "",
+    };
+
+    public static string OpeningText(int conditions) => conditions > 1 ? $"Opening x{conditions}" : "Opening";
 
     public int CooldownKey(int skillId) =>
         _byId.TryGetValue(skillId, out var entry) && entry.CooldownKey != Gap ? entry.CooldownKey : skillId;
@@ -87,7 +118,7 @@ public sealed class PlayStyles
         1 => "Defence",
         2 => "Attack",
         3 => "Assassin",
-        4 => "Archer",
+        4 => "Utility",
         5 => "Fire",
         6 => "Ice & Lightning",
         7 => "Healer",

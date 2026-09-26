@@ -398,7 +398,7 @@ public sealed class WeaponRulesTests : EconomyTestBase, IDisposable
               { "Id": {{MithrilSword}}, "Style": "WarriorAttack", "Tier": {{TopTier}} },
               { "Id": {{Spear}}, "Style": "WarriorAttack", "Tier": {{FirstTier}} },
               { "Id": {{Dagger}}, "Style": "RogueAssassin", "Tier": {{FirstTier}} },
-              { "Id": {{Bow}}, "Style": "RogueArcher", "Tier": {{FirstTier}} },
+              { "Id": {{Bow}}, "Style": "RogueAssassin", "Tier": {{FirstTier}} },
               { "Id": {{Mace}}, "Style": "PriestHealer", "Tier": {{FirstTier}} },
               { "Id": {{Club}}, "Style": "PriestBattle", "SharedStyle": "WarriorAttack", "Tier": {{FirstTier}} },
               { "Id": {{KiteShield}}, "Tier": {{FirstTier}} }

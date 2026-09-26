@@ -505,10 +505,10 @@ public partial class World
     }
 
     private static int BuffSeconds(SkillData.Skill s, short[] data) =>
-        s.Type1 is MagicType.Buff or MagicType.Transform or MagicType.Stealth
+        (s.Type1 is MagicType.Buff or MagicType.Transform or MagicType.Stealth || s.CursesOnHit)
         && data.Length > 3 && data[3] > 0
             ? data[3]
-            : s.Duration;
+            : s.CursesOnHit ? 0 : s.Duration;
 
     private SkillData.Skill? ConflictingBuff(SkillData.Skill s)
     {

@@ -18,7 +18,7 @@ public partial class World
         }
         if (!SkillUsableNow(s))
         {
-            CombatNotice($"{s.Name} cannot be used in your current stance.");
+            CombatNotice(StanceNotice(s));
             return;
         }
         if (SelfUnder(BuffKind.Stun) || SelfUnder(BuffKind.Silence))
@@ -71,6 +71,7 @@ public partial class World
             if (target != _myId) FaceToward(_myId, target);
         }
 
+        SendHeadingIfChanged(_myKoX, _myKoZ);
         Net.I.SendMagic(1, id, target);
         QueuePendingStage(id, target, s.HasFlyingStage ? PendingFlying : PendingEffecting, CastDelay(s));
         BeginLocalCast(s);

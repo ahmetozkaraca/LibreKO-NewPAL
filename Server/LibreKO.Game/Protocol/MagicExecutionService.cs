@@ -18,12 +18,18 @@ public class MagicExecutionService(
     IMagicCombatEffectService magicCombatEffectService,
     IMagicStatusEffectService magicStatusEffectService,
     IMagicMovementEffectService magicMovementEffectService,
-    IStealthService stealthService) : IMagicExecutionService
+    IStealthService stealthService,
+    ICombatTactics tactics) : IMagicExecutionService
 {
     public async Task ExecuteAsync(
         UserSession session, MagicData magic, int skillId, int targetId, int[] data, MagicCharge charge)
     {
-        await ExecuteTypeAsync(session, magic, magic.PrimaryType, skillId, targetId, data, charge, isPrimary: true);
+        if (await tactics.TryMoveAsync(session, skillId, targetId, data, charge))
+            return;
+
+        var landed = await ExecuteTypeAsync(session, magic, magic.PrimaryType, skillId, targetId, data, charge, isPrimary: true);
+        if (!landed && tactics.RidesOnHit(skillId))
+            return;
 
         if (magic.SecondaryType != MagicSkillType.None
             && HasTypeData(magic, magic.SecondaryType, skillId))
@@ -50,7 +56,7 @@ public class MagicExecutionService(
     private static bool Has<T>(IReadOnlyDictionary<int, T> table, MagicData magic, int skillId)
         where T : class => MagicTypeLookup.TryResolve(table, magic, skillId, out _);
 
-    private async Task ExecuteTypeAsync(
+    private async Task<bool> ExecuteTypeAsync(
         UserSession session, MagicData magic, MagicSkillType skillType, int skillId, int targetId,
         int[] data, MagicCharge charge, bool isPrimary)
     {
@@ -60,30 +66,30 @@ public class MagicExecutionService(
             case MagicSkillType.Ranged:
             case MagicSkillType.OverTime:
             case MagicSkillType.Area:
+                tactics.LeaveStealth(session);
                 await stealthService.RevealAsync(session, InvisibilityType.None);
-                await magicCombatEffectService.ExecuteAsync(session, magic, skillType, skillId, targetId, data, charge);
-                break;
+                return await magicCombatEffectService.ExecuteAsync(session, magic, skillType, skillId, targetId, data, charge);
             case MagicSkillType.Buff:
             case MagicSkillType.Special:
             case MagicSkillType.Transform:
             case MagicSkillType.Stealth:
                 await magicStatusEffectService.ExecuteAsync(session, magic, skillType, skillId, targetId, data, charge);
-                break;
+                return true;
             case MagicSkillType.Warp:
                 await magicMovementEffectService.ExecuteAsync(session, magic, skillId, targetId, data, charge);
-                break;
+                return true;
             default:
                 if (!isPrimary)
-                    break;
+                    return false;
 
                 if (!await charge.TryPayAsync())
                 {
                     await MagicCombatHelper.SendMagicFailAsync(session, skillId);
-                    break;
+                    return false;
                 }
 
                 worldEvents.Magic(session, MagicProcessOpcode.Effecting, skillId, session.CharacterId, targetId, data);
-                break;
+                return true;
         }
     }
 

@@ -63,7 +63,7 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
         styles.ActiveStyle(warrior).Should().Be(WeaponStyle.WarriorAttack, "any warrior weapon fights in the attack style");
         warrior.ShieldRaised = true;
         styles.ActiveStyle(warrior).Should().Be(WeaponStyle.WarriorDefence);
-        styles.ActiveStyle(Holding(provider, 9402, KarusRogue, left: Bow)).Should().Be(WeaponStyle.RogueArcher);
+        styles.ActiveStyle(Holding(provider, 9402, KarusRogue, left: Bow)).Should().Be(WeaponStyle.RogueAssassin);
         styles.ActiveStyle(Holding(provider, 9403, KarusWarrior)).Should().Be(WeaponStyle.None);
         styles.ActiveStyle(Holding(provider, 9404, KarusMage, right: Sword)).Should().Be(WeaponStyle.None,
             "a weapon of another class's style selects nothing");
@@ -320,7 +320,7 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
     }
 
     private const int TwoHander = 125310000;
-    private const int LayoutFixedBytes = 24;
+    private const int LayoutFixedBytes = 28;
     private const short ChainCooldown = 20;
     private const int Arrow = 391010000;
     private const byte RegenerationDuration = 60;
@@ -347,7 +347,7 @@ public sealed class PlayStyleTests : EconomyTestBase, IDisposable
             [
               { "Id": {{Sword}}, "Style": "WarriorDefence", "Tier": 1 },
               { "Id": {{TwoHander}}, "Style": "WarriorAttack", "Tier": 1 },
-              { "Id": {{Bow}}, "Style": "RogueArcher", "Tier": 1 },
+              { "Id": {{Bow}}, "Style": "RogueAssassin", "Tier": 1 },
               { "Id": {{Staff}}, "Style": "MageFire", "Tier": 1 }
             ]
             """);

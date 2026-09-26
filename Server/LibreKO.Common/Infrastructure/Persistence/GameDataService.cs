@@ -280,15 +280,18 @@ public class GameDataService(
                 await LoadDictionaryAsync(db.Magic, x => x.Id, "magic entries", cancellationToken));
             MagicType1Table = contentFilter.FilterStrikes(
                 await LoadDictionaryAsync(db.MagicType1, x => x.Id, "magic type 1 entries", cancellationToken));
-            MagicType2Table = await LoadDictionaryAsync(db.MagicType2, x => x.Id, "magic type 2 entries", cancellationToken);
-            MagicType3Table = await LoadDictionaryAsync(db.MagicType3, x => x.Id, "magic type 3 entries", cancellationToken);
+            MagicType2Table = contentFilter.FilterVolleys(
+                await LoadDictionaryAsync(db.MagicType2, x => x.Id, "magic type 2 entries", cancellationToken));
+            MagicType3Table = contentFilter.FilterOverTime(
+                await LoadDictionaryAsync(db.MagicType3, x => x.Id, "magic type 3 entries", cancellationToken));
             MagicType4Table = contentFilter.FilterBuffs(
                 await LoadDictionaryAsync(db.MagicType4, x => x.Id, "magic type 4 entries", cancellationToken));
             MagicType5Table = await LoadDictionaryAsync(db.MagicType5, x => x.Id, "magic type 5 entries", cancellationToken);
             MagicType6Table = await LoadDictionaryAsync(db.MagicType6, x => x.Id, "magic type 6 entries", cancellationToken);
             MagicType7Table = await LoadDictionaryAsync(db.MagicType7, x => x.Id, "magic type 7 entries", cancellationToken);
             MagicType8Table = await LoadDictionaryAsync(db.MagicType8, x => x.Id, "magic type 8 entries", cancellationToken);
-            MagicType9Table = await LoadDictionaryAsync(db.MagicType9, x => x.Id, "magic type 9 entries", cancellationToken);
+            MagicType9Table = contentFilter.FilterStealth(
+                await LoadDictionaryAsync(db.MagicType9, x => x.Id, "magic type 9 entries", cancellationToken));
             SetItemTable = await LoadDictionaryAsync(db.SetItems, x => x.SetIndex, "set item entries", cancellationToken);
 
             ItemExchangeTable = await LoadDictionaryAsync(db.ItemExchanges, x => x.Index, "item exchange entries", cancellationToken);

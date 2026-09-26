@@ -18,6 +18,9 @@ internal sealed class CatalogContentFilter(
     private const byte RolledHit = 0;
     private const byte PartyBuffRadius = 30;
     private const int NoItem = 0;
+    private const byte InstantCast = 0;
+    private const byte SingleArrow = 1;
+    private const short PoisonMarker = -1;
 
     public ContentCatalog? Current { get; private set; }
 
@@ -82,18 +85,37 @@ internal sealed class CatalogContentFilter(
             copy.UseItem = NoItem;
             copy.Msp = skill.Msp ?? copy.Msp;
             copy.ReCastTime = skill.Cooldown ?? copy.ReCastTime;
-            if (skill.Buff != null || skill.Curse != null)
+            if (skill.Page != CatalogSkillPage.Basic)
+                copy.ItemGroup = Protocol.MagicWeaponRequirement.NoWeaponNeeded;
+
+            if (skill.Strike != null && skill.Curse != null)
+            {
+                copy.Type2 = (byte)(skill.Curse.Kind == CatalogCurseKind.Poison ? MagicSkillType.OverTime : MagicSkillType.Buff);
+            }
+            else if (skill.Buff != null || skill.Curse != null || skill.Steps || skill.Leap != null)
             {
                 copy.Type1 = (byte)MagicSkillType.Buff;
                 copy.Type2 = (byte)MagicSkillType.None;
             }
+            else if (skill.Stealth != null)
+            {
+                copy.Type1 = (byte)MagicSkillType.Stealth;
+                copy.Type2 = (byte)MagicSkillType.None;
+            }
+            else if (skill.Strike != null)
+            {
+                copy.Type2 = (byte)MagicSkillType.None;
+            }
 
-            if (skill.Curse != null)
+            if (skill.Curse != null || skill.Steps)
                 copy.Moral = (byte)SkillMoral.Enemy;
             else if (skill.Buff?.Party == true)
                 copy.Moral = (byte)SkillMoral.PartyAll;
-            else if (skill.Strike != null)
-                copy.Type2 = (byte)MagicSkillType.None;
+            else if (skill.Buff != null || skill.Leap != null || skill.Stealth != null)
+                copy.Moral = (byte)SkillMoral.Self;
+
+            if (skill.Steps || skill.Leap != null || skill.Stealth?.Vanish == true)
+                copy.CastTime = InstantCast;
 
             copy.Range = skill.Dash ?? copy.Range;
 
@@ -109,8 +131,9 @@ internal sealed class CatalogContentFilter(
             return buffs;
 
         var tuned = new Dictionary<int, MagicType4Data>(buffs);
-        foreach (var skill in Current.Skills.Values.Where(skill => skill.Curse != null))
-            tuned[skill.Id] = CurseRow(skill.Id, skill.Curse!);
+        foreach (var skill in Current.Skills.Values.Where(skill =>
+            skill.Curse is { Kind: not CatalogCurseKind.Poison } || skill.Steps || skill.Leap != null))
+            tuned[skill.Id] = skill.Curse is { } curse ? CurseRow(skill.Id, curse) : NeutralBuff(skill.Id);
 
         foreach (var skill in Current.Skills.Values.Where(skill => skill.Buff != null))
         {
@@ -122,8 +145,11 @@ internal sealed class CatalogContentFilter(
             row.AcPct = buff.AcPct ?? row.AcPct;
             row.Attack = buff.Attack ?? row.Attack;
             row.Str = buff.Str ?? row.Str;
+            row.Dex = buff.Dex ?? row.Dex;
             row.Speed = buff.Speed ?? row.Speed;
             row.AttackSpeed = buff.AttackSpeed ?? row.AttackSpeed;
+            row.AvoidRate = buff.Evasion ?? row.AvoidRate;
+            row.SpecialAmount = buff.Lifesteal ?? row.SpecialAmount;
             if (buff.Party)
                 row.Radius = PartyBuffRadius;
             if (buff.Resist is { } resist)
@@ -140,7 +166,7 @@ internal sealed class CatalogContentFilter(
             return strikes;
 
         var tuned = new Dictionary<int, MagicType1Data>(strikes);
-        foreach (var skill in Current.Skills.Values.Where(skill => skill.Strike != null))
+        foreach (var skill in Current.Skills.Values.Where(skill => skill.Strike != null && !skill.Shoots))
         {
             if (!strikes.TryGetValue(skill.Id, out var retail))
                 throw new InvalidOperationException($"The content catalog gives skill {skill.Id} a strike, but it has no melee row.");
@@ -149,6 +175,69 @@ internal sealed class CatalogContentFilter(
             row.HitType = RolledHit;
             row.Hit = skill.Strike!.Hit;
             row.AddDamage = skill.Strike.TrueDamage;
+            tuned[skill.Id] = row;
+        }
+
+        return tuned;
+    }
+
+    public IReadOnlyDictionary<int, MagicType2Data> FilterVolleys(IReadOnlyDictionary<int, MagicType2Data> volleys)
+    {
+        if (Current == null)
+            return volleys;
+
+        var tuned = new Dictionary<int, MagicType2Data>(volleys);
+        foreach (var skill in Current.Skills.Values.Where(skill => skill.Shoots))
+        {
+            if (!volleys.TryGetValue(skill.Id, out var retail))
+                throw new InvalidOperationException($"The content catalog gives skill {skill.Id} a shot, but it has no archery row.");
+
+            var row = ShallowCopy(retail);
+            row.HitType = RolledHit;
+            row.HitRate = NeutralPercent;
+            row.AddDamage = skill.Strike!.Hit;
+            row.NeedArrow = SingleArrow;
+            tuned[skill.Id] = row;
+        }
+
+        return tuned;
+    }
+
+    public IReadOnlyDictionary<int, MagicType3Data> FilterOverTime(IReadOnlyDictionary<int, MagicType3Data> overTime)
+    {
+        if (Current == null)
+            return overTime;
+
+        var tuned = new Dictionary<int, MagicType3Data>(overTime);
+        foreach (var skill in Current.Skills.Values.Where(skill => skill.Curse?.Kind == CatalogCurseKind.Poison))
+        {
+            tuned[skill.Id] = new MagicType3Data
+            {
+                Id = skill.Id,
+                DirectType = (byte)MagicDirectType.Health,
+                TimeDamage = PoisonMarker,
+                Duration = (byte)skill.Curse!.Duration,
+                Attribute = (byte)MagicAttribute.Poison,
+            };
+        }
+
+        return tuned;
+    }
+
+    public IReadOnlyDictionary<int, MagicType9Data> FilterStealth(IReadOnlyDictionary<int, MagicType9Data> stealth)
+    {
+        if (Current == null)
+            return stealth;
+
+        var tuned = new Dictionary<int, MagicType9Data>(stealth);
+        foreach (var skill in Current.Skills.Values.Where(skill => skill.Stealth != null))
+        {
+            if (!stealth.TryGetValue(skill.Id, out var retail))
+                throw new InvalidOperationException($"The content catalog hides with skill {skill.Id}, but it has no stealth row.");
+
+            var row = ShallowCopy(retail);
+            row.StateChange = (byte)MagicStealthType.DispelOnAttack;
+            row.Duration = skill.Stealth!.Duration;
             tuned[skill.Id] = row;
         }
 
@@ -184,6 +273,18 @@ internal sealed class CatalogContentFilter(
             case CatalogCurseKind.Cripple:
                 row.BuffType = (byte)BuffType.AttackSpeed;
                 row.AttackSpeed = remaining;
+                break;
+            case CatalogCurseKind.Root:
+                row.BuffType = (byte)BuffType.Freeze;
+                row.Speed = StoppedSpeed;
+                break;
+            case CatalogCurseKind.Mark:
+                row.BuffType = (byte)BuffType.ProhibitInvis;
+                row.SpecialAmount = curse.Amount;
+                break;
+            case CatalogCurseKind.Blind:
+                row.BuffType = (byte)BuffType.Blind;
+                row.SpecialAmount = curse.Amount;
                 break;
         }
 

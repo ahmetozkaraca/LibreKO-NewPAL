@@ -163,6 +163,7 @@ public abstract class GameTestBase
         services.AddSingleton<ISavedMagicService, SavedMagicService>();
         services.AddSingleton<IStealthService, StealthService>();
         services.AddSingleton<ICrowdControlService, CrowdControlService>();
+        services.AddSingleton<ICombatTactics, CombatTacticsService>();
         services.AddSingleton<IBuffRules, BuffRules>();
         services.AddSingleton<IQuestNpcInteractionService, QuestNpcInteractionService>();
         services.AddSingleton<IQuestProgressionService, QuestProgressionService>();

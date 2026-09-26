@@ -32,6 +32,7 @@ public sealed class CrowdControlService(
     private const short ShortestEffectSeconds = 1;
     private const int SkillSucceeded = 1;
     private const ushort Standing = 0;
+    private const short StoppedSpeed = 0;
     private const float DashStopShort = 1.5f;
     private const float PositionScale = 10f;
 
@@ -90,7 +91,7 @@ public sealed class CrowdControlService(
             _ => 0,
         });
         var until = Now() + TimeSpan.FromSeconds(duration).Ticks;
-        var stunned = npc.WithLock(target =>
+        var halted = npc.WithLock(target =>
         {
             switch ((BuffType)row.BuffType)
             {
@@ -113,13 +114,26 @@ public sealed class CrowdControlService(
                 case BuffType.AttackSpeed:
                     target.Ailments.Cripple(row.AttackSpeed, until);
                     break;
+                case BuffType.Freeze when row.Speed == StoppedSpeed:
+                    target.Ailments.Root(until);
+                    target.IsMoving = false;
+                    return true;
+                case BuffType.Freeze:
+                    target.Ailments.Slow(row.Speed, until);
+                    break;
+                case BuffType.ProhibitInvis:
+                    target.Ailments.Mark(row.SpecialAmount, until);
+                    break;
+                case BuffType.Blind:
+                    target.Ailments.Blind(row.SpecialAmount, until);
+                    break;
             }
 
             return false;
         });
 
         combatLifecycleService.SetNpcAggro(npc, caster);
-        if (stunned)
+        if (halted)
         {
             await sessionManager.Regions.BroadcastFromNpc(
                 npc, NpcSpawnPacketWriter.Move(npc.UniqueId, npc.GetPosX, npc.GetPosZ, npc.GetPosY, Standing));
@@ -171,6 +185,7 @@ public sealed class CrowdControlService(
     private static BuffType? GroupOf(MagicType4Data row) => (BuffType)row.BuffType switch
     {
         BuffType.Speed when row.Speed < NeutralPercent => BuffType.Speed,
+        BuffType.Freeze when row.Speed == StoppedSpeed => BuffType.Freeze,
         BuffType.Speed2 or BuffType.Freeze => BuffType.Speed,
         BuffType.Stun or BuffType.Sleep => BuffType.Stun,
         BuffType.SilenceTarget => BuffType.SilenceTarget,

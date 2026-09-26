@@ -68,7 +68,8 @@ public sealed class PlayStyleService(
             return MagicSkillRequirement.IsMet(magic, session.Level, session.SkillPoints);
 
         return Unlocked(session, skill)
-            && (skill.Page != CatalogSkillPage.Style || IsUsable(session, skill.Style));
+            && (skill.Page != CatalogSkillPage.Style || IsUsable(session, skill.Style))
+            && CombatStances.Of(session, gameData).Allows(skill.Stance);
     }
 
     public async Task RefreshActiveStyleAsync(UserSession session)
@@ -107,7 +108,11 @@ public sealed class PlayStyleService(
                 (byte)skill.Style,
                 skill.Requirement,
                 (byte)skill.Side,
+                (byte)skill.Stance,
                 magic.Type1,
+                magic.Type2,
+                magic.CastTime,
+                magic.ItemGroup,
                 magic.Msp,
                 magic.ReCastTime,
                 buff?.Duration ?? OverTimeDuration(skill.Id),
@@ -133,7 +138,8 @@ public sealed class PlayStyleService(
     private Packet BuildState(UserSession session)
     {
         session.ReportedStyle = ReportFor(session);
-        return PlayStylePacketWriter.State((byte)session.ReportedStyle.Active, session.ReportedStyle.Usable);
+        return PlayStylePacketWriter.State(
+            (byte)session.ReportedStyle.Active, session.ReportedStyle.Usable, (byte)session.ReportedStyle.Stance);
     }
 
     private StyleReport ReportFor(UserSession session)
@@ -145,7 +151,7 @@ public sealed class PlayStyleService(
                 usable |= (byte)(1 << slot);
         }
 
-        return new StyleReport(ActiveStyle(session), usable);
+        return new StyleReport(ActiveStyle(session), usable, CombatStances.Of(session, gameData));
     }
 
     private static IEnumerable<WeaponStyle> ClassStyles(short classId) =>

@@ -10,7 +10,11 @@ public static class PlayStylePacketWriter
         byte Style,
         byte Requirement,
         byte Side,
+        byte Stance,
         byte PrimaryType,
+        byte SecondaryType,
+        byte CastTime,
+        byte ItemGroup,
         short Msp,
         short Cooldown,
         short Duration,
@@ -34,7 +38,11 @@ public static class PlayStylePacketWriter
             packet.WriteByte(entry.Style);
             packet.WriteByte(entry.Requirement);
             packet.WriteByte(entry.Side);
+            packet.WriteByte(entry.Stance);
             packet.WriteByte(entry.PrimaryType);
+            packet.WriteByte(entry.SecondaryType);
+            packet.WriteByte(entry.CastTime);
+            packet.WriteByte(entry.ItemGroup);
             packet.WriteShort(entry.Msp);
             packet.WriteShort(entry.Cooldown);
             packet.WriteShort(entry.Duration);
@@ -50,12 +58,38 @@ public static class PlayStylePacketWriter
         return packet;
     }
 
-    public static Packet State(byte activeStyle, byte usableStyles)
+    public static Packet State(byte activeStyle, byte usableStyles, byte stance)
     {
         var packet = new Packet(GameOpcodes.GS_PLAY_STYLE);
         packet.WriteByte((byte)PlayStyleSubOpcode.State);
         packet.WriteByte(activeStyle);
         packet.WriteByte(usableStyles);
+        packet.WriteByte(stance);
+        return packet;
+    }
+
+    public static Packet Opening(int targetId, byte conditions)
+    {
+        var packet = new Packet(GameOpcodes.GS_PLAY_STYLE);
+        packet.WriteByte((byte)PlayStyleSubOpcode.Opening);
+        packet.WriteInt(targetId);
+        packet.WriteByte(conditions);
+        return packet;
+    }
+
+    public static Packet Riposte(byte seconds)
+    {
+        var packet = new Packet(GameOpcodes.GS_PLAY_STYLE);
+        packet.WriteByte((byte)PlayStyleSubOpcode.Riposte);
+        packet.WriteByte(seconds);
+        return packet;
+    }
+
+    public static Packet CooldownReset(int cooldownKey)
+    {
+        var packet = new Packet(GameOpcodes.GS_PLAY_STYLE);
+        packet.WriteByte((byte)PlayStyleSubOpcode.CooldownReset);
+        packet.WriteInt(cooldownKey);
         return packet;
     }
 }
