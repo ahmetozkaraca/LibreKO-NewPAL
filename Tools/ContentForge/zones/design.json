@@ -369,7 +369,14 @@
           "name": "warp_stone",
           "at": [512, 180],
           "kind": "warp_list",
-          "targets": [{"zone": 21, "arrival": "from_delos"}, {"zone": 32, "arrival": "default", "minLevel": 60}]
+          "targets": [
+            {"zone": 21, "arrival": "from_delos"},
+            {"zone": 32, "arrival": "default", "minLevel": 60},
+            {"zone": 81, "arrival": "default", "minLevel": 35, "maxLevel": 59, "instanceSet": 1},
+            {"zone": 81, "arrival": "default", "minLevel": 60, "instanceSet": 2},
+            {"zone": 82, "arrival": "default", "minLevel": 35, "maxLevel": 59, "instanceSet": 1},
+            {"zone": 82, "arrival": "default", "minLevel": 60, "instanceSet": 2}
+          ]
         }
       ],
       "spawnAreas": [

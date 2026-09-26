@@ -85,7 +85,9 @@ had blocked it. Portal cells are those whose centre lies within 6 m of the porta
   destination's metres, `radius` a random spread around it, `nation` 0 for everyone, `fee` in gold.
   A traveller outside `nation` or `minLevel..maxLevel` is refused with the warp list's result code,
   on top of the destination zone's own entry rules. Gates and warp keepers only list the warps of the
-  traveller's nation.
+  traveller's nation. `instanceSet` other than 0 opens a private dungeon room instead of a plain zone
+  change: the traveller and party members beside them enter a new room of `zone` holding the spawns
+  whose `Room` equals the set.
 - `portals`: walk-in zone changes. Stepping on a cell whose tile equals `event` moves the player to
   `zone` at `x`/`z`, if `nation` and the level range allow it and the destination zone's entry rules
   do; otherwise the player gets a notice and may retry after a few seconds. `at`/`radius` record

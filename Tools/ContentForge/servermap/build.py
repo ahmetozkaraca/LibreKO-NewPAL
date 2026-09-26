@@ -37,6 +37,7 @@ NATION_ALL = 0
 MIN_LEVEL_NONE = 0
 MAX_LEVEL_NONE = 255
 DEFAULT_WARP_FEE = 0
+NO_INSTANCE = 0
 WARP_ARRIVAL_RADIUS_M = 0.0
 WARP_ID_STRIDE = 100
 
@@ -232,6 +233,7 @@ def build_entries(design: dict) -> dict[str, ZoneEntries]:
                         "nation": nation_id(design, target.get("nation")),
                         "minLevel": int(target.get("minLevel", MIN_LEVEL_NONE)),
                         "maxLevel": int(target.get("maxLevel", MAX_LEVEL_NONE)),
+                        "instanceSet": int(target.get("instanceSet", NO_INSTANCE)),
                     })
                 if not gate_warps:
                     raise DesignError(f"{zone['stem']}: warp gate {gate['name']} has no targets")

@@ -38,6 +38,7 @@ public class WorldMovementService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
     IZoneTransitionService zoneTransitionService,
+    IInstanceEntryService instanceEntryService,
     IUserNotificationService userNotificationService,
     ICombatNotificationService combatNotificationService,
     ICombatLifecycleService combatLifecycleService,
@@ -538,9 +539,11 @@ public class WorldMovementService(
         var destinationZoneId = ResolveWarpDestinationZone(session.ZoneId, warp.Zone);
         var (targetX, targetZ) = ResolveWarpArrival(warp);
 
-        var result = destinationZoneId == session.ZoneId
-            ? await WarpWithinZoneAsync(session, targetX, targetZ, fee)
-            : await zoneTransitionService.EnterZoneAsync(session, (byte)destinationZoneId, targetX, targetZ, fee);
+        var result = warp.OpensInstance
+            ? await EnterInstanceAsync(session, warp, targetX, targetZ, fee)
+            : destinationZoneId == session.ZoneId
+                ? await WarpWithinZoneAsync(session, targetX, targetZ, fee)
+                : await zoneTransitionService.EnterZoneAsync(session, (byte)destinationZoneId, targetX, targetZ, fee);
 
         if (result != ZoneEntryResult.Allowed)
         {
@@ -569,7 +572,30 @@ public class WorldMovementService(
 
     private async Task<ZoneEntryResult> WarpWithinZoneAsync(UserSession session, float x, float z, int fee)
     {
-        var charged = session.WithLock(s =>
+        var charged = ChargeWarpFee(session, fee);
+        if (charged != ZoneEntryResult.Allowed)
+            return charged;
+
+        await session.Client.SendPacket(WarpListPacketWriter.Arrived());
+        await WarpAsync(session, ToWire(x), ToWire(z));
+        return ZoneEntryResult.Allowed;
+    }
+
+    private async Task<ZoneEntryResult> EnterInstanceAsync(UserSession session, WarpInfo warp, float x, float z, int fee)
+    {
+        if (!gameDataService.ZoneInfoTable.ContainsKey(warp.Zone))
+            return ZoneEntryResult.NotQualified;
+
+        var charged = ChargeWarpFee(session, fee);
+        if (charged != ZoneEntryResult.Allowed)
+            return charged;
+
+        await instanceEntryService.EnterAsync(session, (byte)warp.Zone, warp.InstanceSet, x, z);
+        return ZoneEntryResult.Allowed;
+    }
+
+    private static ZoneEntryResult ChargeWarpFee(UserSession session, int fee)
+        => session.WithLock(s =>
         {
             if (s.Hp <= 0 || s.IsWarping || s.Trade.LocksInventory || !RegionManager.IsInWorld(s))
                 return ZoneEntryResult.Busy;
@@ -580,14 +606,6 @@ public class WorldMovementService(
             s.Money -= fee;
             return ZoneEntryResult.Allowed;
         });
-
-        if (charged != ZoneEntryResult.Allowed)
-            return charged;
-
-        await session.Client.SendPacket(WarpListPacketWriter.Arrived());
-        await WarpAsync(session, ToWire(x), ToWire(z));
-        return ZoneEntryResult.Allowed;
-    }
 
     private static Task RefuseWarpAsync(UserSession session, ZoneEntryResult result)
         => session.Client.SendPacket(WarpListPacketWriter.Result(result switch

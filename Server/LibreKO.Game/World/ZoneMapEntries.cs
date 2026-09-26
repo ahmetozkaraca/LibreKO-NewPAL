@@ -19,6 +19,8 @@ public class ObjectEvent
 
 public class WarpInfo
 {
+    public const short NoInstance = 0;
+
     public short WarpId { get; set; }
     public short Group { get; set; }
     public string Name { get; set; } = string.Empty;
@@ -31,6 +33,9 @@ public class WarpInfo
     public short Nation { get; set; }
     public byte MinLevel { get; set; }
     public byte MaxLevel { get; set; } = byte.MaxValue;
+    public short InstanceSet { get; set; } = NoInstance;
+
+    public bool OpensInstance => InstanceSet != NoInstance;
 
     public bool Serves(AccountNation nation) => TravelLimits.Serves(Nation, nation);
 

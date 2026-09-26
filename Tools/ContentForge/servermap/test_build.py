@@ -172,7 +172,10 @@ class BuildTests(unittest.TestCase):
 
     def test_real_design_warp_ids(self):
         entries = build.build_entries(build.load_design(build.DEFAULT_DESIGN))
-        self.assertEqual([w["warpId"] for w in entries["zone_021"].warps], list(range(2101, 2107)))
+        self.assertEqual([w["warpId"] for w in entries["zone_021"].warps], list(range(2101, 2110)))
+        self.assertEqual(
+            [(w["warpId"], w["zone"], w["instanceSet"]) for w in entries["zone_030"].warps if w["instanceSet"]],
+            [(3003, 81, 1), (3004, 81, 2), (3005, 82, 1), (3006, 82, 2)])
         self.assertEqual([(w["warpId"], w["group"]) for w in entries["zone_011"].warps], [(1101, 1), (1102, 2)])
         self.assertEqual([(p["event"], p["zone"], p["nation"]) for p in entries["zone_001"].portals], [(2, 11, 1)])
 

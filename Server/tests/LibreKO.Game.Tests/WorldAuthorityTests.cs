@@ -391,6 +391,46 @@ public class WorldAuthorityTests : GameTestBase
     }
 
     [Fact]
+    public async Task WarpList_AnInstanceWarpOpensTheDungeonRoomSet()
+    {
+        const short keeperId = 952;
+        const byte dungeon = 81;
+        const short roomSet = 2;
+        var instances = Substitute.For<IInstanceEntryService>();
+        using var provider = CreateProvider(
+            _ => { },
+            gameData =>
+            {
+                gameData.GetNpc(keeperId, false).Returns(
+                    new NpcData { Id = keeperId, NpcType = NpcData.TypeTalk, Group = (byte)(GateGroup / 10) });
+                gameData.ZoneInfoTable.Returns(new Dictionary<short, ZoneInfoData> { [dungeon] = new() { ZoneNo = dungeon } });
+            },
+            configureServices: services =>
+            {
+                services.AddSingleton<TimeProvider>(new ManualClock());
+                services.AddSingleton(instances);
+            });
+        UseMaps(provider, CreateMapManagerWithObjectEvent(
+            Moradon,
+            new ObjectEvent { Index = GateIndex, Type = WarpGateObject, ControlNpcId = GateGroup, PosX = 500, PosZ = 500 },
+            new WarpInfo { WarpId = 212, Name = "Mine", Zone = dungeon, X = 128, Z = 28, InstanceSet = roomSet }));
+        var player = CreatePlayer(provider, 2023, Moradon, AccountNation.Karus, level: 60, x: GateX, z: GateZ);
+        var keeper = provider.GetRequiredService<SessionManager>().Regions.SpawnNpc(new NpcInstance
+        {
+            NpcId = keeperId, ZoneId = Moradon, X = GateX, Z = GateZ, MaxHp = 100, Hp = 100,
+        });
+        player.Session.Quest.EventNpcUniqueId = keeper.UniqueId;
+        var request = new Packet(GameOpcodes.GS_WARP_LIST);
+        request.WriteShort(keeperId);
+        await World(provider).HandleWarpListAsync(player.Client, request);
+
+        await SelectWarpAsync(provider, player, 212);
+
+        await instances.Received(1).EnterAsync(player.Session, dungeon, roomSet, 128, 28);
+        player.Session.ZoneId.Should().Be(Moradon);
+    }
+
+    [Fact]
     public async Task WarpList_AGuardSharingTheGateGroupOffersNoWarps()
     {
         const short guardId = 951;
