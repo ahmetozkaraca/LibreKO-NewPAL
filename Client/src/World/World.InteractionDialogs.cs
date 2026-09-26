@@ -45,7 +45,7 @@ public partial class World
     private void StopForInteraction()
     {
         _hasMoveTarget = false;
-        _terrainMoveHeld = false;
+        CancelHeldMove();
         _autoMoveForward = false;
         StopAutoAttack();
     }

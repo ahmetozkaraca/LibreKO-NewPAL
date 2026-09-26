@@ -120,7 +120,7 @@ public partial class World
             if (sitting)
             {
                 _hasMoveTarget = false;
-                _terrainMoveHeld = false;
+                CancelHeldMove();
                 _autoMoveForward = false;
                 StopAutoAttack();
             }

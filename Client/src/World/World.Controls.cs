@@ -7,6 +7,9 @@ public partial class World
     private Vector3 _moveTarget;
     private bool _hasMoveTarget;
     private bool _terrainMoveHeld;
+    private bool _pickMovePending;
+    private Vector2 _pickPressPos;
+    private double _pickHeldFor;
     private bool _autoMoveForward;
     private double _terrainMoveRetargetAccum;
     private bool _turning;
@@ -33,7 +36,7 @@ public partial class World
         _autoMoveForward = !_autoMoveForward;
         if (!_autoMoveForward) return;
         _hasMoveTarget = false;
-        _terrainMoveHeld = false;
+        CancelHeldMove();
         StopAutoAttack();
     }
 
@@ -61,7 +64,7 @@ public partial class World
             })
         {
             bool wasTerrainMove = _terrainMoveHeld;
-            _terrainMoveHeld = false;
+            CancelHeldMove();
             return wasTerrainMove;
         }
 
@@ -111,16 +114,17 @@ public partial class World
                 ButtonIndex: MouseButton.Left,
             } mouseButton && !overUi)
         {
-            _terrainMoveHeld = false;
+            CancelHeldMove();
             if (TryClickLootBox(mouseButton.Position))
                 return true;
-            if (!TryPickAt(mouseButton.Position)
-                && !TouchControls.Available
-                && TrySetTerrainMoveTarget(mouseButton.Position))
-            {
-                _terrainMoveHeld = true;
-                _terrainMoveRetargetAccum = 0.0;
-            }
+            _pickMovePending = !TouchControls.Available;
+            _pickPressPos = mouseButton.Position;
+            _pickHeldFor = 0.0;
+            if (TryPickAt(mouseButton.Position))
+                return true;
+            _pickMovePending = false;
+            if (!TouchControls.Available && TrySetTerrainMoveTarget(mouseButton.Position))
+                BeginHeldMove();
             return true;
         }
 
@@ -164,8 +168,42 @@ public partial class World
         return true;
     }
 
+    private void CancelHeldMove()
+    {
+        _terrainMoveHeld = false;
+        _pickMovePending = false;
+    }
+
+    private void BeginHeldMove()
+    {
+        _terrainMoveHeld = true;
+        _terrainMoveRetargetAccum = 0.0;
+    }
+
+    private void UpdatePickHoldMove(double delta)
+    {
+        if (!_pickMovePending)
+            return;
+        if (!Input.IsMouseButtonPressed(MouseButton.Left))
+        {
+            _pickMovePending = false;
+            return;
+        }
+
+        _pickHeldFor += delta;
+        var viewport = GetViewport();
+        Vector2 mouse = viewport.GetMousePosition();
+        if (!MotorRules.PickHoldMoves(_pickHeldFor, _pickPressPos, mouse))
+            return;
+
+        _pickMovePending = false;
+        if (viewport.GuiGetHoveredControl() == null && TrySetTerrainMoveTarget(mouse))
+            BeginHeldMove();
+    }
+
     private void UpdateHeldMoveTarget(double delta)
     {
+        UpdatePickHoldMove(delta);
         if (!_terrainMoveHeld)
             return;
         if (!Input.IsMouseButtonPressed(MouseButton.Left))
@@ -208,7 +246,7 @@ public partial class World
         {
             _autoMoveForward = false;
             _hasMoveTarget = false;
-            _terrainMoveHeld = false;
+            CancelHeldMove();
             _movePressedEdge = _movePrevMask == MoveKeys.None;
             _movePrevMask = MoveKeys.Forward;
             _walkKeyHeld = false;

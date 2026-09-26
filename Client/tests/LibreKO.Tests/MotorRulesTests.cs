@@ -89,6 +89,15 @@ public class MotorRulesTests
     }
 
     [Fact]
+    public void PickPressMovesOnlyOnceHeldOrDragged()
+    {
+        var press = new Vector2(100f, 100f);
+        Assert.False(MotorRules.PickHoldMoves(0.1, press, press + new Vector2(MotorRules.PickDragSlop, 0f)));
+        Assert.True(MotorRules.PickHoldMoves(MotorRules.PickHoldMoveDelay, press, press));
+        Assert.True(MotorRules.PickHoldMoves(0.0, press, press + new Vector2(MotorRules.PickDragSlop + 1f, 0f)));
+    }
+
+    [Fact]
     public void BlockedProgressIdlesThenGivesUp()
     {
         var blocked = new BlockedProgress();
