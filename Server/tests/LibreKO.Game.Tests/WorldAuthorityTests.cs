@@ -121,6 +121,89 @@ public class WorldAuthorityTests : GameTestBase
     }
 
     [Fact]
+    public async Task Portal_WalkingInTakesThePlayerToItsArrival()
+    {
+        var clock = new ManualClock();
+        using var provider = CreateWorld(clock);
+        UseMaps(provider, PortalMap(KarusHome, new ZonePortal
+        {
+            Event = ZoneMap.FirstEventTile, Zone = Moradon, X = ArrivalX, Z = ArrivalZ, Nation = (short)AccountNation.Karus, MinLevel = 30,
+        }));
+        var player = CreatePlayer(provider, 2006, KarusHome, AccountNation.Karus, level: 40);
+
+        await StepAsync(provider, clock, player, 100.5f, 100);
+
+        player.Session.ZoneId.Should().Be(Moradon);
+        (player.Session.X, player.Session.Z).Should().Be((ArrivalX, ArrivalZ));
+        player.Sent.Should().Contain(packet => IsTeleport(packet));
+    }
+
+    [Theory]
+    [InlineData(AccountNation.ElMorad, (byte)40)]
+    [InlineData(AccountNation.Karus, (byte)29)]
+    [InlineData(AccountNation.Karus, (byte)51)]
+    public async Task Portal_OutsideItsNationOrLevels_StaysShutAndSaysWhy(AccountNation nation, byte level)
+    {
+        var clock = new ManualClock();
+        using var provider = CreateWorld(clock);
+        UseMaps(provider, PortalMap(KarusHome, new ZonePortal
+        {
+            Event = ZoneMap.FirstEventTile, Zone = Moradon, X = ArrivalX, Z = ArrivalZ,
+            Nation = (short)AccountNation.Karus, MinLevel = 30, MaxLevel = 50,
+        }));
+        var player = CreatePlayer(provider, 2007, KarusHome, nation, level);
+
+        await StepAsync(provider, clock, player, 100.5f, 100);
+        await StepAsync(provider, clock, player, 101f, 100);
+
+        player.Session.ZoneId.Should().Be(KarusHome);
+        player.Sent.Should().NotContain(packet => IsTeleport(packet));
+        Notices(player).Should().Be(1, "a refused portal answers once, then waits out its retry");
+    }
+
+    [Fact]
+    public async Task WarpList_AWarpsOwnLevelRangeIsEnforced()
+    {
+        var clock = new ManualClock();
+        using var provider = CreateWorld(clock);
+        UseMaps(provider, CreateMapManagerWithObjectEvent(
+            Moradon,
+            new ObjectEvent { Index = GateIndex, Type = WarpGateObject, ControlNpcId = GateGroup, PosX = GateX, PosZ = GateZ },
+            new WarpInfo { WarpId = FolkVillage, Group = GateGroup, Name = "Folk Village", Zone = Moradon, X = 411, Z = 525, MaxLevel = 30 }));
+        var player = CreatePlayer(provider, 2008, Moradon, AccountNation.Karus, level: 40, x: GateX, z: GateZ);
+
+        await OpenGateAsync(provider, player);
+        await SelectWarpAsync(provider, player, FolkVillage);
+
+        player.Session.X.Should().Be(GateX);
+        LastWarpResult(player).Should().Be(WarpListPacketWriter.ResultLevelRangeOnly);
+    }
+
+    [Fact]
+    public async Task WarpList_AGateOnlyListsTheTravellersNationAndOpenWarps()
+    {
+        var clock = new ManualClock();
+        using var provider = CreateWorld(clock);
+        UseMaps(provider, CreateMapManagerWithObjectEvent(
+            Moradon,
+            new ObjectEvent { Index = GateIndex, Type = WarpGateObject, ControlNpcId = GateGroup, PosX = GateX, PosZ = GateZ },
+            new WarpInfo { WarpId = FolkVillage, Group = GateGroup, Name = "Open", Zone = Moradon, X = 411, Z = 525 },
+            new WarpInfo { WarpId = LufersonCastle, Group = GateGroup, Name = "Karus", Zone = KarusHome, Nation = 1, X = 437, Z = 1627 },
+            new WarpInfo { WarpId = RonarkLandWarp, Group = GateGroup, Name = "El Morad", Zone = ElMoradHome, Nation = 2, X = 437, Z = 1627 }));
+        var player = CreatePlayer(provider, 2009, Moradon, AccountNation.ElMorad, level: 40, x: GateX, z: GateZ);
+
+        await OpenGateAsync(provider, player);
+
+        var list = player.Sent.Single(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_WARP_LIST);
+        list.ResetOffset();
+        list.ReadByte();
+        list.ReadShort().Should().Be(2);
+        list.ReadShort().Should().Be(FolkVillage);
+        await SelectWarpAsync(provider, player, LufersonCastle);
+        player.Session.ZoneId.Should().Be(Moradon);
+    }
+
+    [Fact]
     public async Task WarpList_AWarpNobodyOffered_IsRefusedAndCostsNothing()
     {
         var clock = new ManualClock();
@@ -1000,6 +1083,9 @@ public class WorldAuthorityTests : GameTestBase
         };
         return maps;
     }
+
+    private static MapManager PortalMap(byte zoneId, ZonePortal portal)
+        => CreateMapManager(zoneId, CreateFlatMap(MapSize, UnitDistance, (ushort)portal.Event, portals: [portal]));
 
     private static MapManager MoradonGateMap() => CreateMapManagerWithObjectEvent(
         Moradon,

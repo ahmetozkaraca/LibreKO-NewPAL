@@ -190,6 +190,12 @@ public class WorldMovementService(
         if (session.ZoneId != zoneId)
             return;
 
+        if (sessionManager.Maps?.GetPortal(zoneId, x, z) is { } portal)
+        {
+            await PassZoneGateAsync(session, (byte)portal.Zone, portal.X, portal.Z, portal.Admit(session));
+            return;
+        }
+
         var gameEvent = sessionManager.Maps?.CheckEvent(zoneId, x, z);
         if (gameEvent == null)
             return;
@@ -212,13 +218,16 @@ public class WorldMovementService(
         }
     }
 
-    private async Task PassZoneGateAsync(UserSession session, byte zoneId, float x, float z)
+    private async Task PassZoneGateAsync(
+        UserSession session, byte zoneId, float x, float z, ZoneEntryResult gateVerdict = ZoneEntryResult.Allowed)
     {
         var now = time.GetTimestamp();
         if (now < session.Travel.ZoneGateRetryAt)
             return;
 
-        var result = await zoneTransitionService.EnterZoneAsync(session, zoneId, x, z, ZoneTransitionService.NoFee);
+        var result = gateVerdict == ZoneEntryResult.Allowed
+            ? await zoneTransitionService.EnterZoneAsync(session, zoneId, x, z, ZoneTransitionService.NoFee)
+            : gateVerdict;
         if (result is ZoneEntryResult.Allowed or ZoneEntryResult.Busy)
             return;
 
@@ -491,7 +500,9 @@ public class WorldMovementService(
         if (keeper == null || keeper.NpcId != npcId || !Reach.CanInteract(session, keeper))
             return;
 
-        var warps = sessionManager.Maps?.GetWarpList(session.ZoneId, npc.Group) ?? [];
+        var warps = (sessionManager.Maps?.GetWarpList(session.ZoneId, npc.Group) ?? [])
+            .Where(warp => warp.Serves(session.Nation))
+            .ToList();
         if (warps.Count == 0)
             return;
 
@@ -510,16 +521,22 @@ public class WorldMovementService(
     private async Task SelectWarpAsync(UserSession session, short warpId)
     {
         var warp = sessionManager.Maps?.GetWarp(session.ZoneId, warpId);
-        if (warp == null || !HoldsWarpOffer(session, warpId)
-            || (warp.Nation != (short)EntityNation.All && warp.Nation != (short)session.Nation))
+        if (warp == null || !HoldsWarpOffer(session, warpId))
         {
             await RefuseWarpAsync(session, ZoneEntryResult.NotQualified);
             return;
         }
 
+        var admitted = warp.Admit(session);
+        if (admitted != ZoneEntryResult.Allowed)
+        {
+            await RefuseWarpAsync(session, admitted);
+            return;
+        }
+
         var fee = (int)Math.Min(warp.Fee, int.MaxValue);
         var destinationZoneId = ResolveWarpDestinationZone(session.ZoneId, warp.Zone);
-        var (targetX, targetZ) = ResolveWarpArrival(session.ZoneId, destinationZoneId, warp);
+        var (targetX, targetZ) = ResolveWarpArrival(warp);
 
         var result = destinationZoneId == session.ZoneId
             ? await WarpWithinZoneAsync(session, targetX, targetZ, fee)
@@ -630,16 +647,10 @@ public class WorldMovementService(
             && string.Equals(smdName, otherZone.SmdName?.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private (float X, float Z) ResolveWarpArrival(short fromZoneId, short destinationZoneId, WarpInfo warp)
-    {
-        if (!SharesMapFile(fromZoneId, destinationZoneId)
-            && SharesMapFile(destinationZoneId, BattleZoneManager.ZONE_MORADON))
-            return (0f, 0f);
-
-        return warp.X == 0f && warp.Z == 0f
+    private static (float X, float Z) ResolveWarpArrival(WarpInfo warp)
+        => warp.X == 0f && warp.Z == 0f
             ? (0f, 0f)
             : ApplyWarpRadius(warp.X, warp.Z, warp.Radius);
-    }
 
     private float ResolveTargetHeight(short zoneId, float x, float z)
         => Math.Max(0f, sessionManager.Maps?.GetGroundHeight(zoneId, x, z) ?? 0f);

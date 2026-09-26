@@ -6,38 +6,34 @@ namespace LibreKO.Game.World;
 
 public class MapManager(ILogger<MapManager> logger)
 {
-    private readonly Dictionary<short, SmdFile> _zoneMaps = [];
+    private readonly Dictionary<short, ZoneMap> _zoneMaps = [];
     private readonly Dictionary<short, Dictionary<short, GameEventData>> _zoneEvents = [];
-
-    private const int WarpGroupZoneStride = 10;
 
     public void LoadAll(IGameDataService gameData, string mapDirectory)
     {
-        int loaded = 0;
+        var files = new Dictionary<string, ZoneMap?>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var (zoneId, zoneInfo) in gameData.ZoneInfoTable)
         {
-            var smdName = zoneInfo.SmdName?.Trim();
-            if (string.IsNullOrEmpty(smdName))
+            var mapName = zoneInfo.SmdName?.Trim();
+            if (string.IsNullOrEmpty(mapName))
                 continue;
 
-            var filePath = Path.Combine(mapDirectory, smdName);
-
-            var smd = SmdFile.Load(filePath);
-            if (smd == null)
+            if (!files.TryGetValue(mapName, out var map))
             {
-                logger.LogWarning("Failed to load map {SmdName} for zone {ZoneId}", smdName, zoneId);
-                continue;
+                map = ZoneMapFile.Load(Path.Combine(mapDirectory, mapName));
+                files[mapName] = map;
+                if (map == null)
+                    logger.LogWarning("Map {MapName} for zone {ZoneId} is missing or is not a zone map", mapName, zoneId);
             }
 
-            _zoneMaps[zoneId] = smd;
-            loaded++;
+            if (map != null)
+                Add(zoneId, map);
         }
 
         logger.LogInformation("Loaded {Count}/{Total} zone maps from {Dir}",
-            loaded, gameData.ZoneInfoTable.Count, mapDirectory);
+            _zoneMaps.Count, gameData.ZoneInfoTable.Count, mapDirectory);
 
-        // Load zone events from EVENT table
         int eventCount = 0;
         foreach (var (zoneId, _) in gameData.ZoneInfoTable)
         {
@@ -55,40 +51,34 @@ public class MapManager(ILogger<MapManager> logger)
             eventCount, _zoneEvents.Count);
     }
 
-    public SmdFile? GetMap(short zoneId)
+    internal void Add(short zoneId, ZoneMap map) => _zoneMaps[zoneId] = map;
+
+    public ZoneMap? GetMap(short zoneId)
     {
         return _zoneMaps.GetValueOrDefault(zoneId);
     }
 
     public float GetHeight(short zoneId, float x, float z)
     {
-        var map = GetMap(zoneId);
-        return map?.GetHeight(x, z) ?? 0f;
+        return GetGroundHeight(zoneId, x, z) ?? 0f;
     }
 
     public float? GetGroundHeight(short zoneId, float x, float z)
     {
-        var height = GetMap(zoneId)?.GetHeight(x, z);
-        return height is null or float.MinValue ? null : height;
+        return GetMap(zoneId)?.HeightAt(x, z);
     }
 
     public bool IsValidPosition(short zoneId, float x, float z)
     {
         var map = GetMap(zoneId);
-        return map?.IsValidPosition(x, z) ?? true; // allow if map not loaded
+        return map?.Contains(x, z) ?? true;
     }
 
     public bool IsMovable(short zoneId, float x, float z)
     {
         var map = GetMap(zoneId);
-        if (map == null) return true; // allow if map not loaded
-        return map.GetEventIdAtPosition(x, z) == 0;
-    }
-
-    public int GetEventId(short zoneId, float x, float z)
-    {
-        var map = GetMap(zoneId);
-        return map?.GetEventIdAtPosition(x, z) ?? -1;
+        if (map == null) return true;
+        return map.TileAtPosition(x, z) == ZoneMap.TileWalkable;
     }
 
     public ObjectEvent? GetObjectEvent(short zoneId, int objectIndex)
@@ -116,25 +106,16 @@ public class MapManager(ILogger<MapManager> logger)
             return [];
 
         return [.. map.Warps.Values
-            .Where(warp => warp.WarpId / 10 == warpGroup)
+            .Where(warp => warp.Group == warpGroup)
             .OrderBy(warp => warp.WarpId)];
     }
 
     public IReadOnlyList<WarpInfo> GetWarpGateList(short zoneId, ObjectEvent gate)
+        => GetWarpList(zoneId, gate.ControlNpcId);
+
+    public ZonePortal? GetPortal(short zoneId, float x, float z)
     {
-        var warps = GetWarpList(zoneId, gate.ControlNpcId);
-        if (warps.Count > 0 || gate.Belong == 0)
-            return warps;
-
-        var zoneGroup = zoneId * WarpGroupZoneStride + gate.ControlNpcId % WarpGroupZoneStride;
-        var rebased = GetWarpList(zoneId, zoneGroup);
-        if (rebased.Count == 0 || rebased.Any(warp => warp.Nation != gate.Belong))
-            return warps;
-
-        logger.LogDebug(
-            "Warp gate {Index} in zone {Zone} names group {Group}, which the map has no warps for; using zone group {ZoneGroup} ({Count} warps)",
-            gate.Index, zoneId, gate.ControlNpcId, zoneGroup, rebased.Count);
-        return rebased;
+        return GetMap(zoneId)?.PortalAt(x, z);
     }
 
     public GameEventData? GetZoneEvent(short zoneId, short eventNum)
@@ -149,11 +130,9 @@ public class MapManager(ILogger<MapManager> logger)
         var map = GetMap(zoneId);
         if (map == null) return null;
 
-        int eventId = map.GetEventIdAtPosition(x, z);
-        if (eventId < 2) return null; // 0 = no event, 1 = reserved
+        int eventId = map.TileAtPosition(x, z);
+        if (eventId < ZoneMap.FirstEventTile) return null;
 
         return GetZoneEvent(zoneId, (short)eventId);
     }
-
-    public int LoadedMapCount => _zoneMaps.Count;
 }

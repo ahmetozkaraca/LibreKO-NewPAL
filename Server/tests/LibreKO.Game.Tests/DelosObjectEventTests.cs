@@ -1,5 +1,4 @@
-﻿using System.Runtime.CompilerServices;
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
@@ -18,20 +17,6 @@ public class DelosObjectEventTests : GameTestBase
     private const short CastleClan = 77;
     private const short GateLeverType = 3;
     private const short GateType = 1;
-
-    private static SmdFile DelosMap([CallerFilePath] string source = "") =>
-        SmdFile.Load(Path.GetFullPath(Path.Combine(
-            Path.GetDirectoryName(source)!, "..", "..", "LibreKO.Game", "Map", "war_a.smd")))!;
-
-    [Fact]
-    public void DelosLeversAreGateLeversWiredToTheirGates()
-    {
-        var events = DelosMap().ObjectEvents;
-
-        events[OuterGateLever].Type.Should().Be(GateLeverType);
-        events[OuterGateLever].ControlNpcId.Should().Be(OuterGate);
-        events[OuterGate].Type.Should().Be(GateType);
-    }
 
     [Fact]
     public async Task TheCastleClanClosesTheOuterGateWithItsLever()

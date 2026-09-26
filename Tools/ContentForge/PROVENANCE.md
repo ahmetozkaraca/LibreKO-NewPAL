@@ -7,3 +7,5 @@ license that allows redistribution in a public repository; record the source URL
 | Output | Source | License |
 |---|---|---|
 | `Tools/ContentForge/zones/design.json` | written for this project | project license |
+| `Server/LibreKO.Game/Map/zone_*.zmap` | `Tools/ContentForge/servermap/build.py` from our terrain heightmaps/collision and `zones/design.json` | project license |
+| `Server/tests/LibreKO.Game.Tests/Fixtures/zone_900.zmap` | `Tools/ContentForge/servermap/test_build.py --write-fixture` from synthetic terrain | project license |

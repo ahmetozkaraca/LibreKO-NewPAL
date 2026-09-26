@@ -165,7 +165,7 @@ public class CombatLifecycleService(
             x = exitX + rand.Next(-2, 3);
             z = exitZ + rand.Next(-2, 3);
         }
-        else if (bindEvent != null && bindEvent.Life == 1)
+        else if (bindEvent != null && bindEvent.Life == ObjectEvent.Alive)
         {
             x = bindEvent.PosX + rand.Next(-5, 6);
             z = bindEvent.PosZ + rand.Next(-5, 6);
