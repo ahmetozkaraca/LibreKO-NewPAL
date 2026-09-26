@@ -1,20 +1,20 @@
 {
  "101001": {
-  "selfFx1": null,
+  "selfFx1": "o_cast_arcane_arcane_0",
   "selfPart1": -1,
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_strike_basic",
+  "targetFx": "o_gate",
   "targetPart": -1
  },
  "101002": {
-  "selfFx1": null,
+  "selfFx1": "o_cast_arcane_arcane_0",
   "selfPart1": -1,
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_buff_wind_arcane_up_0",
+  "targetFx": "o_gate",
   "targetPart": -1
  },
  "101003": {
@@ -23,7 +23,7 @@
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_war_blade_slash_steel_0",
+  "targetFx": "o_war_blade_claw_steel_0",
   "targetPart": -1
  },
  "101007": {
@@ -50,7 +50,7 @@
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_war_blade_slash_steel_2p",
+  "targetFx": "o_war_blade_claw_steel_2p",
   "targetPart": -1
  },
  "105505": {
@@ -68,7 +68,7 @@
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_war_blade_cross_steel_3",
+  "targetFx": "o_war_blade_claw_steel_3",
   "targetPart": -1
  },
  "105515": {
@@ -95,7 +95,7 @@
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_war_blade_cross_ember_4p",
+  "targetFx": "o_war_blade_claw_ember_4p",
   "targetPart": -1
  },
  "105530": {
@@ -149,7 +149,7 @@
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_buff_steel_war_shield_4_dome",
+  "targetFx": "o_buff_steel_war_shield_4",
   "targetPart": -1
  },
  "105630": {
@@ -176,7 +176,7 @@
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_buff_steel_war_shield_6p_dome",
+  "targetFx": "o_buff_steel_war_shield_6p",
   "targetPart": -1
  },
  "105705": {
@@ -194,7 +194,7 @@
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_war_blade_cross_fire_8",
+  "targetFx": "o_war_blade_claw_fire_8",
   "targetPart": -1
  },
  "106580": {
@@ -203,7 +203,7 @@
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_war_blade_cross_fire_9p",
+  "targetFx": "o_war_blade_claw_fire_9p",
   "targetPart": -1
  },
  "106675": {
@@ -405,12 +405,12 @@
   "targetPart": -1
  },
  "107705": {
-  "selfFx1": "o_cast_heal_heal_0",
+  "selfFx1": "o_cast_arcane_arcane_0",
   "selfPart1": -1,
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_heal_minor",
+  "targetFx": "o_gate",
   "targetPart": -1
  },
  "107710": {
@@ -491,7 +491,7 @@
   "selfFx2": null,
   "selfPart2": -1,
   "flyingFx": null,
-  "targetFx": "o_rogue_thrust_wind_8p",
+  "targetFx": "o_rogue_thrust_wind_8",
   "targetPart": -1
  },
  "108655": {
@@ -607,7 +607,7 @@
   "selfPart1": -1,
   "selfFx2": null,
   "selfPart2": -1,
-  "flyingFx": "o_orb_fire_2",
+  "flyingFx": "o_spear_fire_2",
   "targetFx": "o_spearhit_2",
   "targetPart": -1
  },
@@ -1268,6 +1268,114 @@
   "targetFx": "o_buff_holy_holy_up_8_party",
   "targetPart": -1
  },
+ "490011": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_potion_heal_0",
+  "targetPart": -1
+ },
+ "490012": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_potion_heal_1",
+  "targetPart": -1
+ },
+ "490013": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_potion_heal_2",
+  "targetPart": -1
+ },
+ "490014": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_potion_heal_3",
+  "targetPart": -1
+ },
+ "490016": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_potion_azure_0",
+  "targetPart": -1
+ },
+ "490017": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_potion_azure_1",
+  "targetPart": -1
+ },
+ "490018": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_potion_azure_2",
+  "targetPart": -1
+ },
+ "490019": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_potion_azure_3",
+  "targetPart": -1
+ },
+ "490101": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_scroll_earth_shield",
+  "targetPart": -1
+ },
+ "490102": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_scroll_ember_up",
+  "targetPart": -1
+ },
+ "490103": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_scroll_heal_heart",
+  "targetPart": -1
+ },
+ "490201": {
+  "selfFx1": "o_cast_holy_arcane_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_recall",
+  "targetPart": -1
+ },
  "491353": {
   "selfFx1": "o_cast_white_holy_0",
   "selfPart1": -1,
@@ -1275,6 +1383,1248 @@
   "selfPart2": -1,
   "flyingFx": null,
   "targetFx": "o_cleanse",
+  "targetPart": -1
+ },
+ "800101": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_strike_t1",
+  "targetPart": -1
+ },
+ "800102": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_heavy_t1",
+  "targetPart": -1
+ },
+ "800103": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_thrown_t1",
+  "targetPart": -1
+ },
+ "800104": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_shot_t1",
+  "targetPart": -1
+ },
+ "800110": {
+  "selfFx1": "o_cast_fire_fire_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_fire_bolt_t1",
+  "targetPart": -1
+ },
+ "800111": {
+  "selfFx1": "o_cast_frost_frost_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_cold_bolt_t1",
+  "targetPart": -1
+ },
+ "800112": {
+  "selfFx1": "o_cast_storm_arcane_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_lightning_t1",
+  "targetPart": -1
+ },
+ "800113": {
+  "selfFx1": "o_cast_venom_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_poison_bolt_t1",
+  "targetPart": -1
+ },
+ "800114": {
+  "selfFx1": "o_cast_arcane_arcane_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_magic_bolt_t1",
+  "targetPart": -1
+ },
+ "800120": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_slow_0",
+  "targetPart": -1
+ },
+ "800121": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_weaken_0",
+  "targetPart": -1
+ },
+ "800122": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_armorbreak_0",
+  "targetPart": -1
+ },
+ "800123": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_stun_0",
+  "targetPart": -1
+ },
+ "800124": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_silence_0",
+  "targetPart": -1
+ },
+ "800125": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_root_0",
+  "targetPart": -1
+ },
+ "800130": {
+  "selfFx1": "o_cast_heal_heal_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_mend_t1",
+  "targetPart": -1
+ },
+ "800140": {
+  "selfFx1": "o_cast_earth_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_earth",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_slam_t1",
+  "targetPart": -1
+ },
+ "800141": {
+  "selfFx1": "o_cast_fire_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_fire",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_fire_t1",
+  "targetPart": -1
+ },
+ "800142": {
+  "selfFx1": "o_cast_frost_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_frost",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_cold_t1",
+  "targetPart": -1
+ },
+ "800143": {
+  "selfFx1": "o_cast_storm_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_storm",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_lightning_t1",
+  "targetPart": -1
+ },
+ "800144": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_curse",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_terror_t1",
+  "targetPart": -1
+ },
+ "800145": {
+  "selfFx1": "o_cast_blood_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_blood",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_maw_t1",
+  "targetPart": -1
+ },
+ "800146": {
+  "selfFx1": "o_cast_venom_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_venom",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_plague_t1",
+  "targetPart": -1
+ },
+ "800201": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_strike_t2",
+  "targetPart": -1
+ },
+ "800202": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_heavy_t2",
+  "targetPart": -1
+ },
+ "800203": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_thrown_t2",
+  "targetPart": -1
+ },
+ "800204": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_shot_t2",
+  "targetPart": -1
+ },
+ "800210": {
+  "selfFx1": "o_cast_fire_fire_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_fire_bolt_t2",
+  "targetPart": -1
+ },
+ "800211": {
+  "selfFx1": "o_cast_frost_frost_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_cold_bolt_t2",
+  "targetPart": -1
+ },
+ "800212": {
+  "selfFx1": "o_cast_storm_arcane_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_lightning_t2",
+  "targetPart": -1
+ },
+ "800213": {
+  "selfFx1": "o_cast_venom_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_poison_bolt_t2",
+  "targetPart": -1
+ },
+ "800214": {
+  "selfFx1": "o_cast_arcane_arcane_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_magic_bolt_t2",
+  "targetPart": -1
+ },
+ "800220": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_slow_2",
+  "targetPart": -1
+ },
+ "800221": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_weaken_2",
+  "targetPart": -1
+ },
+ "800222": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_armorbreak_2",
+  "targetPart": -1
+ },
+ "800223": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_stun_2",
+  "targetPart": -1
+ },
+ "800224": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_silence_2",
+  "targetPart": -1
+ },
+ "800225": {
+  "selfFx1": "o_cast_curse_curse_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_root_2",
+  "targetPart": -1
+ },
+ "800230": {
+  "selfFx1": "o_cast_heal_heal_0",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_mend_t2",
+  "targetPart": -1
+ },
+ "800240": {
+  "selfFx1": "o_cast_earth_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_earth",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_slam_t2",
+  "targetPart": -1
+ },
+ "800241": {
+  "selfFx1": "o_cast_fire_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_fire",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_fire_t2",
+  "targetPart": -1
+ },
+ "800242": {
+  "selfFx1": "o_cast_frost_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_frost",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_cold_t2",
+  "targetPart": -1
+ },
+ "800243": {
+  "selfFx1": "o_cast_storm_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_storm",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_lightning_t2",
+  "targetPart": -1
+ },
+ "800244": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_curse",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_terror_t2",
+  "targetPart": -1
+ },
+ "800245": {
+  "selfFx1": "o_cast_blood_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_blood",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_maw_t2",
+  "targetPart": -1
+ },
+ "800246": {
+  "selfFx1": "o_cast_venom_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_venom",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_plague_t2",
+  "targetPart": -1
+ },
+ "800301": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_strike_t3",
+  "targetPart": -1
+ },
+ "800302": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_heavy_t3",
+  "targetPart": -1
+ },
+ "800303": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_thrown_t3",
+  "targetPart": -1
+ },
+ "800304": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_shot_t3",
+  "targetPart": -1
+ },
+ "800310": {
+  "selfFx1": "o_cast_fire_fire_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_fire_bolt_t3",
+  "targetPart": -1
+ },
+ "800311": {
+  "selfFx1": "o_cast_frost_frost_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_cold_bolt_t3",
+  "targetPart": -1
+ },
+ "800312": {
+  "selfFx1": "o_cast_storm_arcane_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_lightning_t3",
+  "targetPart": -1
+ },
+ "800313": {
+  "selfFx1": "o_cast_venom_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_poison_bolt_t3",
+  "targetPart": -1
+ },
+ "800314": {
+  "selfFx1": "o_cast_arcane_arcane_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_magic_bolt_t3",
+  "targetPart": -1
+ },
+ "800320": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_slow_4",
+  "targetPart": -1
+ },
+ "800321": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_weaken_4",
+  "targetPart": -1
+ },
+ "800322": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_armorbreak_4",
+  "targetPart": -1
+ },
+ "800323": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_stun_4",
+  "targetPart": -1
+ },
+ "800324": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_silence_4",
+  "targetPart": -1
+ },
+ "800325": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_root_4",
+  "targetPart": -1
+ },
+ "800330": {
+  "selfFx1": "o_cast_heal_heal_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_mend_t3",
+  "targetPart": -1
+ },
+ "800340": {
+  "selfFx1": "o_cast_earth_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_earth",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_slam_t3",
+  "targetPart": -1
+ },
+ "800341": {
+  "selfFx1": "o_cast_fire_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_fire",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_fire_t3",
+  "targetPart": -1
+ },
+ "800342": {
+  "selfFx1": "o_cast_frost_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_frost",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_cold_t3",
+  "targetPart": -1
+ },
+ "800343": {
+  "selfFx1": "o_cast_storm_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_storm",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_lightning_t3",
+  "targetPart": -1
+ },
+ "800344": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_curse",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_terror_t3",
+  "targetPart": -1
+ },
+ "800345": {
+  "selfFx1": "o_cast_blood_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_blood",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_maw_t3",
+  "targetPart": -1
+ },
+ "800346": {
+  "selfFx1": "o_cast_venom_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_venom",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_plague_t3",
+  "targetPart": -1
+ },
+ "800401": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_strike_t4",
+  "targetPart": -1
+ },
+ "800402": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_heavy_t4",
+  "targetPart": -1
+ },
+ "800403": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_thrown_t4",
+  "targetPart": -1
+ },
+ "800404": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_shot_t4",
+  "targetPart": -1
+ },
+ "800410": {
+  "selfFx1": "o_cast_fire_fire_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_fire_bolt_t4",
+  "targetPart": -1
+ },
+ "800411": {
+  "selfFx1": "o_cast_frost_frost_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_cold_bolt_t4",
+  "targetPart": -1
+ },
+ "800412": {
+  "selfFx1": "o_cast_storm_arcane_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_lightning_t4",
+  "targetPart": -1
+ },
+ "800413": {
+  "selfFx1": "o_cast_venom_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_poison_bolt_t4",
+  "targetPart": -1
+ },
+ "800414": {
+  "selfFx1": "o_cast_arcane_arcane_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_magic_bolt_t4",
+  "targetPart": -1
+ },
+ "800420": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_slow_5",
+  "targetPart": -1
+ },
+ "800421": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_weaken_5",
+  "targetPart": -1
+ },
+ "800422": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_armorbreak_5",
+  "targetPart": -1
+ },
+ "800423": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_stun_5",
+  "targetPart": -1
+ },
+ "800424": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_silence_5",
+  "targetPart": -1
+ },
+ "800425": {
+  "selfFx1": "o_cast_curse_curse_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_root_5",
+  "targetPart": -1
+ },
+ "800430": {
+  "selfFx1": "o_cast_heal_heal_1",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_mend_t4",
+  "targetPart": -1
+ },
+ "800440": {
+  "selfFx1": "o_cast_earth_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_earth",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_slam_t4",
+  "targetPart": -1
+ },
+ "800441": {
+  "selfFx1": "o_cast_fire_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_fire",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_fire_t4",
+  "targetPart": -1
+ },
+ "800442": {
+  "selfFx1": "o_cast_frost_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_frost",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_cold_t4",
+  "targetPart": -1
+ },
+ "800443": {
+  "selfFx1": "o_cast_storm_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_storm",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_lightning_t4",
+  "targetPart": -1
+ },
+ "800444": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_curse",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_terror_t4",
+  "targetPart": -1
+ },
+ "800445": {
+  "selfFx1": "o_cast_blood_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_blood",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_maw_t4",
+  "targetPart": -1
+ },
+ "800446": {
+  "selfFx1": "o_cast_venom_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_venom",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_plague_t4",
+  "targetPart": -1
+ },
+ "800501": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_strike_t5",
+  "targetPart": -1
+ },
+ "800502": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_heavy_t5",
+  "targetPart": -1
+ },
+ "800503": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_thrown_t5",
+  "targetPart": -1
+ },
+ "800504": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_shot_t5",
+  "targetPart": -1
+ },
+ "800510": {
+  "selfFx1": "o_cast_fire_fire_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_fire_bolt_t5",
+  "targetPart": -1
+ },
+ "800511": {
+  "selfFx1": "o_cast_frost_frost_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_cold_bolt_t5",
+  "targetPart": -1
+ },
+ "800512": {
+  "selfFx1": "o_cast_storm_arcane_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_lightning_t5",
+  "targetPart": -1
+ },
+ "800513": {
+  "selfFx1": "o_cast_venom_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_poison_bolt_t5",
+  "targetPart": -1
+ },
+ "800514": {
+  "selfFx1": "o_cast_arcane_arcane_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_magic_bolt_t5",
+  "targetPart": -1
+ },
+ "800520": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_slow_7",
+  "targetPart": -1
+ },
+ "800521": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_weaken_7",
+  "targetPart": -1
+ },
+ "800522": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_armorbreak_7",
+  "targetPart": -1
+ },
+ "800523": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_stun_7",
+  "targetPart": -1
+ },
+ "800524": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_silence_7",
+  "targetPart": -1
+ },
+ "800525": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_root_7",
+  "targetPart": -1
+ },
+ "800530": {
+  "selfFx1": "o_cast_heal_heal_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_mend_t5",
+  "targetPart": -1
+ },
+ "800540": {
+  "selfFx1": "o_cast_earth_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_earth",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_slam_t5",
+  "targetPart": -1
+ },
+ "800541": {
+  "selfFx1": "o_cast_fire_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_fire",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_fire_t5",
+  "targetPart": -1
+ },
+ "800542": {
+  "selfFx1": "o_cast_frost_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_frost",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_cold_t5",
+  "targetPart": -1
+ },
+ "800543": {
+  "selfFx1": "o_cast_storm_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_storm",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_lightning_t5",
+  "targetPart": -1
+ },
+ "800544": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_curse",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_terror_t5",
+  "targetPart": -1
+ },
+ "800545": {
+  "selfFx1": "o_cast_blood_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_blood",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_maw_t5",
+  "targetPart": -1
+ },
+ "800546": {
+  "selfFx1": "o_cast_venom_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_venom",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_plague_t5",
+  "targetPart": -1
+ },
+ "800601": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_strike_t6",
+  "targetPart": -1
+ },
+ "800602": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_heavy_t6",
+  "targetPart": -1
+ },
+ "800603": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_thrown_t6",
+  "targetPart": -1
+ },
+ "800604": {
+  "selfFx1": null,
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_shot_t6",
+  "targetPart": -1
+ },
+ "800610": {
+  "selfFx1": "o_cast_fire_fire_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_fire_bolt_t6",
+  "targetPart": -1
+ },
+ "800611": {
+  "selfFx1": "o_cast_frost_frost_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_cold_bolt_t6",
+  "targetPart": -1
+ },
+ "800612": {
+  "selfFx1": "o_cast_storm_arcane_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_lightning_t6",
+  "targetPart": -1
+ },
+ "800613": {
+  "selfFx1": "o_cast_venom_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_poison_bolt_t6",
+  "targetPart": -1
+ },
+ "800614": {
+  "selfFx1": "o_cast_arcane_arcane_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_magic_bolt_t6",
+  "targetPart": -1
+ },
+ "800620": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_slow_9",
+  "targetPart": -1
+ },
+ "800621": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_weaken_9",
+  "targetPart": -1
+ },
+ "800622": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_armorbreak_9",
+  "targetPart": -1
+ },
+ "800623": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_stun_9",
+  "targetPart": -1
+ },
+ "800624": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_silence_9",
+  "targetPart": -1
+ },
+ "800625": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_curse_root_9",
+  "targetPart": -1
+ },
+ "800630": {
+  "selfFx1": "o_cast_heal_heal_2",
+  "selfPart1": -1,
+  "selfFx2": null,
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_mob_mend_t6",
+  "targetPart": -1
+ },
+ "800640": {
+  "selfFx1": "o_cast_earth_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_earth",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_slam_t6",
+  "targetPart": -1
+ },
+ "800641": {
+  "selfFx1": "o_cast_fire_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_fire",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_fire_t6",
+  "targetPart": -1
+ },
+ "800642": {
+  "selfFx1": "o_cast_frost_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_frost",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_cold_t6",
+  "targetPart": -1
+ },
+ "800643": {
+  "selfFx1": "o_cast_storm_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_storm",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_lightning_t6",
+  "targetPart": -1
+ },
+ "800644": {
+  "selfFx1": "o_cast_curse_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_curse",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_terror_t6",
+  "targetPart": -1
+ },
+ "800645": {
+  "selfFx1": "o_cast_blood_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_blood",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_maw_t6",
+  "targetPart": -1
+ },
+ "800646": {
+  "selfFx1": "o_cast_venom_curse_2",
+  "selfPart1": -1,
+  "selfFx2": "o_wave_venom",
+  "selfPart2": -1,
+  "flyingFx": null,
+  "targetFx": "o_boss_plague_t6",
   "targetPart": -1
  }
 }

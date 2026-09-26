@@ -104,6 +104,27 @@ public class OriginalFxContentTests
     }
 
     [Fact]
+    public void EveryClientSkillMapsToExistingEffects()
+    {
+        var skills = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(RepoRoot(), "Client", "assets", "original", "data", "skills.json")));
+        var entries = SkillFxOverrides.Parse(File.ReadAllText(Path.Combine(FxDir, FxSources.SkillTable)));
+        int count = 0;
+        foreach (var skill in skills.RootElement.EnumerateObject())
+        {
+            count++;
+            int id = int.Parse(skill.Name);
+            Assert.True(entries.TryGetValue(id, out var entry), $"skill {id} has no effects");
+            var names = new[] { entry!.SelfFx1, entry.SelfFx2, entry.FlyingFx, entry.TargetFx };
+            Assert.True(entry.TargetFx != null || entry.SelfFx2 != null, $"skill {id} shows nothing when it lands");
+            foreach (var name in names)
+                if (name != null)
+                    Assert.True(EffectExists(name), $"skill {id}: {name}");
+        }
+        Assert.True(count > 0);
+    }
+
+    [Fact]
     public void CodeNamedEffectsAndIdsResolveToOriginals()
     {
         foreach (var name in CodeNamedEffects) Assert.True(EffectExists(name), name);

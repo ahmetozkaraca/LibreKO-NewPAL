@@ -63,6 +63,24 @@ public class SkillFxOverridesTests
     }
 
     [Fact]
+    public void MonsterAndItemSkillsOutsideTheCatalogAreCovered()
+    {
+        var entries = SkillFxOverrides.Parse("""
+        {"800610":{"selfFx1":"o_cast_fire_fire_2","selfPart1":-1,"targetFx":"o_mob_fire_bolt_t6","targetPart":-1},
+         "490011":{"targetFx":"o_potion_heal_0","targetPart":-1}}
+        """);
+        var bolt = new SkillData.Skill { Id = 800610, Type1 = MagicType.DotHeal };
+        var potion = new SkillData.Skill { Id = 490011, Type1 = MagicType.DotHeal };
+
+        SkillFxOverrides.ApplyAll(new[] { bolt, potion }, entries);
+
+        Assert.Equal("o_cast_fire_fire_2", bolt.SelfFx1);
+        Assert.Equal("o_mob_fire_bolt_t6", bolt.TargetFx);
+        Assert.Null(bolt.FlyingFx);
+        Assert.Equal("o_potion_heal_0", potion.TargetFx);
+    }
+
+    [Fact]
     public void BrokenTableYieldsNoEntries()
     {
         Assert.Empty(SkillFxOverrides.Parse("{not json"));

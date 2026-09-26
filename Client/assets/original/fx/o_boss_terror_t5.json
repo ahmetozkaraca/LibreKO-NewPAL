@@ -1,0 +1,295 @@
+{
+ "name": "o_boss_terror_t5",
+ "version": 3,
+ "scaleMode": 0,
+ "life": 0.0,
+ "velocity": 0.0,
+ "centreY": 0.0,
+ "parts": [
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_sigil_curse_curse"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.8,
+   "fadeIn": 0.1,
+   "fadeOut": 0.6,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    1.2,
+    0.0
+   ],
+   "sizeW": 7.0,
+   "sizeH": 7.0,
+   "num": 2,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false,
+   "flat": true,
+   "gap": 0.08
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_sigil_curse_curse"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.6,
+   "fadeIn": 0.1,
+   "fadeOut": 0.5,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    3.2,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    -1.8,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    2.5,
+    0.0,
+    0.0
+   ],
+   "sizeW": 3.6399999999999997,
+   "sizeH": 3.6399999999999997,
+   "num": 2,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  },
+  {
+   "type": "Particles",
+   "blend": "alpha",
+   "srcBlend": 5,
+   "destBlend": 6,
+   "renderFlags": 260,
+   "tex": [
+    "o_puffs_shadow"
+   ],
+   "frameCount": 1,
+   "texFPS": 12.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 20,
+   "sizeMin": 1.2,
+   "sizeMax": 2.4,
+   "lifeMin": 1.0,
+   "lifeMax": 1.4,
+   "spread": 180,
+   "speed": 1.2,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.8,
+    0.8,
+    0.8
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.224,
+   "emitInterval": 1.4,
+   "numCreate": 20,
+   "colorLUT": [
+    [
+     1,
+     1,
+     1,
+     0.0
+    ],
+    [
+     1,
+     1,
+     1,
+     0.85
+    ],
+    [
+     1,
+     1,
+     1,
+     0.5
+    ],
+    [
+     1,
+     1,
+     1,
+     0.0
+    ]
+   ],
+   "atlas": [
+    4,
+    4
+   ],
+   "atlasFrames": 16
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_glow_curse"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.15,
+   "fadeIn": 0.0,
+   "fadeOut": 0.6,
+   "startTime": 0.4,
+   "initPos": [
+    0.0,
+    1.3,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 4.199999999999999,
+   "sizeH": 4.199999999999999,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  },
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_glyph_eye_curse_shadow"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.7,
+   "fadeIn": 0.15,
+   "fadeOut": 0.5,
+   "startTime": 0.35,
+   "initPos": [
+    0.0,
+    1.8,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.2,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 1.6,
+   "sizeH": 1.6,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  }
+ ]
+}
