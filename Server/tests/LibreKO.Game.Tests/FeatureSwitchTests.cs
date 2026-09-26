@@ -5,6 +5,7 @@ using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.Catalog;
 using LibreKO.Game.Configuration;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.Protocol.Writers;
@@ -292,6 +293,20 @@ public class FeatureSwitchTests : GameTestBase
         var packet = new Packet(opcode);
         packet.WriteBytes(request);
         return provider.GetRequiredService<IInGameOpcodeRouter>().Resolve(opcode)!(session.Client, packet);
+    }
+
+    [Fact]
+    public void TheShippedSettingsGiveEachClassItsOwnAttackStat()
+    {
+        var attackStats = ShippedSettings().PlayStyles.AttackStats;
+
+        attackStats.Should().BeEquivalentTo(new Dictionary<CatalogClass, AttackStat>
+        {
+            [CatalogClass.Warrior] = AttackStat.Strength,
+            [CatalogClass.Rogue] = AttackStat.Dexterity,
+            [CatalogClass.Mage] = AttackStat.Magic,
+            [CatalogClass.Priest] = AttackStat.Intelligence,
+        });
     }
 
     private static GameServerSettings ShippedSettings([CallerFilePath] string source = "")
