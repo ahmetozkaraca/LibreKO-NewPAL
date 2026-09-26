@@ -9,8 +9,6 @@ internal static class FxTextures
     private const float GlowRgbGain = 1.5f;
     private const int OpaqueAlphaFloor = 250;
     private const int SrcBlendSrcAlpha = 2;
-    private const string TextureRoot = "res://assets/fx/tex/";
-    private const string TextureExtension = ".png";
     private const int Channels = 4;
     private const int Green = 1;
     private const int Blue = 2;
@@ -27,8 +25,11 @@ internal static class FxTextures
     public static Texture2D? Load(string stem)
     {
         if (Textures.TryGetValue(stem, out var cached)) return cached;
-        string path = TextureRoot + stem + TextureExtension;
-        var tex = ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : null;
+        string relative = FxSources.TextureFolder + stem + FxSources.TextureExtension;
+        string? path = FxSources.Resolve(relative, p => FxSources.IsOriginal(p) ? Godot.FileAccess.FileExists(p) : ResourceLoader.Exists(p));
+        Texture2D? tex = path == null ? null
+            : FxSources.IsOriginal(path) ? RawPng.Load(path, mipmaps: true)
+            : ResourceLoader.Load<Texture2D>(path);
         Textures[stem] = tex;
         return tex;
     }

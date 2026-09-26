@@ -166,6 +166,7 @@ public static class SkillData
         if (_loaded) return;
         _loaded = true;
         LoadSkills("res://assets/skills/skills.json");
+        SkillFxOverrides.ApplyAll(_skills.Values, SkillFxOverrides.Load());
     }
 
     public static Skill? Get(int id) => _skills.TryGetValue(id, out var s) ? s : null;
