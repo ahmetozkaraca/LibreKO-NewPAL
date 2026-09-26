@@ -295,7 +295,10 @@
       },
       "arrivals": {"default": [140, 512], "karus_camp": [140, 512], "elmorad_camp": [884, 512]},
       "respawn": {"karus": [140, 512], "elmorad": [884, 512]},
-      "safeAreas": [{"center": [140, 512], "radiusM": 60}, {"center": [884, 512], "radiusM": 60}],
+      "safeAreas": [
+        {"center": [140, 512], "radiusM": 60, "nation": "karus"},
+        {"center": [884, 512], "radiusM": 60, "nation": "elmorad"}
+      ],
       "gates": [
         {
           "name": "karus_return",
@@ -448,7 +451,10 @@
       },
       "arrivals": {"default": [220, 220], "karus": [220, 220], "elmorad": [1828, 1828]},
       "respawn": {"karus": [220, 220], "elmorad": [1828, 1828]},
-      "safeAreas": [{"center": [220, 220], "radiusM": 75}, {"center": [1828, 1828], "radiusM": 75}],
+      "safeAreas": [
+        {"center": [220, 220], "radiusM": 75, "nation": "karus"},
+        {"center": [1828, 1828], "radiusM": 75, "nation": "elmorad"}
+      ],
       "gates": [
         {
           "name": "karus_warp",
@@ -511,7 +517,10 @@
       "npcSpots": {"karus_gatekeeper": [110, 135], "elmorad_gatekeeper": [914, 889]},
       "arrivals": {"default": [110, 110], "karus": [110, 110], "elmorad": [914, 914]},
       "respawn": {"karus": [110, 110], "elmorad": [914, 914]},
-      "safeAreas": [{"center": [110, 110], "radiusM": 50}, {"center": [914, 914], "radiusM": 50}],
+      "safeAreas": [
+        {"center": [110, 110], "radiusM": 50, "nation": "karus"},
+        {"center": [914, 914], "radiusM": 50, "nation": "elmorad"}
+      ],
       "gates": [
         {
           "name": "karus_warp",
@@ -556,7 +565,10 @@
       "npcSpots": {"karus_gatekeeper": [110, 537], "elmorad_gatekeeper": [914, 537]},
       "arrivals": {"default": [110, 512], "karus": [110, 512], "elmorad": [914, 512]},
       "respawn": {"karus": [110, 512], "elmorad": [914, 512]},
-      "safeAreas": [{"center": [110, 512], "radiusM": 50}, {"center": [914, 512], "radiusM": 50}],
+      "safeAreas": [
+        {"center": [110, 512], "radiusM": 50, "nation": "karus"},
+        {"center": [914, 512], "radiusM": 50, "nation": "elmorad"}
+      ],
       "gates": [
         {
           "name": "karus_warp",
@@ -708,7 +720,10 @@
       "npcSpots": {"karus_healer": [170, 150], "elmorad_healer": [854, 874]},
       "arrivals": {"default": [150, 150], "karus": [150, 150], "elmorad": [874, 874]},
       "respawn": {"karus": [150, 150], "elmorad": [874, 874]},
-      "safeAreas": [{"center": [150, 150], "radiusM": 60}, {"center": [874, 874], "radiusM": 60}],
+      "safeAreas": [
+        {"center": [150, 150], "radiusM": 60, "nation": "karus"},
+        {"center": [874, 874], "radiusM": 60, "nation": "elmorad"}
+      ],
       "gates": [],
       "spawnAreas": []
     }
