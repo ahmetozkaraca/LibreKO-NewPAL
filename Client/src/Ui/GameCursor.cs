@@ -1,4 +1,5 @@
 ﻿using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -13,8 +14,6 @@ public enum GameCursorKind
 
 public static class GameCursor
 {
-    private const string Root = "res://assets/ui/cursors/";
-
     private static readonly Input.CursorShape[] Shapes =
     {
         Input.CursorShape.Arrow,
@@ -86,20 +85,10 @@ public static class GameCursor
     private static Texture2D? Load(string stem)
     {
         if (Cache.TryGetValue(stem, out Texture2D? cached)) return cached;
-        string path = $"{Root}{stem}.png";
-        Texture2D? tex = ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : LoadRaw(path);
-        if (tex == null) GD.PushWarning($"[cursor] missing cursor art: {path} (run tools/bake_cursors.py)");
+        string path = $"{OriginalArt.CursorRoot}{stem}.png";
+        Texture2D? tex = RuntimeTexture.LoadPng(path);
+        if (tex == null) GD.PushWarning($"[cursor] missing cursor art: {path} (run Tools/ContentForge/ui/build.py cursors)");
         Cache[stem] = tex;
         return tex;
-    }
-
-    private static Texture2D? LoadRaw(string path)
-    {
-        using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
-        if (file == null) return null;
-        var img = new Image();
-        return img.LoadPngFromBuffer(file.GetBuffer((long)file.GetLength())) == Error.Ok
-            ? ImageTexture.CreateFromImage(img)
-            : null;
     }
 }

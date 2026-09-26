@@ -133,6 +133,8 @@ public static class ItemData
     private static readonly HashSet<int> _ambiguousLinkedExts = new();
     private static readonly Dictionary<int, string> _texts = new();
     private static readonly Dictionary<int, Texture2D?> _iconCache = new();
+    private static readonly Dictionary<string, Texture2D?> _originalIconCache = new();
+    private static Dictionary<int, string>? _originalIndex;
     private static bool _loaded;
 
     public static void EnsureLoaded()
@@ -445,6 +447,8 @@ public static class ItemData
     public static Texture2D Icon(int id)
     {
         EnsureLoaded();
+        if (OriginalArt.ItemIconPath(OriginalIcons(), id) is { } original && OriginalIcon(original) is { } art)
+            return art;
         var it = Get(id);
         if (it == null) return Placeholder();
         int icon = it.Icon;
@@ -456,6 +460,22 @@ public static class ItemData
         if (tex != null) tex = CropToArt(tex);
         _iconCache[icon] = tex;
         return tex ?? Placeholder();
+    }
+
+    private static Dictionary<int, string> OriginalIcons()
+    {
+        if (_originalIndex != null) return _originalIndex;
+        using var f = Godot.FileAccess.Open(OriginalArt.ItemIconIndex, Godot.FileAccess.ModeFlags.Read);
+        _originalIndex = f == null ? new Dictionary<int, string>() : OriginalArt.ParseIconIndex(f.GetAsText());
+        return _originalIndex;
+    }
+
+    private static Texture2D? OriginalIcon(string path)
+    {
+        if (_originalIconCache.TryGetValue(path, out var cached)) return cached;
+        var tex = RuntimeTexture.LoadPng(path, mipmaps: true);
+        _originalIconCache[path] = tex;
+        return tex;
     }
 
     private static Texture2D CropToArt(Texture2D tex)

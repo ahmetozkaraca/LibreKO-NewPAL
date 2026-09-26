@@ -1,4 +1,5 @@
 ﻿using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -25,10 +26,14 @@ public static class TargetSymbol
     public static ShaderMaterial Material(int plane = PlaneRing)
     {
         var mat = Shaders.Material("target_symbol");
-        mat.SetShaderParameter("symbol", ResourceLoader.Load<Texture2D>(
-            $"res://assets/ui/target/target_symbol_plane_{plane}.png"));
+        if (Symbol(plane) is { } symbol) mat.SetShaderParameter("symbol", symbol);
         return mat;
     }
+
+    private static readonly Texture2D?[] Symbols = new Texture2D?[PlaneKarus + 1];
+
+    private static Texture2D? Symbol(int plane) =>
+        Symbols[plane] ??= RuntimeTexture.LoadPng($"{OriginalArt.TargetRoot}target_symbol_plane_{plane}.png", mipmaps: true);
 
     public static void Tint(ShaderMaterial mat, Color colour) => mat.SetShaderParameter("tint", colour);
 
