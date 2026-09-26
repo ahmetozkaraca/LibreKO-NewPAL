@@ -7,7 +7,7 @@ existing files and numeric ids may be referenced only where the code needs an id
 (item ids, placeholder model ids); record every such placeholder in `PROVENANCE.md`.
 
 Git and workspace
-- You run in your own git worktree. First: `git checkout -B content/<area> d3953dd` (the worktree starts
+- You run in your own git worktree. First: `git checkout -B content/<area> <base commit from your prompt>` (the worktree starts
   on upstream `main`, which is wrong). Commit only on that branch; never push, rebase other branches,
   stash or touch the main checkout at `C:\Users\mustafa\Desktop\LibreKO-src` except to read.
 - Commit messages: short English summary in present tense, body says why. No AI attribution of any kind
