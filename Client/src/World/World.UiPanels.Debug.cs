@@ -198,9 +198,9 @@ public partial class World
     private void BuildLightTab(VBoxContainer col)
     {
         AddHeader(col, "Night balance");
-        AddSlider(col, "Ambient", 0f, 0.40f, _sky.NightAmbient, 0.005f, v => _sky.NightAmbient = v);
-        AddSlider(col, "Sky glow", 0f, 0.40f, _sky.NightSkyEnergy, 0.005f, v => _sky.NightSkyEnergy = v);
-        AddSlider(col, "Moonlight", 0f, 2.0f, _sky.NightMoonEnergy, 0.05f, v => _sky.NightMoonEnergy = v);
+        AddSlider(col, "Ambient", 0f, 1.5f, _sky.NightAmbient, 0.005f, v => _sky.NightAmbient = v);
+        AddSlider(col, "Sky glow", 0f, 1f, _sky.NightSkyEnergy, 0.005f, v => _sky.NightSkyEnergy = v);
+        AddSlider(col, "Moonlight", 0f, 3f, _sky.NightMoonEnergy, 0.05f, v => _sky.NightMoonEnergy = v);
         var moonClouds = AddSlider(col, "Cloud dimming", 0f, 1f, _sky.MoonCloudBlock, 0.05f,
             v => _sky.MoonCloudBlock = v);
         moonClouds.TooltipText = "How much a cloud drifting over the moon dims the moonlight. "

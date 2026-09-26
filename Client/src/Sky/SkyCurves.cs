@@ -6,6 +6,8 @@ public static class SkyCurves
 {
     public const float SunPeakAltitudeDeg = 60f;
     public const float SunriseFraction = 0.25f;
+    public const float SolarNoonFraction = 0.5f;
+    public const float SunsetFraction = 0.75f;
     public const float FullCircleDeg = 360f;
     public const float AzimuthOffsetDeg = 20f;
     public const float MoonOppositionDeg = 180f;
@@ -68,6 +70,22 @@ public static class SkyCurves
     public static readonly Color DayFogAlbedo = new(0.92f, 0.90f, 0.86f);
 
     public static float Wrap(float dayFrac) => dayFrac - Mathf.Floor(dayFrac);
+
+    public static float SolarFraction(float clockFrac, float nightAltitude)
+    {
+        float dark = Mathf.Asin(Mathf.Clamp(-nightAltitude / SunPeakAltitudeDeg, 0f, 1f)) / Mathf.Tau;
+        float dawnDark = SunriseFraction - dark, duskDark = SunsetFraction + dark;
+        float t = Wrap(clockFrac);
+        if (t < DayClock.NightEnds)
+            return Wrap(Mathf.Lerp(duskDark, 1f + dawnDark, t / DayClock.NightEnds));
+        if (t < DayClock.DayStarts)
+            return Mathf.Lerp(dawnDark, SunriseFraction, Mathf.InverseLerp(DayClock.NightEnds, DayClock.DayStarts, t));
+        if (t < DayClock.Noon)
+            return Mathf.Lerp(SunriseFraction, SolarNoonFraction, Mathf.InverseLerp(DayClock.DayStarts, DayClock.Noon, t));
+        if (t < DayClock.DayEnds)
+            return Mathf.Lerp(SolarNoonFraction, SunsetFraction, Mathf.InverseLerp(DayClock.Noon, DayClock.DayEnds, t));
+        return Mathf.Lerp(SunsetFraction, duskDark, Mathf.InverseLerp(DayClock.DayEnds, 1f, t));
+    }
 
     public static float SunAltitude(float dayFrac) =>
         Mathf.Sin((dayFrac - SunriseFraction) * Mathf.Tau) * SunPeakAltitudeDeg;

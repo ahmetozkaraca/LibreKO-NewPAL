@@ -16,6 +16,25 @@ public class SkyCurvesTests
     }
 
     [Fact]
+    public void NightIsFullyDarkOnlyFromMidnightToFour()
+    {
+        float Sun(int hour, int minute = 0) =>
+            SkyCurves.SunAltitude(SkyCurves.SolarFraction(DayClock.FromServer(hour, minute), NightAltitude));
+
+        Assert.Equal(NightAltitude, Sun(0), 2);
+        Assert.Equal(-SkyCurves.SunPeakAltitudeDeg, Sun(2), 2);
+        Assert.Equal(NightAltitude, Sun(4), 2);
+        Assert.Equal(0f, Sun(6), 2);
+        Assert.Equal(SkyCurves.SunPeakAltitudeDeg, Sun(12), 2);
+        Assert.Equal(0f, Sun(21), 2);
+        Assert.Equal(0f, SkyCurves.Ambient(Sun(1), NightAltitude));
+        Assert.Equal(0f, SkyCurves.Ambient(Sun(3, 59), NightAltitude), 3);
+        Assert.True(SkyCurves.Ambient(Sun(23, 30), NightAltitude) > 0f);
+        Assert.True(SkyCurves.Ambient(Sun(4, 30), NightAltitude) > 0f);
+        Assert.Equal(1f, SkyCurves.Ambient(Sun(18), NightAltitude));
+    }
+
+    [Fact]
     public void MoonRisesOnlyWhenTheSunIsDown()
     {
         Assert.Equal(0f, SkyCurves.MoonAltitude(30f));
@@ -64,7 +83,8 @@ public class SkyCurvesTests
         Assert.Equal(6 * DayClock.MinutesPerHour, DayClock.MinuteOfDay(0.25f));
         Assert.Equal("06:00", DayClock.TimeText(DayClock.MinuteOfDay(0.25f)));
         Assert.True(DayClock.IsDay(DayClock.Noon));
-        Assert.False(DayClock.IsDay(0.8f));
+        Assert.True(DayClock.IsDay(DayClock.FromServer(20, 0)));
+        Assert.False(DayClock.IsDay(DayClock.FromServer(22, 0)));
         float wrapped = DayClock.Advance(0.99f, DayClock.CycleSeconds * 0.02);
         Assert.Equal(0.01f, wrapped, 4);
     }

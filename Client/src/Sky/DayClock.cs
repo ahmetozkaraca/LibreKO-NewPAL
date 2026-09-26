@@ -8,8 +8,9 @@ public static class DayClock
     public const int MinutesPerHour = 60;
     public const int HoursPerDay = 24;
     public const int MinutesPerDay = HoursPerDay * MinutesPerHour;
-    public const float DayStarts = 0.25f;
-    public const float DayEnds = 0.75f;
+    public const float NightEnds = 4f / HoursPerDay;
+    public const float DayStarts = 6f / HoursPerDay;
+    public const float DayEnds = 21f / HoursPerDay;
     public const float Noon = 0.5f;
     public const int WireRain = 2;
     public const int WireSnow = 3;

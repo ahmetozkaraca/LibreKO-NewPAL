@@ -24,16 +24,16 @@ public partial class Sky : Node3D
     public float Wetness { get; private set; }
     public float SunShine { get; private set; }
 
-    public float NightAmbient = 0.08f;
-    public float NightSkyEnergy = 0.10f;
-    public float NightMoonEnergy = 1.1f;
+    public float NightAmbient = 0.9f;
+    public float NightSkyEnergy = 0.5f;
+    public float NightMoonEnergy = 1.4f;
     public float MoonCloudBlock = 0.35f;
     public float NightAltitude = -22f;
     public float VolFogDensity = 0.003f;
 
-    private static readonly Color NightTop = new(0.015f, 0.025f, 0.06f);
+    private static readonly Color NightTop = new(0.10f, 0.14f, 0.26f);
     private static readonly Color DayTop = new(0.24f, 0.42f, 0.72f);
-    private static readonly Color NightHorizon = new(0.04f, 0.05f, 0.10f);
+    private static readonly Color NightHorizon = new(0.20f, 0.24f, 0.34f);
     private static readonly Color DayHorizon = new(0.78f, 0.80f, 0.82f);
     private static readonly Color GoldHorizon = new(0.95f, 0.45f, 0.18f);
     private static readonly Color Overcast = new(0.46f, 0.48f, 0.52f);
@@ -280,7 +280,7 @@ public partial class Sky : Node3D
 
     public void Tick(float dayFrac, Weather weather, Vector3 followPos, Vector3 eye)
     {
-        dayFrac = SkyCurves.Wrap(dayFrac);
+        dayFrac = SkyCurves.SolarFraction(dayFrac, NightAltitude);
         _lastWeather = weather;
         _followPos = followPos;
         double now = Time.GetTicksUsec() / UsPerSecond;
