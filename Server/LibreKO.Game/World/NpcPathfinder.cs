@@ -1,4 +1,4 @@
-namespace LibreKO.Game.World;
+﻿namespace LibreKO.Game.World;
 
 public static class NpcPathfinder
 {
@@ -9,9 +9,9 @@ public static class NpcPathfinder
         (-1, -1, 1.414f), (-1, 1, 1.414f), (1, -1, 1.414f), (1, 1, 1.414f) // diagonal
     ];
 
-    public static (float x, float z)? FindNextStep(SmdFile map, float startX, float startZ, float targetX, float targetZ)
+    public static (float x, float z)? FindNextStep(ZoneMap map, float startX, float startZ, float targetX, float targetZ)
     {
-        float unit = map.UnitDistance;
+        float unit = map.CellSize;
         int sx = (int)(startX / unit);
         int sz = (int)(startZ / unit);
         int tx = (int)(targetX / unit);
@@ -34,7 +34,7 @@ public static class NpcPathfinder
         return ((x + 0.5f) * unit, (z + 0.5f) * unit);
     }
 
-    private static bool IsLineClear(SmdFile map, int x0, int z0, int x1, int z1)
+    private static bool IsLineClear(ZoneMap map, int x0, int z0, int x1, int z1)
     {
         int dx = Math.Abs(x1 - x0);
         int dz = Math.Abs(z1 - z0);
@@ -44,7 +44,7 @@ public static class NpcPathfinder
 
         while (true)
         {
-            if (map.GetEventId(x0, z0) != 0)
+            if (map.TileAt(x0, z0) != ZoneMap.TileWalkable)
                 return false;
 
             if (x0 == x1 && z0 == z1)
@@ -56,9 +56,9 @@ public static class NpcPathfinder
         }
     }
 
-    private static List<(int x, int z)>? FindPath(SmdFile map, int sx, int sz, int tx, int tz)
+    private static List<(int x, int z)>? FindPath(ZoneMap map, int sx, int sz, int tx, int tz)
     {
-        int mapSize = map.MapSize;
+        int mapSize = map.CellsPerSide;
 
         // Open set as a priority queue (min-heap by fScore)
         var openSet = new PriorityQueue<long, float>();
@@ -94,13 +94,13 @@ public static class NpcPathfinder
                 if (nx < 0 || nx >= mapSize || nz < 0 || nz >= mapSize)
                     continue;
 
-                if (map.GetEventId(nx, nz) != 0)
+                if (map.TileAt(nx, nz) != ZoneMap.TileWalkable)
                     continue; // blocked tile
 
                 // For diagonal moves, check that both adjacent cardinal tiles are also walkable
                 if (dx != 0 && dz != 0)
                 {
-                    if (map.GetEventId(cx + dx, cz) != 0 || map.GetEventId(cx, cz + dz) != 0)
+                    if (map.TileAt(cx + dx, cz) != ZoneMap.TileWalkable || map.TileAt(cx, cz + dz) != ZoneMap.TileWalkable)
                         continue; // can't cut corners
                 }
 

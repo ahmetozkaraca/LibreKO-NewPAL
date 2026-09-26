@@ -114,7 +114,7 @@ public class GameServerBootstrapper(
 
         foreach (var zoneId in gameData.ZoneInfoTable.Keys.OrderBy(zone => zone))
         {
-            var sourceZone = ResolveSharedMapNpcZone(gameData, sessionManager.Maps, zoneId, positionsByZone);
+            var sourceZone = ResolveSharedMapNpcZone(gameData, zoneId, positionsByZone);
             foreach (var sourcePosition in positionsByZone[sourceZone])
             {
                 if (sourcePosition.Room != 0)
@@ -217,7 +217,6 @@ public class GameServerBootstrapper(
 
     internal static short ResolveSharedMapNpcZone(
         IGameDataService gameData,
-        MapManager? maps,
         short zoneId,
         ILookup<short, NpcPosData> positionsByZone)
     {
@@ -241,25 +240,7 @@ public class GameServerBootstrapper(
 
         var sameFile = family.FirstOrDefault(entry => string.Equals(
             entry.Value.SmdName?.Trim(), smdName, StringComparison.OrdinalIgnoreCase));
-        if (sameFile.Value != null)
-            return sameFile.Key;
-
-        // Karus and El Morad Eslant are one place split across two .smd files that differ only in the
-        // event-tile block (each nation's exit tile), so a same-name sibling only counts when its
-        // terrain is byte-identical — "Border War Defance" is two genuinely different maps.
-        var terrain = maps?.GetMap(zoneId);
-        foreach (var entry in family)
-            if (SameTerrain(terrain, maps?.GetMap(entry.Key)))
-                return entry.Key;
-
-        return zoneId;
-    }
-
-    private static bool SameTerrain(SmdFile? a, SmdFile? b)
-    {
-        if (a == null || b == null || ReferenceEquals(a, b)) return false;
-        if (a.MapSize != b.MapSize || a.UnitDistance != b.UnitDistance) return false;
-        return a.HeightMap.AsSpan().SequenceEqual(b.HeightMap);
+        return sameFile.Value != null ? sameFile.Key : zoneId;
     }
 
     private const int SpawnPlacementRetries = 32;

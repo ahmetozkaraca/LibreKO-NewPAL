@@ -158,10 +158,8 @@ public class WorldObjectEventService(
             return false;
 
         var warps = sessionManager.Maps?.GetWarpGateList(session.ZoneId, objectEvent);
-        if (warps == null || warps.Count == 0)
-            return false;
-
-        var entries = warps
+        var entries = (warps ?? [])
+            .Where(warp => warp.Serves(session.Nation))
             .Select(warp => new WarpListEntry(
                 warp.WarpId,
                 warp.Name,
@@ -170,6 +168,8 @@ public class WorldObjectEventService(
                 WarpListPacketWriter.NoUserLimit,
                 (int)warp.Fee))
             .ToList();
+        if (entries.Count == 0)
+            return false;
 
         var source = new GateWarpSource(
             session.ZoneId, objectEvent.PosX, objectEvent.PosZ, MaxObjectRange + Reach.LatencyAllowance);

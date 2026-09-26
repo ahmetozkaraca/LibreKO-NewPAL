@@ -135,10 +135,10 @@ public class CombatLifecycleService(
 
     private async Task RespawnAsync(IClient client, UserSession session)
     {
-        var inArena = ArenaZones.TryGetExit(session.ArenaId, out var exitX, out var exitZ);
+        var arena = session.IsInArena ? sessionManager.Maps?.GetArena(session.ZoneId, session.ArenaId) : null;
 
         var startPos = gameDataService.GetStartPosition(session.ZoneId);
-        if (startPos == null && !inArena)
+        if (startPos == null && arena == null)
         {
             logger.LogWarning(
                 "Zone {ZoneId} has no start position — respawning {CharacterId}/{Name} in place rather than leaving them dead",
@@ -160,12 +160,12 @@ public class CombatLifecycleService(
         var bindEvent = session.Quest.BindPoint > 0
             ? sessionManager.Maps?.GetObjectEvent(session.ZoneId, session.Quest.BindPoint)
             : null;
-        if (inArena)
+        if (arena != null)
         {
-            x = exitX + rand.Next(-2, 3);
-            z = exitZ + rand.Next(-2, 3);
+            x = arena.ExitX + rand.Next(-2, 3);
+            z = arena.ExitZ + rand.Next(-2, 3);
         }
-        else if (bindEvent != null && bindEvent.Life == 1)
+        else if (bindEvent != null && bindEvent.Life == ObjectEvent.Alive)
         {
             x = bindEvent.PosX + rand.Next(-5, 6);
             z = bindEvent.PosZ + rand.Next(-5, 6);

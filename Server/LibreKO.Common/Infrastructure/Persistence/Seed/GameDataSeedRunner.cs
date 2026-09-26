@@ -28,7 +28,7 @@ public class GameDataSeedRunner(IDataSeeder seeder, ILogger<GameDataSeedRunner> 
         await Seed(new ItemSeed());
         await Seed(new PusItemSeed());
         await Seed(new PusCategorySeed());
-        // Warps loaded from SMD map files, not DB. See MapManager.GetWarpList().
+        // Warps loaded from the zone map files (.zmap), not DB. See MapManager.GetWarpList().
         await Seed(new NpcSeed());
         await Seed(new NpcPosSeed());
         await Seed(new NpcItemSeed());
