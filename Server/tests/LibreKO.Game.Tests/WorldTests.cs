@@ -1012,63 +1012,7 @@ public class WorldTests : GameTestBase
     }
 
     [Fact]
-    public async Task WorldPacketCoordinator_HandleObjectEventAsync_WarpGateFallsBackToZoneWarpGroup()
-    {
-        using var provider = CreateProvider(_ => { });
-
-        var client = Substitute.For<IClient>();
-        client.Id.Returns(Guid.NewGuid());
-        var sentPackets = new List<Packet>();
-        client.SendPacket(Arg.Do<Packet>(packet => sentPackets.Add(packet)), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask);
-
-        var sessionManager = provider.GetRequiredService<SessionManager>();
-        sessionManager.Maps = CreateMapManagerWithObjectEvent(
-            73,
-            new ObjectEvent
-            {
-                Index = 4020,
-                Type = 5,
-                ControlNpcId = 2011,
-                Belong = 1,
-                PosX = 502,
-                PosZ = 104
-            },
-            new WarpInfo { WarpId = 7311, Name = "Luferson Castle", Fee = 5000, Zone = 1, Nation = 1, X = 437, Z = 1627 },
-            new WarpInfo { WarpId = 7314, Name = "Moradon", Fee = 0, Zone = 21, Nation = 1, X = 261, Z = 299 },
-            new WarpInfo { WarpId = 7321, Name = "El Morad Castle", Fee = 5000, Zone = 2, Nation = 2, X = 1598, Z = 407 },
-            new WarpInfo { WarpId = 7324, Name = "Moradon", Fee = 0, Zone = 21, Nation = 2, X = 261, Z = 299 });
-
-        var session = sessionManager.CreateSession(client, characterId: 175, accountId: 185);
-        session.ZoneId = 73;
-        session.Nation = AccountNation.Karus;
-        session.Hp = 100;
-        session.X = 502;
-        session.Z = 104;
-        sessionManager.Regions.AddToRegion(session);
-
-        var packet = new Packet(GameOpcodes.GS_OBJECT_EVENT);
-        packet.WriteShort(4020);
-        packet.WriteInt(731);
-
-        var coordinator = provider.GetRequiredService<IWorldPacketCoordinator>();
-        await coordinator.HandleObjectEventAsync(client, packet);
-
-        var warpListPacket = sentPackets.Single(p => p.GetOpcode() == (byte)GameOpcodes.GS_WARP_LIST);
-        warpListPacket.ResetOffset();
-        warpListPacket.ReadByte().Should().Be(1);
-        warpListPacket.ReadShort().Should().Be(2);
-        warpListPacket.ReadShort().Should().Be(7311);
-        warpListPacket.ReadString().Should().Be("Luferson Castle");
-        warpListPacket.ReadString().Should().BeEmpty();
-        warpListPacket.ReadShort().Should().Be(1);
-        warpListPacket.ReadShort().Should().Be(0);
-        warpListPacket.ReadUInt().Should().Be(5000);
-        warpListPacket.ReadShort().Should().Be(7314);
-    }
-
-    [Fact]
-    public async Task WorldPacketCoordinator_HandleObjectEventAsync_WarpGateFallbackRejectsOtherNationGroup()
+    public async Task WorldPacketCoordinator_HandleObjectEventAsync_WarpGateWithoutWarpsForItsGroupFails()
     {
         using var provider = CreateProvider(_ => { });
 
@@ -1124,7 +1068,7 @@ public class WorldTests : GameTestBase
                 gameData.GetNpc(900, false).Returns(new NpcData
                 {
                     Id = 900,
-                    NpcType = 1,
+                    NpcType = NpcData.TypeTalk,
                     Group = 2
                 });
             });
@@ -1322,7 +1266,7 @@ public class WorldTests : GameTestBase
     }
 
     [Fact]
-    public async Task WorldPacketCoordinator_HandleWarpListAsync_CrossMapWarpArrivesAtDestinationStartPosition()
+    public async Task WorldPacketCoordinator_HandleWarpListAsync_CrossMapWarpIntoMoradonArrivesAtTheWarpCoordinates()
     {
         using var provider = CreateProvider(
             _ => { },
@@ -1332,14 +1276,6 @@ public class WorldTests : GameTestBase
                 {
                     [21] = new() { ZoneNo = 21, MapName = "Moradon", SmdName = "Moradon2.smd" },
                     [73] = new() { ZoneNo = 73, MapName = "Ronark Land Base", SmdName = "freezone_c.smd" }
-                });
-                gameData.GetStartPosition((short)21).Returns(new StartPositionData
-                {
-                    ZoneId = 21,
-                    KarusX = 816,
-                    KarusZ = 532,
-                    ElmoradX = 816,
-                    ElmoradZ = 532
                 });
             });
 
@@ -1356,7 +1292,7 @@ public class WorldTests : GameTestBase
             {
                 Index = 4020,
                 Type = 5,
-                ControlNpcId = 2011,
+                ControlNpcId = 731,
                 Belong = 1,
                 PosX = 502,
                 PosZ = 104
@@ -1389,8 +1325,8 @@ public class WorldTests : GameTestBase
         await coordinator.HandleWarpListAsync(client, packet);
 
         session.ZoneId.Should().Be(21);
-        session.X.Should().Be(816);
-        session.Z.Should().Be(532);
+        session.X.Should().Be(261);
+        session.Z.Should().Be(299);
         sentPackets.Should().Contain(p => p.GetOpcode() == (byte)GameOpcodes.GS_ZONE_CHANGE);
     }
 

@@ -116,7 +116,7 @@ public partial class SceneryBuilder : Node3D
             if (ResourceLoader.Exists(path) && ResourceLoader.LoadThreadedRequest(path) == Error.Ok)
                 pending.Add(key);
             else
-                Place(key, null, list);
+                Place(key, OriginalModels.Load(key), list);
         }
 
         var watch = Stopwatch.StartNew();

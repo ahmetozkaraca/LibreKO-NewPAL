@@ -1,0 +1,19 @@
+{
+  "hotspot": [
+    0,
+    0
+  ],
+  "size": [
+    32,
+    32
+  ],
+  "cursors": {
+    "ka_idle": "ka_idle.png",
+    "ka_held": "ka_held.png",
+    "el_idle": "el_idle.png",
+    "el_held": "el_held.png",
+    "attack": "attack.png",
+    "repair": "repair.png",
+    "repair_alt": "repair_alt.png"
+  }
+}

@@ -22,6 +22,7 @@ public class GameServerSettings : IConnectionLimitsOwner
     public string MapDirectory { get; set; } = "Map";
     public string QuestsDirectory { get; set; } = "Quests";
     public string? QuestManifest { get; set; }
+    public bool LoadQuestScripts { get; set; } = true;
     public WelcomeSettings Welcome { get; set; } = new();
     [ValidateObjectMembers]
     public PlayerSettings Player { get; set; } = new();

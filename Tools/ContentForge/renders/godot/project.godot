@@ -1,0 +1,22 @@
+config_version=5
+
+[application]
+
+config/name="ContentForge renders"
+
+[display]
+
+window/size/viewport_width=64
+window/size/viewport_height=64
+window/size/borderless=true
+window/size/no_focus=true
+window/size/initial_position_type=0
+window/size/initial_position=Vector2i(-8000, -8000)
+
+[rendering]
+
+lights_and_shadows/directional_shadow/size=8192
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=4
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
+anti_aliasing/quality/screen_space_aa=1
+environment/ssao/quality=3

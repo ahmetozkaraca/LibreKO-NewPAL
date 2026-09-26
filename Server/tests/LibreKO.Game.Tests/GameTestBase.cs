@@ -15,7 +15,6 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
-using System.Reflection;
 
 using LibreKO.Game.Protocol.Writers;
 
@@ -26,42 +25,49 @@ public abstract class GameTestBase
     protected const int MyInfoItemEntrySize = 19;
     protected const int MyInfoSkillDataSize = 9;
 
+    protected const int TestMapVertsPerSide = 513;
+    protected const float TestMapCellSize = 4f;
+    private const int LegacyWarpGroupDivisor = 10;
+
     protected static MapManager CreateMapManagerWithObjectEvent(short zoneId, ObjectEvent objectEvent, params WarpInfo[] warps)
     {
-        var mapManager = new MapManager(Substitute.For<Microsoft.Extensions.Logging.ILogger<MapManager>>());
-        var map = new SmdFile();
-        map.ObjectEvents[objectEvent.Index] = objectEvent;
-        foreach (var warp in warps)
-            map.Warps[warp.WarpId] = warp;
+        foreach (var warp in warps.Where(warp => warp.Group == 0))
+            warp.Group = (short)(warp.WarpId / LegacyWarpGroupDivisor);
 
-        var zoneMapsField = typeof(MapManager).GetField("_zoneMaps", BindingFlags.Instance | BindingFlags.NonPublic);
-        zoneMapsField.Should().NotBeNull();
-
-        var zoneMaps = zoneMapsField!.GetValue(mapManager).Should().BeOfType<Dictionary<short, SmdFile>>().Subject;
-        zoneMaps[zoneId] = map;
-        return mapManager;
+        return CreateMapManager(zoneId, CreateFlatMap(TestMapVertsPerSide, TestMapCellSize, objectEvents: [objectEvent], warps: warps));
     }
 
     protected static MapManager CreateMapManagerWithTiles(short zoneId, int mapSize, float unitDistance, short defaultEventId = 0)
+        => CreateMapManager(zoneId, CreateFlatMap(mapSize, unitDistance, (ushort)defaultEventId));
+
+    protected static MapManager CreateMapManager(short zoneId, ZoneMap map)
     {
         var mapManager = new MapManager(Substitute.For<Microsoft.Extensions.Logging.ILogger<MapManager>>());
-        var map = new SmdFile();
-
-        typeof(SmdFile).GetProperty(nameof(SmdFile.MapSize), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
-            .SetValue(map, mapSize);
-        typeof(SmdFile).GetProperty(nameof(SmdFile.UnitDistance), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
-            .SetValue(map, unitDistance);
-        typeof(SmdFile).GetProperty(nameof(SmdFile.HeightMap), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
-            .SetValue(map, new float[mapSize * mapSize]);
-        typeof(SmdFile).GetProperty(nameof(SmdFile.EventTiles), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
-            .SetValue(map, Enumerable.Repeat(defaultEventId, mapSize * mapSize).ToArray());
-
-        var zoneMapsField = typeof(MapManager).GetField("_zoneMaps", BindingFlags.Instance | BindingFlags.NonPublic);
-        zoneMapsField.Should().NotBeNull();
-
-        var zoneMaps = zoneMapsField!.GetValue(mapManager).Should().BeOfType<Dictionary<short, SmdFile>>().Subject;
-        zoneMaps[zoneId] = map;
+        mapManager.Add(zoneId, map);
         return mapManager;
+    }
+
+    protected static ZoneMap CreateFlatMap(
+        int vertsPerSide,
+        float cellSize,
+        ushort tile = ZoneMap.TileWalkable,
+        IEnumerable<ObjectEvent>? objectEvents = null,
+        IEnumerable<WarpInfo>? warps = null,
+        IEnumerable<ZonePortal>? portals = null,
+        IEnumerable<ZoneSafeArea>? safeAreas = null,
+        IEnumerable<ZoneArena>? arenas = null)
+    {
+        var cells = vertsPerSide - 1;
+        return new ZoneMap(
+            vertsPerSide,
+            cellSize,
+            new float[vertsPerSide * vertsPerSide],
+            Enumerable.Repeat(tile, cells * cells).ToArray(),
+            objectEvents ?? [],
+            warps ?? [],
+            portals ?? [],
+            safeAreas,
+            arenas);
     }
 
     protected static ServiceProvider CreateProvider(
@@ -172,6 +178,8 @@ public abstract class GameTestBase
         services.AddSingleton<ISpellService, SpellService>();
         services.AddSingleton<IBuffRules, BuffRules>();
         services.AddSingleton<IQuestNpcInteractionService, QuestNpcInteractionService>();
+        services.AddSingleton<ITownNpcService, TownNpcService>();
+        services.AddSingleton<IDailyQuestPacketCoordinator, DailyQuestPacketCoordinator>();
         services.AddSingleton<IQuestProgressionService, QuestProgressionService>();
         services.AddSingleton<IRewardRandom, RewardRandom>();
         services.AddSingleton<IPrizeDrawService, PrizeDrawService>();

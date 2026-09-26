@@ -1,0 +1,333 @@
+{
+ "name": "o_amb_campfire",
+ "version": 3,
+ "scaleMode": 0,
+ "life": 0.0,
+ "velocity": 0.0,
+ "centreY": 0.0,
+ "parts": [
+  {
+   "type": "BillBoard",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_glow_fire"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "life": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "startTime": 0.0,
+   "initPos": [
+    0.0,
+    0.5,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "accel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeW": 2.6,
+   "sizeH": 2.6,
+   "num": 1,
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "sizeAccel": [
+    0.0,
+    0.0
+   ],
+   "frameWrap": false
+  },
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_flames_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 20.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 10,
+   "sizeMin": 0.7,
+   "sizeMax": 1.2,
+   "lifeMin": 0.5,
+   "lifeMax": 0.8,
+   "spread": 8,
+   "speed": 0.9,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.25,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.25,
+    0.0,
+    0.25
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.0,
+   "emitInterval": 0.08,
+   "numCreate": 1,
+   "colorLUT": [
+    [
+     1.0,
+     1.0,
+     0.92,
+     0.0
+    ],
+    [
+     1.0,
+     0.95,
+     0.71,
+     0.95
+    ],
+    [
+     1.0,
+     0.76,
+     0.31,
+     0.85
+    ],
+    [
+     0.979,
+     0.461,
+     0.077,
+     0.5
+    ],
+    [
+     0.864,
+     0.217,
+     0.017,
+     0.0
+    ]
+   ],
+   "atlas": [
+    4,
+    4
+   ],
+   "atlasFrames": 16
+  },
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_spark_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 8,
+   "sizeMin": 0.03,
+   "sizeMax": 0.06,
+   "lifeMin": 0.8,
+   "lifeMax": 1.4,
+   "spread": 25,
+   "speed": 1.8,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.0,
+   "emitInterval": 0.175,
+   "numCreate": 1,
+   "colorLUT": [
+    [
+     1.0,
+     0.9,
+     0.6,
+     0.0
+    ],
+    [
+     1.0,
+     0.825,
+     0.517,
+     1.0
+    ],
+    [
+     1.0,
+     0.6,
+     0.267,
+     1.0
+    ],
+    [
+     0.925,
+     0.285,
+     0.07,
+     0.6
+    ],
+    [
+     0.712,
+     0.09,
+     0.035,
+     0.0
+    ]
+   ]
+  },
+  {
+   "type": "Particles",
+   "blend": "alpha",
+   "srcBlend": 5,
+   "destBlend": 6,
+   "renderFlags": 260,
+   "tex": [
+    "o_smoke_ash"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 6,
+   "sizeMin": 0.8,
+   "sizeMax": 1.4,
+   "lifeMin": 2.2,
+   "lifeMax": 3.2,
+   "spread": 12,
+   "speed": 0.7,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    1.4,
+    0.0
+   ],
+   "emitBoxExtent": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "sizeVel": [
+    0.6,
+    0.6
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.0,
+   "emitInterval": 0.5333,
+   "numCreate": 1,
+   "colorLUT": [
+    [
+     1,
+     1,
+     1,
+     0.0
+    ],
+    [
+     1,
+     1,
+     1,
+     0.3
+    ],
+    [
+     1,
+     1,
+     1,
+     0.18
+    ],
+    [
+     1,
+     1,
+     1,
+     0.0
+    ]
+   ]
+  }
+ ]
+}

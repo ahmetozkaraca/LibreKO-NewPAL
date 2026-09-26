@@ -1,0 +1,188 @@
+{
+ "name": "o_amb_waterfall",
+ "version": 3,
+ "scaleMode": 0,
+ "life": 0.0,
+ "velocity": 0.0,
+ "centreY": 0.0,
+ "parts": [
+  {
+   "type": "Particles",
+   "blend": "alpha",
+   "srcBlend": 5,
+   "destBlend": 6,
+   "renderFlags": 260,
+   "tex": [
+    "o_mist_white"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 16,
+   "sizeMin": 3.0,
+   "sizeMax": 5.0,
+   "lifeMin": 2.0,
+   "lifeMax": 3.0,
+   "spread": 60,
+   "speed": 0.8,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.8,
+    0.0
+   ],
+   "emitBoxExtent": [
+    5.0,
+    0.2,
+    1.5
+   ],
+   "sizeVel": [
+    0.8,
+    0.8
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.0,
+   "emitInterval": 0.1875,
+   "numCreate": 1,
+   "colorLUT": [
+    [
+     1,
+     1,
+     1,
+     0.0
+    ],
+    [
+     1,
+     1,
+     1,
+     0.45
+    ],
+    [
+     1,
+     1,
+     1,
+     0.25
+    ],
+    [
+     1,
+     1,
+     1,
+     0.0
+    ]
+   ]
+  },
+  {
+   "type": "Particles",
+   "blend": "add",
+   "srcBlend": 5,
+   "destBlend": 2,
+   "renderFlags": 260,
+   "tex": [
+    "o_bubble_w"
+   ],
+   "frameCount": 1,
+   "texFPS": 0.0,
+   "startTime": 0.0,
+   "fadeIn": 0.0,
+   "fadeOut": 0.0,
+   "numParticles": 30,
+   "sizeMin": 0.08,
+   "sizeMax": 0.18,
+   "lifeMin": 0.6,
+   "lifeMax": 1.0,
+   "spread": 35,
+   "speed": 3.5,
+   "emitDir": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "gravity": [
+    0.0,
+    -6.0,
+    0.0
+   ],
+   "emitBoxCentre": [
+    0.0,
+    0.3,
+    0.0
+   ],
+   "emitBoxExtent": [
+    4.0,
+    0.0,
+    0.8
+   ],
+   "sizeVel": [
+    0.0,
+    0.0
+   ],
+   "rollRate": 0.0,
+   "initPos": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "initVel": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "life": 0.0,
+   "emitInterval": 0.0333,
+   "numCreate": 1,
+   "colorLUT": [
+    [
+     1.0,
+     1.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.975,
+     0.975,
+     0.978,
+     1.0
+    ],
+    [
+     0.9,
+     0.9,
+     0.912,
+     1.0
+    ],
+    [
+     0.775,
+     0.775,
+     0.802,
+     0.6
+    ],
+    [
+     0.57,
+     0.57,
+     0.596,
+     0.0
+    ]
+   ]
+  }
+ ]
+}

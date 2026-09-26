@@ -45,6 +45,19 @@ public static class ItemData
         public int Notice;
         public int Icon;
         public int Duration;
+        public int MaxHp;
+        public int MaxMp;
+        public int Str;
+        public int Sta;
+        public int Dex;
+        public int Int;
+        public int Cha;
+        public int FireR;
+        public int ColdR;
+        public int LightningR;
+        public int MagicR;
+        public int PoisonR;
+        public int CurseR;
     }
 
     public sealed class Ext
@@ -92,6 +105,7 @@ public static class ItemData
     public const int NoTradeIdFirst = 900000001;
     public const int QuestItemRace = 20;
     private const int ExtBlockSpan = 1_000_000_000;
+    private const int LegacyFamilySpan = 1000;
 
     public static class Kind
     {
@@ -133,17 +147,22 @@ public static class ItemData
     private static readonly HashSet<int> _ambiguousLinkedExts = new();
     private static readonly Dictionary<int, string> _texts = new();
     private static readonly Dictionary<int, Texture2D?> _iconCache = new();
+    private static readonly Dictionary<string, Texture2D?> _originalIconCache = new();
+    private static Dictionary<int, string>? _originalIndex;
     private static bool _loaded;
 
     public static void EnsureLoaded()
     {
         if (_loaded) return;
         _loaded = true;
-        using var f = Godot.FileAccess.Open("res://assets/items/items.json", Godot.FileAccess.ModeFlags.Read);
-        if (f == null) { GD.PushWarning("[items] missing items.json (run tools/bake_items.py)"); return; }
-        var parsed = Json.ParseString(f.GetAsText());
-        if (parsed.VariantType != Variant.Type.Dictionary) return;
-        var d = parsed.AsGodotDictionary();
+        var d = GameDataFiles.Read(GameDataFiles.Items);
+        if (d == null) { GD.PushWarning($"[items] missing {GameDataFiles.Items} (run Tools/ContentForge/data/build_items.py)"); return; }
+        var legacy = GameDataFiles.Read(GameDataFiles.LegacyItems);
+        if (legacy != null)
+        {
+            LoadTexts(legacy);
+            LoadUiHelp(legacy);
+        }
         LoadTexts(d);
         LoadExtensions(d);
         LoadPieceRewards(d);
@@ -152,7 +171,7 @@ public static class ItemData
         foreach (var key in d.Keys)
         {
             if (!int.TryParse(key.AsString(), out int id)) continue;
-            var o = d[key].AsGodotDictionary();
+            var o = GameDataFiles.WithLegacy(d[key].AsGodotDictionary(), LegacyRow(legacy, id), GameDataFiles.LegacyItemKeys);
             int reqLevel = Int(o, "reqLevel");
             if (reqLevel == 0) reqLevel = Int(o, "reqLvl");
             _items[id] = new Item
@@ -174,8 +193,22 @@ public static class ItemData
                 SellingGroup = Int(o, "sellingGroup"), ReqCls = Int(o, "reqCls"), ItemType = Int(o, "itemType"),
                 Grade = Int(o, "grade"), Bound = Int(o, "bound"), Notice = Int(o, "notice"),
                 Icon = Int(o, "icon"), Duration = Int(o, "duration"),
+                MaxHp = Int(o, "maxHp"), MaxMp = Int(o, "maxMp"),
+                Str = Int(o, "str"), Sta = Int(o, "sta"), Dex = Int(o, "dex"), Int = Int(o, "int"), Cha = Int(o, "cha"),
+                FireR = Int(o, "fireR"), ColdR = Int(o, "coldR"), LightningR = Int(o, "lightningR"),
+                MagicR = Int(o, "magicR"), PoisonR = Int(o, "poisonR"), CurseR = Int(o, "curseR"),
             };
         }
+    }
+
+    private static Godot.Collections.Dictionary? LegacyRow(Godot.Collections.Dictionary? legacy, int id)
+    {
+        if (legacy == null) return null;
+        if (legacy.TryGetValue(id.ToString(), out var exact) && exact.VariantType == Variant.Type.Dictionary)
+            return exact.AsGodotDictionary();
+        return legacy.TryGetValue((id / LegacyFamilySpan * LegacyFamilySpan).ToString(), out var family) && family.VariantType == Variant.Type.Dictionary
+            ? family.AsGodotDictionary()
+            : null;
     }
 
     private static void LoadTexts(Godot.Collections.Dictionary root)
@@ -445,6 +478,8 @@ public static class ItemData
     public static Texture2D Icon(int id)
     {
         EnsureLoaded();
+        if (OriginalArt.ItemIconPath(OriginalIcons(), id) is { } original && OriginalIcon(original) is { } art)
+            return art;
         var it = Get(id);
         if (it == null) return Placeholder();
         int icon = it.Icon;
@@ -456,6 +491,22 @@ public static class ItemData
         if (tex != null) tex = CropToArt(tex);
         _iconCache[icon] = tex;
         return tex ?? Placeholder();
+    }
+
+    private static Dictionary<int, string> OriginalIcons()
+    {
+        if (_originalIndex != null) return _originalIndex;
+        using var f = Godot.FileAccess.Open(OriginalArt.ItemIconIndex, Godot.FileAccess.ModeFlags.Read);
+        _originalIndex = f == null ? new Dictionary<int, string>() : OriginalArt.ParseIconIndex(f.GetAsText());
+        return _originalIndex;
+    }
+
+    private static Texture2D? OriginalIcon(string path)
+    {
+        if (_originalIconCache.TryGetValue(path, out var cached)) return cached;
+        var tex = RuntimeTexture.LoadPng(path, mipmaps: true);
+        _originalIconCache[path] = tex;
+        return tex;
     }
 
     private static Texture2D CropToArt(Texture2D tex)

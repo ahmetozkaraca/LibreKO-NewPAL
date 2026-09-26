@@ -1,0 +1,27 @@
+{
+  "percentScale": 10000,
+  "potionRanks": [ { "upTo": 19, "rank": 1 }, { "upTo": 39, "rank": 2 }, { "upTo": 59, "rank": 3 }, { "upTo": 80, "rank": 4 } ],
+  "hpPotions": { "1": 389011000, "2": 389012000, "3": 389013000, "4": 389014000 },
+  "mpPotions": { "1": 389016000, "2": 389017000, "3": 389018000, "4": 389019000 },
+  "upgradeScrolls": [ { "upTo": 24, "item": 379221000 }, { "upTo": 49, "item": 379205000 }, { "upTo": 80, "item": 379016000 } ],
+  "blessedScroll": 379021000,
+  "goldBar": 379068000,
+  "tierLevels": { "1": 1, "2": 10, "3": 25, "4": 40, "5": 55, "6": 65 },
+  "accessoryTiers": [ { "from": 20, "tier": 2 }, { "from": 45, "tier": 4 }, { "from": 62, "tier": 5 } ],
+  "chances": {
+    "common": { "hp": 1200, "mp": 800, "scroll": 150, "gear": 25, "accessory": 0, "material": 1500 },
+    "veteran": { "hp": 1500, "mp": 1000, "scroll": 300, "gear": 50, "accessory": 10, "material": 2000 },
+    "elite": { "hp": 2500, "mp": 2000, "scroll": 900, "gear": 200, "accessory": 60, "material": 4000 },
+    "boss": { "hp": 10000, "mp": 10000, "scroll": 10000, "gear": 5000, "accessory": 3000, "blessed": 2500, "goldBar": 5000 }
+  },
+  "familyMaterials": {
+    "wolf": 389490000,
+    "boar": 379275000,
+    "reptile": 508214000,
+    "bandit": 379076000,
+    "undead": 508104000,
+    "orc": 910117000,
+    "golem": 389076000,
+    "demon": 389750000
+  }
+}

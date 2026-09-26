@@ -21,6 +21,7 @@ public class NpcData
     public const byte TypeHealer = 40;
     public const byte TypeGate = 50;
     public const byte TypeTalk = 64;
+    public const byte TypeQuestBoard = 91;
     public const short MakeupArtist = 31525;
     public const short RedistributionMerchant = 18004;
     public const byte TypeObjectWood = 54;

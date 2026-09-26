@@ -54,6 +54,8 @@ public partial class World
 
     private void OnDailyQuestList(List<DailyQuestEntry> list)
     {
+        _dqPanel.Visible = true;
+        _dqShown = true;
         foreach (var c in _dqList.Kids()) c.QueueFree();
         foreach (var q in list)
         {

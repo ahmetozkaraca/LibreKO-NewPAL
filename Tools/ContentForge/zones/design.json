@@ -1,0 +1,752 @@
+{
+  "version": 1,
+  "coordinates": "Zone-local metres. Origin is heightmap cell (0,0); x grows with the heightmap column, z with the heightmap row. Cell size 4 m, so a 1024 m zone has a 257x257 heightmap. Every point below must be walkable, and every town/camp/castle disc must be flat (slope under 5 degrees) at the listed radius.",
+  "nations": {"karus": 1, "elmorad": 2},
+  "zones": [
+    {
+      "ids": [21],
+      "name": "Moradon",
+      "stem": "zone_021",
+      "sizeM": 1024,
+      "biome": "temperate meadow and forest, a river on the east side",
+      "levels": [1, 34],
+      "pvp": false,
+      "water": {
+        "level": 18.0,
+        "rivers": [{"points": [[720, 0], [700, 260], [735, 520], [705, 780], [730, 1024]], "widthM": 28}]
+      },
+      "features": [
+        {
+          "kind": "town",
+          "name": "plaza",
+          "center": [512, 512],
+          "radiusM": 90,
+          "walls": true,
+          "gates": ["north", "south", "west", "east"]
+        },
+        {"kind": "bridge", "name": "bridge_north", "center": [712, 700]},
+        {"kind": "bridge", "name": "bridge_south", "center": [718, 330]},
+        {"kind": "ruins", "name": "old_watch", "center": [180, 850], "radiusM": 45},
+        {"kind": "ruins", "name": "fallen_chapel", "center": [880, 170], "radiusM": 40}
+      ],
+      "roads": [
+        {"from": [512, 602], "to": [512, 1000]},
+        {"from": [512, 422], "to": [512, 24]},
+        {"from": [422, 512], "to": [24, 512]},
+        {"from": [602, 512], "to": [712, 700]},
+        {"from": [602, 512], "to": [718, 330]},
+        {"from": [712, 700], "to": [1000, 760]},
+        {"from": [718, 330], "to": [880, 170]},
+        {"from": [422, 512], "to": [180, 850]}
+      ],
+      "npcSpots": {
+        "gatekeeper": [512, 560],
+        "warehouse": [470, 540],
+        "weapon_merchant": [545, 470],
+        "armor_merchant": [560, 490],
+        "potion_merchant": [480, 470],
+        "blacksmith": [465, 500],
+        "clan_registrar": [555, 540],
+        "quest_board": [512, 470],
+        "healer": [500, 545],
+        "guard_n": [512, 604],
+        "guard_s": [512, 420],
+        "guard_w": [420, 512],
+        "guard_e": [604, 512]
+      },
+      "arrivals": {
+        "default": [512, 512],
+        "from_karus": [505, 548],
+        "from_elmorad": [519, 548],
+        "from_delos": [512, 470],
+        "from_freezone": [540, 512]
+      },
+      "start": {"karus": [505, 525], "elmorad": [519, 525]},
+      "respawn": {"karus": [505, 525], "elmorad": [519, 525]},
+      "safeAreas": [{"center": [512, 512], "radiusM": 95}],
+      "gates": [
+        {
+          "name": "warp_stone",
+          "at": [512, 560],
+          "kind": "warp_list",
+          "targets": [
+            {"zone": 1, "arrival": "from_moradon", "minLevel": 35, "nation": "karus"},
+            {"zone": 2, "arrival": "from_moradon", "minLevel": 35, "nation": "elmorad"},
+            {"zone": 30, "arrival": "from_moradon", "minLevel": 30},
+            {"zone": 72, "arrival": "karus", "minLevel": 35, "maxLevel": 59, "nation": "karus"},
+            {"zone": 72, "arrival": "elmorad", "minLevel": 35, "maxLevel": 59, "nation": "elmorad"},
+            {"zone": 73, "arrival": "karus", "minLevel": 45, "maxLevel": 69, "nation": "karus"},
+            {"zone": 73, "arrival": "elmorad", "minLevel": 45, "maxLevel": 69, "nation": "elmorad"},
+            {"zone": 71, "arrival": "karus", "minLevel": 70, "nation": "karus"},
+            {"zone": 71, "arrival": "elmorad", "minLevel": 70, "nation": "elmorad"}
+          ]
+        }
+      ],
+      "spawnAreas": [
+        {"name": "meadow_n", "center": [512, 690], "radiusM": 70, "levels": [1, 5], "family": "beast_small"},
+        {"name": "meadow_s", "center": [512, 330], "radiusM": 70, "levels": [1, 5], "family": "beast_small"},
+        {"name": "meadow_w", "center": [320, 512], "radiusM": 70, "levels": [3, 8], "family": "insect"},
+        {"name": "grove_nw", "center": [300, 720], "radiusM": 80, "levels": [8, 13], "family": "wolf"},
+        {"name": "grove_sw", "center": [300, 300], "radiusM": 80, "levels": [10, 15], "family": "boar"},
+        {"name": "riverbank_e", "center": [860, 520], "radiusM": 80, "levels": [13, 19], "family": "reptile"},
+        {"name": "old_watch", "center": [180, 850], "radiusM": 90, "levels": [18, 25], "family": "bandit"},
+        {"name": "fallen_chapel", "center": [880, 170], "radiusM": 90, "levels": [22, 29], "family": "undead"},
+        {"name": "far_hills_n", "center": [512, 930], "radiusM": 80, "levels": [26, 31], "family": "orc"},
+        {"name": "far_hills_s", "center": [512, 95], "radiusM": 80, "levels": [28, 34], "family": "golem"}
+      ]
+    },
+    {
+      "ids": [1],
+      "name": "Karus",
+      "stem": "zone_001",
+      "sizeM": 2048,
+      "biome": "arid highland: red rock mesas, dry grass, canyons",
+      "levels": [35, 60],
+      "pvp": false,
+      "nation": "karus",
+      "water": {"level": 22.0, "lakes": [{"center": [1200, 700], "radiusM": 110}]},
+      "features": [
+        {
+          "kind": "castle_town",
+          "name": "karus_hold",
+          "center": [420, 420],
+          "radiusM": 130,
+          "walls": true,
+          "gates": ["north", "east"]
+        },
+        {"kind": "outpost", "name": "canyon_post", "center": [1100, 1100], "radiusM": 40},
+        {"kind": "ruins", "name": "sun_temple", "center": [1650, 450], "radiusM": 70},
+        {"kind": "ruins", "name": "bone_field", "center": [500, 1600], "radiusM": 80}
+      ],
+      "roads": [
+        {"from": [420, 550], "to": [500, 1600]},
+        {"from": [550, 420], "to": [1650, 450]},
+        {"from": [520, 520], "to": [1100, 1100]},
+        {"from": [1100, 1100], "to": [1900, 1900]}
+      ],
+      "npcSpots": {
+        "gatekeeper": [420, 460],
+        "warehouse": [390, 440],
+        "weapon_merchant": [450, 390],
+        "armor_merchant": [465, 405],
+        "potion_merchant": [395, 395],
+        "blacksmith": [380, 420],
+        "quest_board": [420, 390],
+        "healer": [430, 445],
+        "guard_n": [420, 552],
+        "guard_e": [552, 420]
+      },
+      "arrivals": {"default": [420, 420], "from_moradon": [420, 440], "from_eslant": [1880, 1880]},
+      "respawn": {"karus": [420, 430]},
+      "safeAreas": [{"center": [420, 420], "radiusM": 135}],
+      "gates": [
+        {
+          "name": "warp_stone",
+          "at": [420, 460],
+          "kind": "warp_list",
+          "targets": [{"zone": 21, "arrival": "from_karus"}]
+        },
+        {
+          "name": "eslant_pass",
+          "at": [1920, 1920],
+          "kind": "portal",
+          "targets": [{"zone": 11, "arrival": "karus_camp", "minLevel": 60, "nation": "karus"}]
+        }
+      ],
+      "spawnAreas": [
+        {
+          "name": "dry_plain",
+          "center": [800, 420],
+          "radiusM": 150,
+          "levels": [35, 39],
+          "family": "beast_large"
+        },
+        {
+          "name": "mesa_foot",
+          "center": [420, 850],
+          "radiusM": 150,
+          "levels": [37, 42],
+          "family": "insect_giant"
+        },
+        {"name": "canyon", "center": [1100, 1100], "radiusM": 170, "levels": [42, 47], "family": "orc"},
+        {"name": "lakeside", "center": [1200, 700], "radiusM": 150, "levels": [44, 49], "family": "reptile"},
+        {"name": "sun_temple", "center": [1650, 450], "radiusM": 160, "levels": [48, 53], "family": "undead"},
+        {"name": "bone_field", "center": [500, 1600], "radiusM": 170, "levels": [50, 55], "family": "undead"},
+        {"name": "high_mesa", "center": [1500, 1500], "radiusM": 180, "levels": [54, 58], "family": "golem"},
+        {
+          "name": "pass_approach",
+          "center": [1800, 1800],
+          "radiusM": 120,
+          "levels": [56, 60],
+          "family": "demon"
+        }
+      ]
+    },
+    {
+      "ids": [2],
+      "name": "El Morad",
+      "stem": "zone_002",
+      "sizeM": 2048,
+      "biome": "green temperate: rolling hills, birch and pine forest, lakes and a waterfall",
+      "levels": [35, 60],
+      "pvp": false,
+      "nation": "elmorad",
+      "water": {
+        "level": 22.0,
+        "lakes": [{"center": [850, 1350], "radiusM": 130}],
+        "rivers": [{"points": [[0, 1000], [600, 1050], [850, 1350], [1400, 1500], [2048, 1480]], "widthM": 30}]
+      },
+      "features": [
+        {
+          "kind": "castle_town",
+          "name": "elmorad_keep",
+          "center": [1628, 1628],
+          "radiusM": 130,
+          "walls": true,
+          "gates": ["south", "west"]
+        },
+        {"kind": "outpost", "name": "forest_post", "center": [950, 950], "radiusM": 40},
+        {"kind": "ruins", "name": "moon_shrine", "center": [400, 1600], "radiusM": 70},
+        {"kind": "ruins", "name": "sunken_fort", "center": [1550, 450], "radiusM": 80}
+      ],
+      "roads": [
+        {"from": [1628, 1498], "to": [1550, 450]},
+        {"from": [1498, 1628], "to": [400, 1600]},
+        {"from": [1530, 1530], "to": [950, 950]},
+        {"from": [950, 950], "to": [140, 140]}
+      ],
+      "npcSpots": {
+        "gatekeeper": [1628, 1588],
+        "warehouse": [1658, 1608],
+        "weapon_merchant": [1598, 1658],
+        "armor_merchant": [1583, 1643],
+        "potion_merchant": [1653, 1653],
+        "blacksmith": [1668, 1628],
+        "quest_board": [1628, 1658],
+        "healer": [1618, 1603],
+        "guard_s": [1628, 1496],
+        "guard_w": [1496, 1628]
+      },
+      "arrivals": {"default": [1628, 1628], "from_moradon": [1628, 1608], "from_eslant": [168, 168]},
+      "respawn": {"elmorad": [1628, 1618]},
+      "safeAreas": [{"center": [1628, 1628], "radiusM": 135}],
+      "gates": [
+        {
+          "name": "warp_stone",
+          "at": [1628, 1588],
+          "kind": "warp_list",
+          "targets": [{"zone": 21, "arrival": "from_elmorad"}]
+        },
+        {
+          "name": "eslant_pass",
+          "at": [128, 128],
+          "kind": "portal",
+          "targets": [{"zone": 12, "arrival": "elmorad_camp", "minLevel": 60, "nation": "elmorad"}]
+        }
+      ],
+      "spawnAreas": [
+        {
+          "name": "green_hills",
+          "center": [1250, 1628],
+          "radiusM": 150,
+          "levels": [35, 39],
+          "family": "beast_large"
+        },
+        {
+          "name": "birch_wood",
+          "center": [1628, 1200],
+          "radiusM": 150,
+          "levels": [37, 42],
+          "family": "insect_giant"
+        },
+        {"name": "deep_forest", "center": [950, 950], "radiusM": 170, "levels": [42, 47], "family": "orc"},
+        {"name": "lake_shore", "center": [850, 1350], "radiusM": 150, "levels": [44, 49], "family": "reptile"},
+        {"name": "sunken_fort", "center": [1550, 450], "radiusM": 160, "levels": [48, 53], "family": "undead"},
+        {"name": "moon_shrine", "center": [400, 1600], "radiusM": 170, "levels": [50, 55], "family": "undead"},
+        {"name": "old_quarry", "center": [550, 550], "radiusM": 180, "levels": [54, 58], "family": "golem"},
+        {"name": "pass_approach", "center": [250, 250], "radiusM": 120, "levels": [56, 60], "family": "demon"}
+      ]
+    },
+    {
+      "ids": [11, 12],
+      "name": "Eslant",
+      "stem": "zone_011",
+      "sizeM": 1024,
+      "biome": "snowy highlands: snow fields, frozen lake, dark pine, ice cliffs",
+      "levels": [60, 80],
+      "pvp": false,
+      "water": {"level": 30.0, "lakes": [{"center": [512, 820], "radiusM": 90, "frozen": true}]},
+      "features": [
+        {"kind": "camp", "name": "karus_camp", "center": [140, 512], "radiusM": 55, "walls": true},
+        {"kind": "camp", "name": "elmorad_camp", "center": [884, 512], "radiusM": 55, "walls": true},
+        {"kind": "ruins", "name": "frost_citadel", "center": [512, 512], "radiusM": 90},
+        {"kind": "ruins", "name": "ice_caves", "center": [512, 150], "radiusM": 70}
+      ],
+      "roads": [{"from": [195, 512], "to": [422, 512]}, {"from": [602, 512], "to": [829, 512]}],
+      "npcSpots": {
+        "karus_gatekeeper": [140, 540],
+        "karus_warehouse": [120, 500],
+        "karus_potion_merchant": [160, 490],
+        "karus_healer": [150, 530],
+        "elmorad_gatekeeper": [884, 540],
+        "elmorad_warehouse": [904, 500],
+        "elmorad_potion_merchant": [864, 490],
+        "elmorad_healer": [874, 530]
+      },
+      "arrivals": {"default": [140, 512], "karus_camp": [140, 512], "elmorad_camp": [884, 512]},
+      "respawn": {"karus": [140, 512], "elmorad": [884, 512]},
+      "safeAreas": [
+        {"center": [140, 512], "radiusM": 60, "nation": "karus"},
+        {"center": [884, 512], "radiusM": 60, "nation": "elmorad"}
+      ],
+      "gates": [
+        {
+          "name": "karus_return",
+          "at": [140, 540],
+          "kind": "warp_list",
+          "targets": [{"zone": 1, "arrival": "from_eslant", "nation": "karus"}]
+        },
+        {
+          "name": "elmorad_return",
+          "at": [884, 540],
+          "kind": "warp_list",
+          "targets": [{"zone": 2, "arrival": "from_eslant", "nation": "elmorad"}]
+        }
+      ],
+      "spawnAreas": [
+        {
+          "name": "west_snowfield",
+          "center": [300, 300],
+          "radiusM": 100,
+          "levels": [60, 64],
+          "family": "beast_large"
+        },
+        {
+          "name": "east_snowfield",
+          "center": [724, 300],
+          "radiusM": 100,
+          "levels": [60, 64],
+          "family": "beast_large"
+        },
+        {"name": "west_pines", "center": [300, 750], "radiusM": 100, "levels": [64, 68], "family": "orc"},
+        {"name": "east_pines", "center": [724, 750], "radiusM": 100, "levels": [64, 68], "family": "orc"},
+        {"name": "frozen_lake", "center": [512, 820], "radiusM": 110, "levels": [68, 72], "family": "reptile"},
+        {"name": "ice_caves", "center": [512, 150], "radiusM": 100, "levels": [70, 75], "family": "golem"},
+        {"name": "frost_citadel", "center": [512, 512], "radiusM": 110, "levels": [75, 80], "family": "demon"}
+      ]
+    },
+    {
+      "ids": [30],
+      "name": "Delos",
+      "stem": "zone_030",
+      "sizeM": 1024,
+      "biome": "castle valley: a fortified hill in the middle, a village and farmland in the south",
+      "levels": [30, 80],
+      "pvp": true,
+      "water": {"level": 15.0, "moat": {"center": [512, 620], "radiusM": 120, "widthM": 14}},
+      "features": [
+        {
+          "kind": "castle",
+          "name": "delos_castle",
+          "center": [512, 620],
+          "radiusM": 100,
+          "walls": true,
+          "gates": ["south"]
+        },
+        {"kind": "town", "name": "delos_village", "center": [512, 200], "radiusM": 70, "walls": false}
+      ],
+      "roads": [
+        {"from": [512, 270], "to": [512, 520]},
+        {"from": [442, 200], "to": [60, 200]},
+        {"from": [582, 200], "to": [964, 200]}
+      ],
+      "npcSpots": {"gatekeeper": [512, 180], "warehouse": [480, 210], "potion_merchant": [545, 210], "healer": [512, 225]},
+      "arrivals": {"default": [512, 200], "from_moradon": [512, 200]},
+      "respawn": {"karus": [490, 190], "elmorad": [534, 190]},
+      "safeAreas": [{"center": [512, 200], "radiusM": 70}],
+      "gates": [
+        {
+          "name": "warp_stone",
+          "at": [512, 180],
+          "kind": "warp_list",
+          "targets": [
+            {"zone": 21, "arrival": "from_delos"},
+            {"zone": 32, "arrival": "default", "minLevel": 60},
+            {"zone": 81, "arrival": "default", "minLevel": 35, "maxLevel": 59, "instanceSet": 1},
+            {"zone": 81, "arrival": "default", "minLevel": 60, "instanceSet": 2},
+            {"zone": 82, "arrival": "default", "minLevel": 35, "maxLevel": 59, "instanceSet": 1},
+            {"zone": 82, "arrival": "default", "minLevel": 60, "instanceSet": 2}
+          ]
+        }
+      ],
+      "spawnAreas": [
+        {"name": "west_fields", "center": [200, 400], "radiusM": 110, "levels": [30, 40], "family": "bandit"},
+        {"name": "east_fields", "center": [824, 400], "radiusM": 110, "levels": [30, 40], "family": "bandit"},
+        {"name": "north_woods", "center": [512, 930], "radiusM": 90, "levels": [45, 55], "family": "wolf"}
+      ]
+    },
+    {
+      "ids": [32],
+      "name": "Desperation Abyss",
+      "stem": "zone_032",
+      "sizeM": 512,
+      "biome": "underground abyss: dark rock canyon, lava cracks, no sky light",
+      "levels": [60, 75],
+      "pvp": false,
+      "indoor": true,
+      "features": [
+        {"kind": "entrance", "name": "abyss_mouth", "center": [256, 40], "radiusM": 30},
+        {"kind": "chamber", "name": "hall_of_chains", "center": [256, 260], "radiusM": 60},
+        {"kind": "chamber", "name": "throne_pit", "center": [256, 460], "radiusM": 40}
+      ],
+      "roads": [
+        {"from": [256, 40], "to": [256, 460]},
+        {"from": [256, 260], "to": [80, 330]},
+        {"from": [256, 260], "to": [432, 330]}
+      ],
+      "npcSpots": {"gatekeeper": [256, 30]},
+      "arrivals": {"default": [256, 45]},
+      "respawn": {"karus": [250, 45], "elmorad": [262, 45]},
+      "safeAreas": [{"center": [256, 40], "radiusM": 25}],
+      "gates": [
+        {
+          "name": "abyss_exit",
+          "at": [256, 30],
+          "kind": "warp_list",
+          "targets": [{"zone": 30, "arrival": "default"}]
+        }
+      ],
+      "spawnAreas": [
+        {"name": "upper_tunnel", "center": [256, 150], "radiusM": 50, "levels": [60, 64], "family": "undead"},
+        {"name": "hall_of_chains", "center": [256, 260], "radiusM": 60, "levels": [64, 68], "family": "demon"},
+        {"name": "west_gallery", "center": [80, 330], "radiusM": 45, "levels": [66, 70], "family": "golem"},
+        {"name": "east_gallery", "center": [432, 330], "radiusM": 45, "levels": [66, 70], "family": "golem"},
+        {
+          "name": "throne_pit",
+          "center": [256, 460],
+          "radiusM": 40,
+          "levels": [72, 75],
+          "family": "demon",
+          "boss": true
+        }
+      ]
+    },
+    {
+      "ids": [71],
+      "name": "Ronark Land",
+      "stem": "zone_071",
+      "sizeM": 2048,
+      "biome": "war plains: open steppe, scattered ruins, a central broken fortress",
+      "levels": [70, 80],
+      "pvp": true,
+      "water": {
+        "level": 20.0,
+        "rivers": [{"points": [[0, 1300], [700, 1150], [1024, 1024], [1350, 900], [2048, 750]], "widthM": 26}]
+      },
+      "features": [
+        {"kind": "camp", "name": "karus_base", "center": [220, 220], "radiusM": 70, "walls": true},
+        {"kind": "camp", "name": "elmorad_base", "center": [1828, 1828], "radiusM": 70, "walls": true},
+        {"kind": "ruins", "name": "broken_fortress", "center": [1024, 1024], "radiusM": 120},
+        {"kind": "bridge", "name": "fortress_bridge", "center": [1024, 1024]}
+      ],
+      "roads": [{"from": [290, 290], "to": [1024, 1024]}, {"from": [1758, 1758], "to": [1024, 1024]}],
+      "npcSpots": {
+        "karus_gatekeeper": [220, 250],
+        "karus_healer": [240, 220],
+        "elmorad_gatekeeper": [1828, 1798],
+        "elmorad_healer": [1808, 1828]
+      },
+      "arrivals": {"default": [220, 220], "karus": [220, 220], "elmorad": [1828, 1828]},
+      "respawn": {"karus": [220, 220], "elmorad": [1828, 1828]},
+      "safeAreas": [
+        {"center": [220, 220], "radiusM": 75, "nation": "karus"},
+        {"center": [1828, 1828], "radiusM": 75, "nation": "elmorad"}
+      ],
+      "gates": [
+        {
+          "name": "karus_warp",
+          "at": [220, 250],
+          "kind": "warp_list",
+          "targets": [{"zone": 21, "arrival": "from_freezone"}]
+        },
+        {
+          "name": "elmorad_warp",
+          "at": [1828, 1798],
+          "kind": "warp_list",
+          "targets": [{"zone": 21, "arrival": "from_freezone"}]
+        }
+      ],
+      "spawnAreas": [
+        {"name": "west_ruins", "center": [500, 1500], "radiusM": 180, "levels": [70, 74], "family": "orc"},
+        {"name": "east_ruins", "center": [1500, 500], "radiusM": 180, "levels": [70, 74], "family": "orc"},
+        {
+          "name": "steppe_n",
+          "center": [1024, 1650],
+          "radiusM": 170,
+          "levels": [73, 77],
+          "family": "beast_large"
+        },
+        {
+          "name": "steppe_s",
+          "center": [1024, 400],
+          "radiusM": 170,
+          "levels": [73, 77],
+          "family": "beast_large"
+        },
+        {
+          "name": "broken_fortress",
+          "center": [1024, 1024],
+          "radiusM": 140,
+          "levels": [77, 80],
+          "family": "demon",
+          "boss": true
+        }
+      ]
+    },
+    {
+      "ids": [72],
+      "name": "Ardream",
+      "stem": "zone_072",
+      "sizeM": 1024,
+      "biome": "contested forest valley: dense woods, a stream, stone circles",
+      "levels": [35, 59],
+      "pvp": true,
+      "water": {
+        "level": 16.0,
+        "rivers": [{"points": [[0, 520], [300, 480], [512, 512], [724, 544], [1024, 500]], "widthM": 18}]
+      },
+      "features": [
+        {"kind": "camp", "name": "karus_base", "center": [110, 110], "radiusM": 45, "walls": true},
+        {"kind": "camp", "name": "elmorad_base", "center": [914, 914], "radiusM": 45, "walls": true},
+        {"kind": "ruins", "name": "stone_circle", "center": [512, 512], "radiusM": 60}
+      ],
+      "roads": [{"from": [155, 155], "to": [512, 512]}, {"from": [869, 869], "to": [512, 512]}],
+      "npcSpots": {"karus_gatekeeper": [110, 135], "elmorad_gatekeeper": [914, 889]},
+      "arrivals": {"default": [110, 110], "karus": [110, 110], "elmorad": [914, 914]},
+      "respawn": {"karus": [110, 110], "elmorad": [914, 914]},
+      "safeAreas": [
+        {"center": [110, 110], "radiusM": 50, "nation": "karus"},
+        {"center": [914, 914], "radiusM": 50, "nation": "elmorad"}
+      ],
+      "gates": [
+        {
+          "name": "karus_warp",
+          "at": [110, 135],
+          "kind": "warp_list",
+          "targets": [{"zone": 21, "arrival": "from_freezone"}]
+        },
+        {
+          "name": "elmorad_warp",
+          "at": [914, 889],
+          "kind": "warp_list",
+          "targets": [{"zone": 21, "arrival": "from_freezone"}]
+        }
+      ],
+      "spawnAreas": [
+        {"name": "west_woods", "center": [250, 750], "radiusM": 120, "levels": [35, 44], "family": "wolf"},
+        {"name": "east_woods", "center": [774, 274], "radiusM": 120, "levels": [35, 44], "family": "wolf"},
+        {
+          "name": "stream_banks",
+          "center": [512, 470],
+          "radiusM": 110,
+          "levels": [44, 52],
+          "family": "reptile"
+        },
+        {"name": "stone_circle", "center": [512, 560], "radiusM": 70, "levels": [52, 59], "family": "undead"}
+      ]
+    },
+    {
+      "ids": [73],
+      "name": "Ronark Land Base",
+      "stem": "zone_073",
+      "sizeM": 1024,
+      "biome": "border badlands: grey rock, dead trees, a fortified ridge between two camps",
+      "levels": [45, 69],
+      "pvp": true,
+      "features": [
+        {"kind": "camp", "name": "karus_base", "center": [110, 512], "radiusM": 45, "walls": true},
+        {"kind": "camp", "name": "elmorad_base", "center": [914, 512], "radiusM": 45, "walls": true},
+        {"kind": "ruins", "name": "ridge_fort", "center": [512, 512], "radiusM": 80}
+      ],
+      "roads": [{"from": [155, 512], "to": [432, 512]}, {"from": [869, 512], "to": [592, 512]}],
+      "npcSpots": {"karus_gatekeeper": [110, 537], "elmorad_gatekeeper": [914, 537]},
+      "arrivals": {"default": [110, 512], "karus": [110, 512], "elmorad": [914, 512]},
+      "respawn": {"karus": [110, 512], "elmorad": [914, 512]},
+      "safeAreas": [
+        {"center": [110, 512], "radiusM": 50, "nation": "karus"},
+        {"center": [914, 512], "radiusM": 50, "nation": "elmorad"}
+      ],
+      "gates": [
+        {
+          "name": "karus_warp",
+          "at": [110, 537],
+          "kind": "warp_list",
+          "targets": [{"zone": 21, "arrival": "from_freezone"}]
+        },
+        {
+          "name": "elmorad_warp",
+          "at": [914, 537],
+          "kind": "warp_list",
+          "targets": [{"zone": 21, "arrival": "from_freezone"}]
+        }
+      ],
+      "spawnAreas": [
+        {
+          "name": "north_badlands",
+          "center": [512, 850],
+          "radiusM": 130,
+          "levels": [45, 54],
+          "family": "golem"
+        },
+        {
+          "name": "south_badlands",
+          "center": [512, 174],
+          "radiusM": 130,
+          "levels": [45, 54],
+          "family": "golem"
+        },
+        {"name": "ridge_fort", "center": [512, 512], "radiusM": 90, "levels": [58, 69], "family": "bandit"}
+      ]
+    },
+    {
+      "ids": [48],
+      "name": "Battle Arena",
+      "stem": "zone_048",
+      "sizeM": 256,
+      "biome": "sand arena ringed by stone stands",
+      "levels": [1, 80],
+      "pvp": true,
+      "features": [{"kind": "arena", "name": "ring", "center": [128, 128], "radiusM": 60}],
+      "roads": [],
+      "npcSpots": {"arena_master": [128, 50]},
+      "arrivals": {"default": [128, 128], "duel_a": [108, 128], "duel_b": [148, 128]},
+      "respawn": {"karus": [128, 60], "elmorad": [128, 196]},
+      "safeAreas": [],
+      "gates": [
+        {
+          "name": "arena_exit",
+          "at": [128, 50],
+          "kind": "warp_list",
+          "targets": [{"zone": 21, "arrival": "default"}]
+        }
+      ],
+      "spawnAreas": []
+    },
+    {
+      "ids": [81],
+      "name": "Monster Suppression 1",
+      "stem": "zone_081",
+      "sizeM": 256,
+      "biome": "instance: collapsed mine gallery",
+      "levels": [35, 80],
+      "pvp": false,
+      "indoor": true,
+      "features": [
+        {"kind": "entrance", "name": "entry", "center": [128, 24], "radiusM": 18},
+        {"kind": "chamber", "name": "boss_room", "center": [128, 225], "radiusM": 25}
+      ],
+      "roads": [{"from": [128, 24], "to": [128, 225]}],
+      "npcSpots": {},
+      "arrivals": {"default": [128, 28]},
+      "respawn": {"karus": [128, 28], "elmorad": [128, 28]},
+      "safeAreas": [{"center": [128, 24], "radiusM": 15}],
+      "gates": [],
+      "spawnAreas": [
+        {
+          "name": "gallery",
+          "center": [128, 120],
+          "radiusM": 40,
+          "levels": [35, 80],
+          "family": "undead",
+          "scaling": true
+        },
+        {
+          "name": "boss_room",
+          "center": [128, 225],
+          "radiusM": 20,
+          "levels": [35, 80],
+          "family": "demon",
+          "boss": true,
+          "scaling": true
+        }
+      ]
+    },
+    {
+      "ids": [82],
+      "name": "Monster Suppression 2",
+      "stem": "zone_082",
+      "sizeM": 256,
+      "biome": "instance: overgrown temple courtyard",
+      "levels": [35, 80],
+      "pvp": false,
+      "indoor": false,
+      "features": [
+        {"kind": "entrance", "name": "entry", "center": [128, 24], "radiusM": 18},
+        {"kind": "chamber", "name": "boss_room", "center": [128, 225], "radiusM": 25}
+      ],
+      "roads": [{"from": [128, 24], "to": [128, 225]}],
+      "npcSpots": {},
+      "arrivals": {"default": [128, 28]},
+      "respawn": {"karus": [128, 28], "elmorad": [128, 28]},
+      "safeAreas": [{"center": [128, 24], "radiusM": 15}],
+      "gates": [],
+      "spawnAreas": [
+        {
+          "name": "courtyard",
+          "center": [128, 120],
+          "radiusM": 40,
+          "levels": [35, 80],
+          "family": "orc",
+          "scaling": true
+        },
+        {
+          "name": "boss_room",
+          "center": [128, 225],
+          "radiusM": 20,
+          "levels": [35, 80],
+          "family": "golem",
+          "boss": true,
+          "scaling": true
+        }
+      ]
+    },
+    {
+      "ids": [61],
+      "name": "Napies Gorge",
+      "stem": "zone_061",
+      "sizeM": 1024,
+      "biome": "war gorge: a long valley between two fortified bases, a central monument",
+      "levels": [35, 80],
+      "pvp": true,
+      "features": [
+        {"kind": "camp", "name": "karus_base", "center": [150, 150], "radiusM": 60, "walls": true},
+        {"kind": "camp", "name": "elmorad_base", "center": [874, 874], "radiusM": 60, "walls": true},
+        {"kind": "monument", "name": "war_monument", "center": [512, 512], "radiusM": 30}
+      ],
+      "roads": [{"from": [210, 210], "to": [512, 512]}, {"from": [814, 814], "to": [512, 512]}],
+      "npcSpots": {"karus_healer": [170, 150], "elmorad_healer": [854, 874]},
+      "arrivals": {"default": [150, 150], "karus": [150, 150], "elmorad": [874, 874]},
+      "respawn": {"karus": [150, 150], "elmorad": [874, 874]},
+      "safeAreas": [
+        {"center": [150, 150], "radiusM": 60, "nation": "karus"},
+        {"center": [874, 874], "radiusM": 60, "nation": "elmorad"}
+      ],
+      "gates": [],
+      "spawnAreas": []
+    }
+  ],
+  "monsterFamilies": {
+    "beast_small": "rabbits, foxes, giant rats",
+    "insect": "beetles, wasps",
+    "insect_giant": "giant scorpions, mantis",
+    "wolf": "wolves and wargs",
+    "boar": "boars",
+    "beast_large": "bears, sabre cats, mammoths in snow",
+    "reptile": "lizardmen, swamp crawlers, frost drakes in snow",
+    "bandit": "human outlaws, deserters",
+    "undead": "skeletons, ghouls, wraiths",
+    "orc": "orc raiders, orc shamans",
+    "golem": "stone and ice golems",
+    "demon": "imps, fiends, a demon lord boss"
+  }
+}

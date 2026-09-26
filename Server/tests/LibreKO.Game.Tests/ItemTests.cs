@@ -1213,7 +1213,7 @@ public class ItemTests : GameTestBase
     private const int TrinaPiece = 700002000;
 
     private static ItemData UpgradeItem(int num, short itemType = 5, short itemClass = 3, short duration = 15)
-        => new() { Num = num, Kind = 52, ItemType = (byte)itemType, ItemClass = itemClass, Duration = duration };
+        => new() { Num = num, Kind = 52, ItemType = (byte)itemType, ItemClass = itemClass, Duration = duration, Grade = (short)(num % 10) };
 
     private static Packet UpgradeRequest(byte subOpcode, byte upgradeType, params (int ItemId, byte Position)[] slots)
     {
@@ -1341,6 +1341,50 @@ public class ItemTests : GameTestBase
             packet.ResetOffset();
             return packet.ReadByte() == 8 && packet.ReadByte() == 1 && packet.ReadInt() == UpgradeAnvilId;
         }).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task HandleUpgradeAsync_ReadsTheGradeFromTheItemNotFromItsId()
+    {
+        const int originItemId = 189101106;
+        const int upgradedItemId = 189101301;
+        const short originGrade = 0;
+
+        using var provider = CreateProvider(
+            _ => { },
+            gameData =>
+            {
+                gameData.GetItem(originItemId).Returns(new ItemData
+                {
+                    Num = originItemId, Kind = 52, ItemType = 5, ItemClass = 3, Duration = 15, Grade = originGrade,
+                });
+                gameData.GetItem(upgradedItemId).Returns(UpgradeItem(upgradedItemId, duration: 20));
+                gameData.GetUpgradeRecipe(originItemId, HighClassScroll).Returns(new ItemUpgradeRecipeData
+                {
+                    OriginNumber = originItemId,
+                    NewNumber = upgradedItemId,
+                    RequiredItem = HighClassScroll,
+                    Grade = 1
+                });
+                gameData.GetUpgradeSetting(5, originGrade, HighClassScroll, 0).Returns(new ItemUpgradeSettingsData
+                {
+                    ReqItem1 = HighClassScroll,
+                    ItemType = 5,
+                    ItemGrade = originGrade,
+                    ReqNoah = 150_000,
+                    SuccessRate = 10000
+                });
+            });
+
+        var sentPackets = new List<Packet>();
+        var client = CreateRecordingClient(sentPackets);
+        var session = CreateUpgradeSession(provider, client, "Rin", originItemId, HighClassScroll);
+
+        var coordinator = provider.GetRequiredService<IItemPacketCoordinator>();
+        await coordinator.HandleUpgradeAsync(client, UpgradeRequest(2, 1, (originItemId, 0), (HighClassScroll, 1)));
+
+        session.Inventory[InventoryConstants.InventoryStart].ItemId.Should().Be(upgradedItemId,
+            "a +0 item whose id ends in 6 still upgrades at grade 0");
     }
 
     [Fact]

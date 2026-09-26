@@ -23,7 +23,7 @@ public class GameDataService(
     public IReadOnlyDictionary<int, NpcData> NpcTable { get; private set; } = new Dictionary<int, NpcData>();
     public IReadOnlyDictionary<int, NpcData> MonsterTable { get; private set; } = new Dictionary<int, NpcData>();
     public IReadOnlyList<NpcPosData> NpcPositions { get; private set; } = [];
-    // Warps are loaded from SMD map files, not the database. See MapManager.GetWarpList().
+    // Warps are loaded from the zone map files (.zmap), not the database. See MapManager.GetWarpList().
     public IReadOnlyDictionary<int, ItemUpgradeData> UpgradeTable { get; private set; } = new Dictionary<int, ItemUpgradeData>();
     public ILookup<int, ItemUpgradeRecipeData> UpgradeRecipesByOrigin { get; private set; } = Enumerable.Empty<ItemUpgradeRecipeData>().ToLookup(x => x.OriginNumber);
     public IReadOnlyList<ItemUpgradeSettingsData> UpgradeSettings { get; private set; } = [];
@@ -264,7 +264,7 @@ public class GameDataService(
             StartPositionTable = await LoadDictionaryAsync(db.StartPositions, x => x.ZoneId, "start position entries", cancellationToken);
             ItemTable = contentFilter.FilterItems(
                 await LoadDictionaryAsync(db.Items, x => x.Num, "item entries", cancellationToken));
-            // Warps loaded from SMD map files, not DB. See MapManager.GetWarpList().
+            // Warps loaded from the zone map files (.zmap), not DB. See MapManager.GetWarpList().
             NpcTable = await LoadDictionaryAsync(
                 db.Npcs.Where(x => !x.IsMonster), x => x.Id, "NPC entries", cancellationToken);
             MonsterTable = await LoadDictionaryAsync(

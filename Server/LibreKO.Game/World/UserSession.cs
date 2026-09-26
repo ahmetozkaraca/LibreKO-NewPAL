@@ -110,6 +110,7 @@ public class UserSession
     // ArenaZones.NoArena unless standing inside a free-for-all arena region of the current zone.
     public byte ArenaId { get; set; }
     public bool IsInArena => ArenaId != ArenaZones.NoArena;
+    public ZoneSafeArea? SafeArea { get; set; }
 
     public long DeathExpLoss { get; set; }
 

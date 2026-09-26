@@ -285,7 +285,7 @@ public class ItemUpgradeService(
 
         var hasLogos = logosCount > 0;
         var itemType = (short)originItemData.ItemType;
-        var grade = ResolveGrade(originItemData, originItemId);
+        var grade = originItemData.Grade;
 
         if (hasLogos && !IsUpgradeableItemType(itemType))
         {
@@ -516,9 +516,6 @@ public class ItemUpgradeService(
     private static bool IsUpgradeableItemType(short itemType)
         => itemType is ItemData.TypeKrowaz or ItemData.TypeStandard or ItemData.TypeRebirth or ItemData.TypeRebirthKrowaz;
 
-    private static short ResolveGrade(ItemData item, int itemId)
-        => item.Grade != 0 ? item.Grade : (short)(itemId % 10);
-
     private static ScrollClass ClassifyScroll(int itemId) => itemId switch
     {
         >= 379016000 and <= 379035000 => ScrollClass.HighClass,
@@ -565,12 +562,21 @@ public class ItemUpgradeService(
 
     private bool IsAtAnvil(UserSession session, int anvilId)
     {
+        var smith = sessionManager.Regions.GetNpc(anvilId);
+        if (smith is { IsAlive: true, NpcType: NpcData.TypeAnvil } && smith.ZoneId == session.ZoneId)
+            return IsWithinAnvilReach(session, smith.X, smith.Z);
+
         var anvil = sessionManager.Maps?.GetObjectEvent(session.ZoneId, (short)anvilId);
         if (anvil == null || anvil.Type != ObjectAnvil)
             return false;
 
-        var dx = session.X - anvil.PosX;
-        var dz = session.Z - anvil.PosZ;
+        return IsWithinAnvilReach(session, anvil.PosX, anvil.PosZ);
+    }
+
+    private static bool IsWithinAnvilReach(UserSession session, float x, float z)
+    {
+        var dx = session.X - x;
+        var dz = session.Z - z;
         return dx * dx + dz * dz <= MaxAnvilRangeSq;
     }
 

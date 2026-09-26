@@ -1,0 +1,47 @@
+{
+  "boards": { "event": 1, "daily": 2 },
+  "recurrence": { "once": 0, "daily": 1, "weekly": 2 },
+  "rewardKinds": { "gold": 0, "experience": 1, "item": 2, "eventCoins": 3 },
+  "rewardFormula": {
+    "gold": "killCount * (20 + 4 * L)",
+    "experience": "killCount * monsterExperience(L) * 2",
+    "deliveryGold": "count * (60 + 10 * L)",
+    "deliveryExperience": "count * monsterExperience(L) * 4",
+    "L": "the quest's MinLevel"
+  },
+  "quests": [
+    { "id": 101, "board": "event", "recurrence": "once", "title": "First Steps - Meadow Pests", "levels": [1, 8], "kill": 10,
+      "targets": [ "zone_021/meadow_n", "zone_021/meadow_s" ], "extra": [ { "item": 389011000, "count": 10 } ] },
+    { "id": 102, "board": "event", "recurrence": "once", "title": "First Steps - Wasps in the Clover", "levels": [3, 10], "kill": 12,
+      "targets": [ "zone_021/meadow_w" ], "extra": [ { "item": 389016000, "count": 10 } ] },
+    { "id": 103, "board": "event", "recurrence": "once", "title": "The Greymane Pack", "levels": [8, 16], "kill": 15,
+      "targets": [ "zone_021/grove_nw" ] },
+    { "id": 104, "board": "event", "recurrence": "once", "title": "Tusks for the Smith", "levels": [10, 18], "deliver": { "family": "boar", "count": 8 } },
+    { "id": 105, "board": "event", "recurrence": "once", "title": "Crawlers on the Riverbank", "levels": [13, 22], "kill": 15,
+      "targets": [ "zone_021/riverbank_e" ] },
+    { "id": 106, "board": "event", "recurrence": "once", "title": "Outlaws of the Old Watch", "levels": [18, 28], "kill": 20,
+      "targets": [ "zone_021/old_watch" ] },
+    { "id": 107, "board": "event", "recurrence": "once", "title": "Rest for the Fallen Chapel", "levels": [22, 32], "kill": 20,
+      "targets": [ "zone_021/fallen_chapel" ] },
+    { "id": 108, "board": "event", "recurrence": "once", "title": "Orcs on the Far Hills", "levels": [26, 35], "kill": 20,
+      "targets": [ "zone_021/far_hills_n" ], "extra": [ { "item": 379221000, "count": 3 } ] },
+
+    { "id": 201, "board": "daily", "recurrence": "daily", "title": "Daily - Plaza Field Patrol", "levels": [1, 15], "kill": 20,
+      "targets": [ "zone_021/meadow_n", "zone_021/meadow_s", "zone_021/meadow_w", "zone_021/grove_nw", "zone_021/grove_sw" ] },
+    { "id": 202, "board": "daily", "recurrence": "daily", "title": "Daily - Clear the Plaza Outskirts", "levels": [13, 34], "kill": 25,
+      "targets": [ "zone_021/riverbank_e", "zone_021/old_watch", "zone_021/fallen_chapel", "zone_021/far_hills_n", "zone_021/far_hills_s" ] },
+    { "id": 203, "board": "daily", "recurrence": "daily", "title": "Daily - Supply Run: Iron Bars", "levels": [18, 45], "deliver": { "family": "bandit", "count": 10 } },
+    { "id": 204, "board": "daily", "recurrence": "daily", "title": "Daily - Homeland Frontier", "levels": [35, 49], "kill": 30,
+      "targets": [ "zone_001/dry_plain", "zone_001/mesa_foot", "zone_001/canyon", "zone_001/lakeside",
+                   "zone_002/green_hills", "zone_002/birch_wood", "zone_002/deep_forest", "zone_002/lake_shore" ] },
+    { "id": 205, "board": "daily", "recurrence": "daily", "title": "Daily - Ruins of the Homeland", "levels": [48, 60], "kill": 35,
+      "targets": [ "zone_001/sun_temple", "zone_001/bone_field", "zone_001/high_mesa", "zone_001/pass_approach",
+                   "zone_002/sunken_fort", "zone_002/moon_shrine", "zone_002/old_quarry", "zone_002/pass_approach" ] },
+    { "id": 206, "board": "daily", "recurrence": "daily", "title": "Daily - Snowfield Hunt", "levels": [60, 72], "kill": 40,
+      "targets": [ "zone_011/west_snowfield", "zone_011/east_snowfield", "zone_011/west_pines", "zone_011/east_pines", "zone_011/frozen_lake" ] },
+    { "id": 207, "board": "daily", "recurrence": "daily", "title": "Daily - The Frost Citadel", "levels": [70, 80], "kill": 40,
+      "targets": [ "zone_011/ice_caves", "zone_011/frost_citadel", "zone_071/west_ruins", "zone_071/east_ruins", "zone_071/steppe_n", "zone_071/steppe_s" ] },
+    { "id": 208, "board": "daily", "recurrence": "weekly", "title": "Weekly - Abyss and Ruin Bounty", "levels": [60, 80], "kill": 1,
+      "targets": [ "zone_032/throne_pit#boss", "zone_071/broken_fortress#boss" ], "extra": [ { "item": 379021000, "count": 1 } ] }
+  ]
+}

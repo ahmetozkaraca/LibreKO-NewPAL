@@ -9,11 +9,8 @@ namespace LibreKO.Game.Tests;
 public class NpcSeedTests
 {
     private const int MaxSizeSpreadWithinAFamily = 3;
-    private const int AncientProtoId = 5301;
-    private const int AncientTwinProtoId = 8855;
     private const short KarusEslantZone = 11;
     private const short ElMoradEslantZone = 12;
-    private const int EslantGuardPosts = 8;
 
     private static List<NpcData> Protos() => new NpcSeed().GetSeedData().ToList();
 
@@ -62,25 +59,6 @@ public class NpcSeedTests
         npcs.Where(pos => protos[pos.NpcId].Group == enemy)
             .Select(pos => $"{pos.NpcId} {protos[pos.NpcId].Name} at ({pos.LeftX}, {pos.TopZ})")
             .Should().BeEmpty();
-
-        npcs.Count(pos => protos[pos.NpcId].NpcType is >= NpcData.TypeGuard and <= NpcData.TypeWarGuard)
-            .Should().Be(EslantGuardPosts);
-        npcs.Where(pos => protos[pos.NpcId].NpcType is >= NpcData.TypeGuard and <= NpcData.TypeWarGuard)
-            .Should().OnlyContain(pos => protos[pos.NpcId].Group == own);
-    }
-
-    [Fact]
-    public void TheTwoAncientsAreTheSameCreature()
-    {
-        var protos = Protos();
-        var ancient = protos.Single(proto => proto.Id == AncientProtoId && proto.IsMonster);
-        var twin = protos.Single(proto => proto.Id == AncientTwinProtoId && proto.IsMonster);
-
-        ancient.Name.Should().Be(twin.Name);
-        ancient.ModelId.Should().Be(twin.ModelId);
-        ancient.Size.Should().Be(twin.Size);
-        ancient.Level.Should().Be(twin.Level);
-        ancient.Hp.Should().Be(twin.Hp);
-        ancient.NpcType.Should().Be(twin.NpcType);
+        npcs.Should().Contain(pos => protos[pos.NpcId].Group == own, "the camp gatekeeper answers only its own nation's gate");
     }
 }

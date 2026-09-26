@@ -1,0 +1,60 @@
+"""Lighting and sky presets. Colours are sRGB 0..1; sun_dir points toward the sun in zone axes (x, y, z)."""
+
+
+def preset(sun_dir, sun_color, sun_energy, ambient, ambient_energy, zenith, horizon, fog_color, fog_density,
+           glow_color, exposure=1.0, clouds=0.4, stars=0.0, disc=8.0, disc_size=0.9996, glow_strength=0.6,
+           ground=(0.25, 0.25, 0.25), cloud_lit=(1.0, 0.95, 0.9), cloud_shade=(0.5, 0.55, 0.65), lamps=0.0,
+           **extra):
+    p = {"sun_dir": list(sun_dir), "sun_color": list(sun_color), "sun_energy": sun_energy, "ambient": list(ambient),
+         "ambient_energy": ambient_energy, "zenith": list(zenith), "horizon": list(horizon),
+         "fog_color": list(fog_color), "fog_density": fog_density, "glow_color": list(glow_color),
+         "exposure": exposure, "clouds": clouds, "stars": stars, "disc_strength": disc, "disc_size": disc_size,
+         "glow_strength": glow_strength, "ground": list(ground), "cloud_lit": list(cloud_lit),
+         "cloud_shade": list(cloud_shade), "lamps": lamps}
+    p.update(extra)
+    return p
+
+
+LIGHTS = {
+    "map": preset((-0.55, 0.65, 0.5), (1.0, 0.97, 0.92), 1.35, (0.62, 0.66, 0.74), 0.8,
+                  (0.3, 0.5, 0.8), (0.7, 0.8, 0.9), (0.7, 0.8, 0.9), 0.0, (1, 1, 1), exposure=0.92, clouds=0.0,
+                  saturation=0.9, contrast=1.06, water_lift=0.6),
+    "map_snow": preset((-0.55, 0.55, 0.6), (1.0, 0.97, 0.92), 1.2, (0.55, 0.6, 0.72), 0.7,
+                       (0.3, 0.5, 0.8), (0.7, 0.8, 0.9), (0.7, 0.8, 0.9), 0.0, (1, 1, 1), exposure=0.72,
+                       clouds=0.0, saturation=1.0, contrast=1.12, water_lift=0.6),
+    "noon": preset((-0.35, 0.75, 0.45), (1.0, 0.96, 0.9), 1.5, (0.55, 0.62, 0.75), 0.55,
+                   (0.18, 0.38, 0.75), (0.68, 0.8, 0.92), (0.72, 0.8, 0.9), 0.0005, (1.0, 0.95, 0.85),
+                   clouds=0.45, disc=3.0, glow_strength=0.3, exposure=0.95),
+    "golden": preset((-0.6, 0.24, -0.75), (1.0, 0.74, 0.46), 2.2, (0.5, 0.54, 0.68), 0.5,
+                     (0.2, 0.34, 0.62), (0.95, 0.74, 0.52), (0.78, 0.7, 0.66), 0.0006, (1.0, 0.62, 0.32),
+                     clouds=0.5, cloud_lit=(1.0, 0.75, 0.5), cloud_shade=(0.45, 0.42, 0.52), glow_strength=0.45,
+                     disc=3.0, fog_sun_scatter=0.12, lamps=0.4, exposure=0.9),
+    "morning": preset((0.7, 0.3, -0.55), (1.0, 0.86, 0.7), 1.8, (0.55, 0.62, 0.72), 0.55,
+                      (0.3, 0.48, 0.75), (0.86, 0.86, 0.84), (0.78, 0.84, 0.9), 0.0006, (1.0, 0.85, 0.6),
+                      clouds=0.35, fog_height=30.0, fog_height_density=0.01, fog_sun_scatter=0.1, disc=3.0,
+                      glow_strength=0.4, exposure=0.95),
+    "dusk": preset((-0.8, 0.1, 0.5), (1.0, 0.52, 0.32), 1.8, (0.45, 0.43, 0.6), 0.75,
+                   (0.1, 0.13, 0.3), (0.85, 0.42, 0.3), (0.5, 0.36, 0.42), 0.0007, (1.0, 0.42, 0.2),
+                   clouds=0.55, cloud_lit=(1.0, 0.5, 0.3), cloud_shade=(0.3, 0.25, 0.38), glow_strength=0.6,
+                   disc=3.0, fog_sun_scatter=0.15, lamps=1.0, exposure=1.1),
+    "snow_dusk": preset((-0.8, 0.1, 0.45), (1.0, 0.62, 0.45), 1.4, (0.45, 0.5, 0.7), 0.55,
+                        (0.12, 0.16, 0.36), (0.9, 0.55, 0.5), (0.62, 0.55, 0.7), 0.0007, (1.0, 0.5, 0.35),
+                        clouds=0.45, cloud_lit=(1.0, 0.6, 0.5), cloud_shade=(0.35, 0.35, 0.5), glow_strength=0.5,
+                        disc=3.0, fog_sun_scatter=0.12, lamps=1.0, exposure=0.9),
+    "snow_day": preset((-0.4, 0.55, 0.5), (1.0, 0.97, 0.94), 1.3, (0.6, 0.66, 0.8), 0.6,
+                       (0.25, 0.42, 0.72), (0.8, 0.86, 0.94), (0.82, 0.86, 0.92), 0.0007, (1, 0.95, 0.9),
+                       clouds=0.5, exposure=0.9),
+    "storm": preset((-0.7, 0.18, 0.6), (1.0, 0.72, 0.5), 1.4, (0.4, 0.42, 0.5), 0.5,
+                    (0.16, 0.18, 0.24), (0.55, 0.5, 0.48), (0.45, 0.45, 0.48), 0.0009, (0.9, 0.55, 0.35),
+                    clouds=0.85, cloud_lit=(0.8, 0.62, 0.5), cloud_shade=(0.2, 0.21, 0.25),
+                    exposure=1.1, saturation=0.95, fog_sun_scatter=0.1, disc=1.0, glow_strength=0.4),
+    "night": preset((0.45, 0.5, 0.65), (0.62, 0.72, 1.0), 0.55, (0.2, 0.26, 0.42), 0.35,
+                    (0.01, 0.02, 0.06), (0.08, 0.12, 0.22), (0.06, 0.09, 0.16), 0.002, (0.75, 0.82, 1.0),
+                    clouds=0.25, stars=1.2, disc=3.0, disc_size=0.99955, glow_strength=0.35,
+                    cloud_lit=(0.35, 0.4, 0.55), cloud_shade=(0.05, 0.06, 0.1), lamps=2.0, exposure=1.35,
+                    saturation=0.95, aerial=0.0, fog_sun_scatter=0.0),
+    "abyss": preset((0.3, 0.8, 0.5), (1.0, 0.5, 0.3), 0.7, (0.5, 0.26, 0.18), 1.1,
+                    (0.03, 0.01, 0.01), (0.2, 0.06, 0.03), (0.3, 0.1, 0.04), 0.004, (1.0, 0.4, 0.15),
+                    clouds=0.0, disc=0.0, glow_strength=0.0, ground=(0.05, 0.02, 0.01), lamps=6.0,
+                    exposure=1.6, glow=1.2, fog_height=30.0, fog_height_density=0.02, aerial=0.0),
+}
