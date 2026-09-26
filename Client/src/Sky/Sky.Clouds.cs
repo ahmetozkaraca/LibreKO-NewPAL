@@ -11,7 +11,7 @@ public partial class Sky
     public float CirrusAmount = 0.18f;
     public float WindSpeed = 1.0f;
     public float WindAngleDeg = 35f;
-    public float SunCloudInfluence = 0.55f;
+    public float SunCloudInfluence = 0.25f;
     public float CloudShadowStrength = 0.34f;
     public bool CloudsEnabled = true;
 
