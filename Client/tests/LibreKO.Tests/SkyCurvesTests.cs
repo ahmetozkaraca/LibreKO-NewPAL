@@ -53,6 +53,16 @@ public class SkyCurvesTests
     }
 
     [Fact]
+    public void FillLightBrightensWithTheDayAndWarmsAtSunset()
+    {
+        Assert.Equal(SkyCurves.NightFill, SkyCurves.Fill(0f, 0f));
+        Assert.Equal(SkyCurves.DayFill, SkyCurves.Fill(1f, 0f));
+        Assert.True(SkyCurves.Fill(1f, 0f).Luminance > SkyCurves.Fill(0f, 0f).Luminance);
+        var sunset = SkyCurves.Fill(1f, SkyCurves.GoldStrength);
+        Assert.True(sunset.R - sunset.B > SkyCurves.DayFill.R - SkyCurves.DayFill.B);
+    }
+
+    [Fact]
     public void GoldPeaksAtTheHorizon()
     {
         Assert.Equal(SkyCurves.GoldStrength, SkyCurves.Gold(SkyCurves.GoldPeakAltitudeDeg), 4);

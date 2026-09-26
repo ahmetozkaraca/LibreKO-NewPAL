@@ -24,10 +24,11 @@ public partial class Sky : Node3D
     public float Wetness { get; private set; }
     public float SunShine { get; private set; }
 
-    public float NightAmbient = 0.9f;
+    public float NightAmbient = 1.0f;
+    public float DayAmbient = 2.0f;
     public float NightSkyEnergy = 0.5f;
     public float NightMoonEnergy = 1.4f;
-    public float MoonCloudBlock = 0.35f;
+    public float MoonCloudBlock = 0.2f;
     public float NightAltitude = -22f;
     public float VolFogDensity = 0.003f;
 
@@ -35,7 +36,6 @@ public partial class Sky : Node3D
     private static readonly Color DayTop = new(0.24f, 0.42f, 0.72f);
     private static readonly Color NightHorizon = new(0.20f, 0.24f, 0.34f);
     private static readonly Color DayHorizon = new(0.78f, 0.80f, 0.82f);
-    private static readonly Color GoldHorizon = new(0.95f, 0.45f, 0.18f);
     private static readonly Color Overcast = new(0.46f, 0.48f, 0.52f);
     private static readonly Color StormTop = new(0.10f, 0.11f, 0.14f);
     private static readonly Color StormHorizon = new(0.20f, 0.21f, 0.24f);
@@ -56,7 +56,7 @@ public partial class Sky : Node3D
     private const double UsPerSecond = 1_000_000.0;
     private const int RainAmount = 2200;
     private const int SnowAmount = 700;
-    private const float BaseContrast = 1.12f;
+    private const float BaseContrast = 1.0f;
     private const float BaseBrightness = 1.0f;
     private const string MoonTexPath = "res://assets/sky/moon.png";
     private const float FogFullDensity = 1f;
@@ -72,7 +72,7 @@ public partial class Sky : Node3D
         MoonDir, MoonDisc, MoonTint, SkyTop, SkyHorizon, SkyEnergy, SunTint, SunDisc, Stars, SunDir,
         CloudScale, CloudHeight, CloudDensity, CloudLit, CloudDark, Cirrus,
         SunRotation, SunColor, SunEnergy, SunAngular, MoonColor, MoonEnergy,
-        AmbientEnergy, FogDensity, FogLight, FogAlbedo, RainFall, Count,
+        AmbientEnergy, AmbientColor, FogDensity, FogLight, FogAlbedo, RainFall, Count,
     }
 
     private static class Uniforms
@@ -119,16 +119,18 @@ public partial class Sky : Node3D
                 RadianceSize = Godot.Sky.RadianceSizeEnum.Size128,
             },
             AmbientLightSource = Godot.Environment.AmbientSource.Bg,
-            AmbientLightSkyContribution = 1.0f,
+            // Energy only scales the non-sky share: at a sky contribution of 1 the shade gets no fill at all.
+            AmbientLightSkyContribution = 0.3f,
             AmbientLightEnergy = 1.0f,
             TonemapMode = Godot.Environment.ToneMapper.Aces,
             TonemapWhite = 6.0f,
             SsaoRadius = 1.5f,
-            SsaoIntensity = 2.0f,
+            SsaoIntensity = 1.0f,
             SsilEnabled = false,
             GlowIntensity = 0.7f,
+            GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Screen,
             GlowStrength = 1.0f,
-            GlowBloom = 0.05f,
+            GlowBloom = 0f,
             GlowHdrThreshold = 1.0f,
             GlowHdrLuminanceCap = 1.25f,
             VolumetricFogDensity = 0.003f,
@@ -148,7 +150,7 @@ public partial class Sky : Node3D
             AdjustmentEnabled = true,
             AdjustmentBrightness = BaseBrightness,
             AdjustmentContrast = BaseContrast,
-            AdjustmentSaturation = 1.18f,
+            AdjustmentSaturation = 1.1f,
         };
         _we = new WorldEnvironment { Environment = _env };
         AddChild(_we);
@@ -311,7 +313,7 @@ public partial class Sky : Node3D
         Color cloudHor = _storm ? StormHorizon : Overcast;
 
         Color top = NightTop.Lerp(DayTop, amb);
-        Color hor = NightHorizon.Lerp(DayHorizon, amb).Lerp(GoldHorizon, gold);
+        Color hor = NightHorizon.Lerp(DayHorizon, amb).Lerp(SkyCurves.GoldHorizon, gold);
         if (overcast > 0f)
         {
             float tintDay = overcast * amb;
@@ -320,7 +322,7 @@ public partial class Sky : Node3D
             hor = hor.Lerp(cloudHor, tint);
         }
         float skyEnergy = Mathf.Lerp(NightSkyEnergy, 1f, amb) * (_storm ? SkyCurves.StormSkyEnergy : 1f);
-        float ambient = Mathf.Lerp(NightAmbient, 1f, amb)
+        float ambient = Mathf.Lerp(NightAmbient, DayAmbient, amb)
                         * (1f - (_storm ? SkyCurves.StormAmbientDim : SkyCurves.OvercastAmbientDim) * overcast);
         if (_flash > SkyCurves.FlashVisible)
         {
@@ -365,6 +367,8 @@ public partial class Sky : Node3D
             SkyCurves.Stars(sunAlt, NightAltitude) * (1f - SkyCurves.OvercastStarDim * overcast) * (1f - _flash));
 
         if (Changed(Slot.AmbientEnergy, ambient)) _env.AmbientLightEnergy = ambient;
+        var fill = SkyCurves.Fill(amb, gold);
+        if (Changed(Slot.AmbientColor, fill)) _env.AmbientLightColor = fill;
         float fogDensity = VolFogDensity
                            + overcast * (_storm ? SkyCurves.StormFogDensity : SkyCurves.OvercastFogDensity);
         if (Changed(Slot.FogDensity, fogDensity)) _env.VolumetricFogDensity = fogDensity;

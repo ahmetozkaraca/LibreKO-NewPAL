@@ -36,6 +36,7 @@ public static class SkyCurves
     public const float OvercastAmbientDim = 0.3f;
     public const float FlashSkyEnergy = 1.3f;
     public const float FlashAmbient = 1.6f;
+    public const float FillGoldTint = 0.3f;
     public const float FlashVisible = 0.001f;
     public const float SunBlockTint = 0.35f;
     public const float SunDayEnergy = 1.5f;
@@ -66,6 +67,9 @@ public static class SkyCurves
     public const float BoltGapRange = 9f;
 
     public static readonly Color SunBlockColor = new(0.74f, 0.80f, 0.93f);
+    public static readonly Color NightFill = new(0.20f, 0.26f, 0.42f);
+    public static readonly Color DayFill = new(0.62f, 0.64f, 0.68f);
+    public static readonly Color GoldHorizon = new(0.95f, 0.45f, 0.18f);
     public static readonly Color NightFogAlbedo = new(0.16f, 0.18f, 0.24f);
     public static readonly Color DayFogAlbedo = new(0.92f, 0.90f, 0.86f);
 
@@ -108,6 +112,9 @@ public static class SkyCurves
 
     public static float Ambient(float sunAltDeg, float nightAltitude) =>
         Mathf.SmoothStep(nightAltitude, DaylightAltitudeDeg, sunAltDeg);
+
+    public static Color Fill(float ambient, float gold) =>
+        NightFill.Lerp(DayFill, ambient).Lerp(GoldHorizon, gold * FillGoldTint);
 
     public static float Stars(float sunAltDeg, float nightAltitude) =>
         1f - Mathf.SmoothStep(nightAltitude, Mathf.Min(StarAltitudeDeg, nightAltitude + StarBandMinDeg), sunAltDeg);
