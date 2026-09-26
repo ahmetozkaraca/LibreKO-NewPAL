@@ -1,9 +1,9 @@
 """UI art generator. Run from the repo root:
 
-    python Tools/ContentForge/ui/build.py [cursors] [target] [icons] [warps] [minimaps] [backgrounds] [--preview DIR]
+    python Tools/ContentForge/ui/build.py [cursors] [target] [icons] [warps] [--preview DIR]
 
-Without step names it runs every step. Render steps (warps, minimaps, backgrounds) skip zones whose
-terrain folder is missing. `--terrain-root DIR` renders from another terrain root (used for tests).
+Without step names it runs every step. Minimaps, menu backgrounds and warp images are engine renders:
+see Tools/ContentForge/renders/README.md.
 """
 import argparse
 import json
@@ -18,7 +18,7 @@ REPO = HERE.parents[2]
 ORIGINAL = REPO / "Client" / "assets" / "original"
 KEEP_IMPORT = '[remap]\n\nimporter="keep"\n'
 
-STEPS = ["cursors", "target", "icons", "warps", "minimaps", "backgrounds"]
+STEPS = ["cursors", "target", "icons", "warps"]
 
 
 def write_keep(path):
@@ -80,7 +80,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("steps", nargs="*", metavar="step", help=" ".join(STEPS))
     ap.add_argument("--preview", type=Path)
-    ap.add_argument("--terrain-root", type=Path)
     ap.add_argument("--out-root", type=Path)
     args = ap.parse_args()
     unknown = [s for s in args.steps if s not in STEPS]
@@ -98,7 +97,7 @@ def main():
             build_target(args.preview)
         else:
             import renders
-            renders.run(step, REPO, args.terrain_root, args.out_root, save_png, args.preview)
+            renders.run(step, REPO, args.out_root)
 
 
 if __name__ == "__main__":
