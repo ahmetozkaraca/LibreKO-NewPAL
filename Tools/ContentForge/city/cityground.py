@@ -10,11 +10,9 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 LAYOUTS = {"zone_021": HERE / "moradon_layout.json"}
-BRIDGE_FILES = {"zone_021": HERE / "moradon_bridges.json"}
 BRIDGES = ("cf_bridge_stone", "cf_bridge_wood")
 KEEP_PROPS = ("cf_warp_stone", "cf_portal", "cf_bridge_stone", "cf_bridge_wood")
 SURFACE_EDGE = 1.2
-SURFACE_FALLBACK = {"farmland": "dirt"}
 
 
 def load(stem):
@@ -28,12 +26,9 @@ def keep(name):
     return name in KEEP_PROPS
 
 
-def split_bridges(stem, items):
-    """Takes the generated bridges out of the drawn placements (their deck and railing collision stays) and
-    records them for the city build, which dresses them with kit pieces."""
-    bridges = [it for it in items if it["name"] in BRIDGES]
-    if stem in BRIDGE_FILES:
-        BRIDGE_FILES[stem].write_text(json.dumps(bridges, indent=1), encoding="utf-8", newline="\n")
+def drawn(items):
+    """The generated props that are drawn: bridges keep their deck and railing collision but the city dresses
+    them with kit pieces (`city/bridges.py`)."""
     return [it for it in items if it["name"] not in BRIDGES]
 
 
@@ -69,11 +64,7 @@ def apply_ground(hf, layout):
     hf.H = hf.H * (1 - w) + plane(g, hf.X, hf.Z) * w
     for pad in g["pads"]:
         sd = polygon_sd(hf.X, hf.Z, pad["polygon"])
-        if pad.get("flatten"):
-            w = 1.0 - smoothstep(0.0, g["padBlendM"], sd)
-            hf.H = hf.H * (1 - w) + pad["y"] * w
-        else:
-            hf.H = np.where(sd < 0, np.minimum(hf.H, pad["y"]), hf.H)
+        hf.H = np.where(sd < 0, np.minimum(hf.H, pad["y"]), hf.H)
     hf.slope = hf.g.slope_deg(hf.H)
     hf.blocked = hf.blocked_field()
 
@@ -81,7 +72,6 @@ def apply_ground(hf, layout):
 def paint(painter, layout):
     for s in layout["surfaces"]:
         mat = s["surface"]
-        mat = mat if mat in painter.w else SURFACE_FALLBACK.get(mat)
         if mat not in painter.w:
             continue
         sd = polygon_sd(painter.X, painter.Z, s["polygon"])

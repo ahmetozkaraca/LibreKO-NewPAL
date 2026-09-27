@@ -122,6 +122,7 @@ def placements(m, ground):
                y=b["deck"], footprint=b["span"] / 2)
     if m.layout:
         pl.solids += cityground.solids(m.layout)
+        pl.items = cityground.drawn(pl.items)
     return pl
 
 

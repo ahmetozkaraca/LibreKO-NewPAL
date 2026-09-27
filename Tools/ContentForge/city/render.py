@@ -1,28 +1,22 @@
-"""Off-screen Godot renders of the city (never the game client): street views, an aerial and building tests.
+"""Off-screen Godot renders of the city (never the game client): street views and aerials.
 
-  python Tools/ContentForge/city/render.py [--out <dir>] [--light noon] [--test]
+  python Tools/ContentForge/city/render.py --out <dir> [--only aerial,square] [--light noon]
 
-Uses the cached kit project from `renders/kitproject.py` and `renders/godot/render.gd`.
+Renders through `renders/render.py`: the zone's own ground (Terrain3D for Moradon), its water and the kit
+city from city.json. Cameras are in `views.py`.
 """
 import argparse
-import json
 import math
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from renders import kitproject  # noqa: E402
+from renders import render as zone_render  # noqa: E402
 from renders.lights import LIGHTS  # noqa: E402
-from renders.render import GODOT, Heights  # noqa: E402
 
-REPO = HERE.parents[2]
-CLIENT = REPO / "Client"
 STEM = "zone_021"
-CITY_JSON = CLIENT / "assets" / "terrain" / STEM / "city.json"
 EYE_HEIGHT = 1.7
 
 
@@ -31,54 +25,32 @@ def shot(out, eye, target, light="noon", size=(1600, 900), fov=60.0, shadow=180.
             "target": list(target), "fov": fov, "ortho": False, "extent": 0, "shadow_distance": shadow}
 
 
-def run(shots, city=CITY_JSON, flat=None, godot=GODOT):
-    project = kitproject.prepare(godot)
-    with tempfile.TemporaryDirectory() as tmp:
-        job = {"client": str(CLIENT).replace("\\", "/"), "stem": STEM, "city": str(city).replace("\\", "/"),
-               "shots": shots}
-        if flat:
-            job["flat"] = flat
-        path = Path(tmp) / "job.json"
-        path.write_text(json.dumps(job))
-        res = subprocess.run([godot, "--path", str(project), "--script", "render.gd", "--", str(path)],
-                             capture_output=True, text=True)
-        missing = [s["out"] for s in shots if not Path(s["out"]).exists()]
-        if missing:
-            sys.stderr.write(res.stdout[-3000:] + res.stderr[-3000:])
-            raise SystemExit(f"godot did not render {len(missing)} shot(s)")
-        for ln in res.stdout.splitlines():
-            if ln.startswith("city:"):
-                print(ln)
-
-
 def street(hm, at, toward, light, out, up=EYE_HEIGHT, fov=62.0, look_up=2.5):
     ax, az = at
     tx, tz = toward
-    eye = [ax, hm.at(ax, az) + up, az]
-    target = [tx, hm.at(tx, tz) + look_up, tz]
-    return shot(out, eye, target, light, fov=fov)
+    return shot(out, [ax, hm.at(ax, az) + up, az], [tx, hm.at(tx, tz) + look_up, tz], light, fov=fov)
 
 
 def aerial(hm, centre, dist, height, yaw_deg, light, out, fov=50.0):
     a = math.radians(yaw_deg)
     ex, ez = centre[0] + math.sin(a) * dist, centre[1] + math.cos(a) * dist
-    eye = [ex, hm.at(ex, ez) + height, ez]
-    target = [centre[0], hm.at(*centre), centre[1]]
-    return shot(out, eye, target, light, fov=fov, shadow=500.0)
+    return shot(out, [ex, hm.at(ex, ez) + height, ez], [centre[0], hm.at(*centre), centre[1]], light, fov=fov,
+                shadow=500.0)
 
 
-def city_views(out_dir, light, views):
-    hm = Heights(STEM)
+def city_views(out_dir, light, views, godot=zone_render.GODOT):
+    hm = zone_render.Heights(STEM)
     shots = []
     for name, v in views.items():
         path = Path(out_dir) / f"{name}.png"
+        view_light = v.get("light", light)
         if v["kind"] == "street":
-            shots.append(street(hm, v["at"], v["toward"], v.get("light", light), path, fov=v.get("fov", 62.0),
+            shots.append(street(hm, v["at"], v["toward"], view_light, path, fov=v.get("fov", 62.0),
                                 up=v.get("up", EYE_HEIGHT), look_up=v.get("look_up", 2.5)))
         else:
-            shots.append(aerial(hm, v["centre"], v["dist"], v["height"], v["yaw"], v.get("light", light), path,
+            shots.append(aerial(hm, v["centre"], v["dist"], v["height"], v["yaw"], view_light, path,
                                 fov=v.get("fov", 50.0)))
-    run(shots)
+    zone_render.run_godot(STEM, shots, godot)
     return [s["out"] for s in shots]
 
 

@@ -40,6 +40,7 @@ CLIENT_WATER = {"wave_speed": 1.8, "wave_amp": 0.17, "scroll_a": [[0.045, 0.028]
                 "foam_color": [0.92, 0.96, 0.98]}
 
 sys.path.insert(0, str(HERE.parent))
+from renders import kitproject  # noqa: E402
 from renders.lights import LIGHTS  # noqa: E402
 from renders.shots import BACKGROUNDS, GROUND_VIEWS, STAGE_AIM, STAGE_EYE, STAGE_PULLBACK, STAGES  # noqa: E402
 
@@ -162,23 +163,30 @@ def terrain3d_job(stem, tmp):
     return out
 
 
-def sync_addon():
-    dst = PROJECT / "addons" / "terrain_3d"
+def sync_addon(project=PROJECT):
+    dst = project / "addons" / "terrain_3d"
     if not dst.exists():
         shutil.copytree(ADDON, dst, ignore=shutil.ignore_patterns("*.uid"))
-    (PROJECT / ".godot").mkdir(exist_ok=True)
-    (PROJECT / ".godot" / "extension_list.cfg").write_text(EXTENSION + "\n", encoding="utf-8")
+    (project / ".godot").mkdir(exist_ok=True)
+    (project / ".godot" / "extension_list.cfg").write_text(EXTENSION + "\n", encoding="utf-8")
 
 
-def run_godot(stem, shots, godot):
+def run_godot(stem, shots, godot, flat=None):
+    """Renders shots of a zone; a zone with a kit city (city.json) renders in the kit project, city included."""
+    city = CLIENT / "assets" / "terrain" / stem / "city.json"
+    project = kitproject.prepare(godot) if city.exists() else PROJECT
     with tempfile.TemporaryDirectory() as tmp:
         job = Path(tmp) / "job.json"
-        t3d = terrain3d_job(stem, Path(tmp))
+        t3d = None if flat else terrain3d_job(stem, Path(tmp))
         if t3d:
-            sync_addon()
-        job.write_text(json.dumps({"client": str(CLIENT).replace("\\", "/"), "stem": stem, "shots": shots,
-                                   "t3d": t3d}))
-        res = subprocess.run([godot, "--path", str(PROJECT), "--script", "render.gd", "--", str(job)],
+            sync_addon(project)
+        doc = {"client": str(CLIENT).replace("\\", "/"), "stem": stem, "shots": shots, "t3d": t3d}
+        if city.exists():
+            doc["city"] = str(city).replace("\\", "/")
+        if flat:
+            doc["flat"] = flat
+        job.write_text(json.dumps(doc))
+        res = subprocess.run([godot, "--path", str(project), "--script", "render.gd", "--", str(job)],
                              capture_output=True, text=True)
         missing = [s["out"] for s in shots if not Path(s["out"]).exists()]
         if missing:

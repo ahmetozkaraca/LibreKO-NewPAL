@@ -17,7 +17,9 @@ N = "nature/"
 DETAIL = 4
 REPO = Path(__file__).resolve().parents[3]
 TERRAIN = REPO / "Client" / "assets" / "terrain"
-CELL = 4.0
+REGIONS = REPO / "Tools" / "ContentForge" / "terrain3d" / "out"
+CLASSIC_CELL = 4.0
+WOOD_EDGE = 0.35
 STEP = 6.0
 NOISE_CELL = 8.0
 EDGE_WOODS = 170.0
@@ -39,6 +41,8 @@ class Ground:
 
     def __init__(self, stem, level):
         d = TERRAIN / stem
+        t3d = d / "terrain3d.json"
+        self.step = json.loads(t3d.read_text(encoding="utf-8"))["cellSize"] if t3d.exists() else CLASSIC_CELL
         img = Image.open(d / "heightmap.png")
         self.n = img.size[0]
         self.h = np.asarray(img).copy().view("<f4").reshape(self.n, self.n).astype(np.float64)
@@ -50,29 +54,39 @@ class Ground:
         self.level = level
 
     def cell(self, x, z):
-        i = int(np.clip(round(x / CELL), 0, self.n - 1))
-        j = int(np.clip(round(z / CELL), 0, self.n - 1))
+        i = int(np.clip(round(x / self.step), 0, self.n - 1))
+        j = int(np.clip(round(z / self.step), 0, self.n - 1))
         return j, i
 
     def height(self, x, z):
         j, i = self.cell(x, z)
         return float(self.h[j, i])
 
-    def wet(self, x, z, margin=1.2):
+    def window(self, field, x, z, r):
         j, i = self.cell(x, z)
-        win = self.h[max(0, j - 1):j + 2, max(0, i - 1):i + 2]
+        k = max(1, int(round(r / self.step)))
+        return field[max(0, j - k):j + k + 1, max(0, i - k):i + k + 1]
+
+    def wet(self, x, z, margin=1.2):
+        win = self.window(self.h, x, z, 4.0)
         return self.level is not None and float(win.min()) < self.level + margin
 
     def on_road(self, x, z):
-        j, i = self.cell(x, z)
-        return float(self.road[max(0, j - 1):j + 2, max(0, i - 1):i + 2].max()) > 0.35
+        return float(self.window(self.road, x, z, 4.0).max()) > 0.35
 
     def slope(self, x, z):
         j, i = self.cell(x, z)
-        j0, j1, i0, i1 = max(0, j - 1), min(self.n - 1, j + 1), max(0, i - 1), min(self.n - 1, i + 1)
-        dx = (self.h[j, i1] - self.h[j, i0]) / ((i1 - i0) * CELL)
-        dz = (self.h[j1, i] - self.h[j0, i]) / ((j1 - j0) * CELL)
+        k = max(1, int(round(2.0 / self.step)))
+        j0, j1, i0, i1 = max(0, j - k), min(self.n - 1, j + k), max(0, i - k), min(self.n - 1, i + k)
+        dx = (self.h[j, i1] - self.h[j, i0]) / ((i1 - i0) * self.step)
+        dz = (self.h[j1, i] - self.h[j0, i]) / ((j1 - j0) * self.step)
         return math.degrees(math.atan(math.hypot(dx, dz)))
+
+
+def regions(stem):
+    """What the terrain generator publishes for other generators (woods, fields, bridges, roads)."""
+    path = REGIONS / f"{stem}_regions.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
 def it(key, x, z, yaw, scale, flags=GROUNDED, y=0.0):
@@ -89,6 +103,7 @@ class Nature:
         self.keep_out = keep_out
         self.items = []
         self.seed = plan.SEED * 7
+        self.regions = regions(zone["stem"])
         c = (np.arange(int(self.size / NOISE_CELL) + 1) + 0.5) * NOISE_CELL
         gx, gz = np.meshgrid(c, c)
         self.fields = {k: fbm(gx / scale, gz / scale, self.seed + k, 4) for k, scale in ((1, 160.0), (5, 90.0))}
@@ -122,12 +137,11 @@ class Nature:
         edge = min(x, z, self.size - x, self.size - z)
         rim = float(np.clip(1.0 - (edge - 40.0) / EDGE_WOODS, 0.0, 1.0))
         patches = float(np.clip((self.noise(x, z, 1) - 0.05) * 2.2, 0.0, 1.0))
-        groves = 0.0
-        for s in self.zone.get("spawnAreas", []):
-            if s["name"].startswith("grove"):
-                d = math.hypot(x - s["center"][0], z - s["center"][1])
-                groves = max(groves, float(np.clip(1.4 - d / (s["radiusM"] * 1.3), 0.0, 1.0)))
-        return max(rim, patches * 0.8, groves * 0.9)
+        woods = 0.0
+        for w in self.regions.get("woods", []):
+            d = math.hypot(x - w["center"][0], z - w["center"][1]) / w["radiusM"]
+            woods = max(woods, float(np.clip((1.0 - d) / WOOD_EDGE, 0.0, 1.0)))
+        return max(rim * 0.6, patches * 0.35, woods)
 
     def tree_kind(self, x, z, wood):
         rng = self.rng

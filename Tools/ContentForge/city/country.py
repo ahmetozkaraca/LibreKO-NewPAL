@@ -1,12 +1,13 @@
-"""Outside the walls: farmsteads with fenced fields, and the two ruins (the old watch and the fallen chapel).
+"""Outside the walls: fences, crop rows and farmsteads for the fields the terrain generator paints
+(`terrain3d/out/<stem>_regions.json`), and the two ruins (the old watch and the fallen chapel).
 
-Farm buildings stand on flattened pads (the layout's `ground.pads` with `flatten`); ruins and field dressing
-follow the terrain (flag 1).
+Farm buildings stand on pads in the layout (ground never above their floor, a stone socle covers the rest);
+ruins and field dressing follow the terrain (flag 1).
 """
 import math
 
 from . import plan, town
-from .compose import GROUNDED, STRUCTURE, Block, Building, FRONT, LEFT, RIGHT, BACK, pick_palette, to_zone
+from .compose import FRONT, GROUNDED, STRUCTURE, Block, Building, pick_palette, to_zone
 from .nature import Ground
 
 V = "village/"
@@ -21,33 +22,40 @@ PAD_FLOOR = 0.05
 RUIN_FOOT = 0.35
 WALL_BACK = 0.42
 
-FARMS = [
-    {"name": "farm_ne", "yard": (596.0, 684.0), "facing": (0.0, -1.0), "barn": (612.0, 683.0),
-     "fields": [(626.0, 664.0, 620.0, 652.0, "grain"), (596.0, 622.0, 620.0, 660.0, "greens"),
-                (626.0, 664.0, 656.0, 690.0, "orchard")]},
-    {"name": "farm_se", "yard": (598.0, 350.0), "facing": (0.0, 1.0), "barn": (614.0, 352.0),
-     "fields": [(626.0, 668.0, 366.0, 404.0, "grain"), (590.0, 622.0, 368.0, 404.0, "grain"),
-                (628.0, 668.0, 342.0, 362.0, "greens")]},
-    {"name": "farm_nw", "yard": (404.0, 640.0), "facing": (1.0, 0.0), "barn": None,
-     "fields": [(414.0, 452.0, 620.0, 648.0, "grain")]},
-    {"name": "farm_sw", "yard": (404.0, 386.0), "facing": (1.0, 0.0), "barn": None,
-     "fields": [(414.0, 452.0, 374.0, 404.0, "greens")]},
-]
-CROPS = {"grain": [("Grass_Wispy_Tall", 0.75), ("Grass_Wispy_Short", 0.9)],
-         "greens": [("Clover_2", 0.55), ("Plant_7", 0.9), ("Clover_1", 0.5)],
-         "orchard": [("CommonTree_5", 0.45), ("CommonTree_1", 0.42)]}
+CROPS = [[("Grass_Wispy_Tall", 0.75), ("Grass_Wispy_Short", 0.9)],
+         [("Clover_2", 0.55), ("Plant_7", 0.9), ("Clover_1", 0.5)],
+         [("Grass_Common_Tall", 0.7), ("Grass_Wispy_Tall", 0.7)]]
+FARM_OFFSET = 11.0
+FARM_SPACING = 70.0
+FIELD_INSET = 1.0
 
 
-def rect_poly(x0, x1, z0, z1):
-    return [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
+def inside_poly(x, z, poly):
+    inside = False
+    for i in range(len(poly)):
+        (ax, az), (bx, bz) = poly[i], poly[(i + 1) % len(poly)]
+        if (az > z) != (bz > z) and x < (bx - ax) * (z - az) / (bz - az) + ax:
+            inside = not inside
+    return inside
+
+
+def edge_dist(x, z, poly):
+    best = math.inf
+    for i in range(len(poly)):
+        (ax, az), (bx, bz) = poly[i], poly[(i + 1) % len(poly)]
+        ex, ez = bx - ax, bz - az
+        t = max(0.0, min(1.0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)))
+        best = min(best, math.hypot(x - ax - ex * t, z - az - ez * t))
+    return best
 
 
 class Country:
-    def __init__(self, rng, zone):
+    def __init__(self, rng, zone, fields):
         self.rng = rng
         self.zone = zone
+        self.fields = fields
         self.ground = Ground(zone["stem"], (zone.get("water") or {}).get("level"))
-        self.items, self.boxes, self.pads, self.surfaces, self.areas = [], [], [], [], []
+        self.items, self.boxes, self.pads, self.areas = [], [], [], []
 
     def h(self, x, z):
         j, i = self.ground.cell(x, z)
@@ -67,71 +75,105 @@ class Country:
                 p[6] |= STRUCTURE
             self.items.append(p)
         poly = [[round(x, 3), round(z, 3)] for x, z in corners]
-        self.pads.append({"polygon": poly, "y": round(floor - PAD_FLOOR, 3), "flatten": True})
+        self.pads.append({"polygon": poly, "y": round(floor - PAD_FLOOR, 3)})
         self.boxes.append({"polygon": poly, "y0": round(floor - 1.0, 3), "y1": round(floor + 7.0, 3),
                            "kind": lot.kind})
         x0, x1, z0, z1 = lot.aabb()
         self.areas.append((x0 - 2, x1 + 2, z0 - 2, z1 + 2))
 
-    def farm(self, f):
+    def farmhouse(self, x, z, facing):
         rng = self.rng
-        yx, yz = f["yard"]
-        lot = plan.Lot("house", yx, yz, 8.0, 8.0, f["facing"], f["name"])
+        lot = plan.Lot("house", x, z, 8.0, 8.0, facing, "farmhouse")
         b = Building("farmhouse", palette=pick_palette(rng, roof="brown", stone="sand"))
         blk = Block(b, rng, 0.0, 0.0, 8, 8, 2, "stone", "plaster")
         blk.set_slots(FRONT, 0, ["window", "door", "window", "window"])
         blk.build()
         blk.chimney(1, -1.5, "Prop_Chimney2")
         self.building(lot, b)
-        fx, fz = f["facing"]
+        fx, fz = facing
         for k, (name, s) in enumerate([("Barrel", 1.0), ("Bucket_Wooden_1", 1.0), ("Crate_Wooden", 1.0)]):
-            self.add(P + name, yx + fx * 5.2 + fz * (2.0 + k * 0.9), yz + fz * 5.2 - fx * (2.0 + k * 0.9),
+            self.add(P + name, x + fx * 5.2 + fz * (2.0 + k * 0.9), z + fz * 5.2 - fx * (2.0 + k * 0.9),
                      rng.uniform(0, math.tau), s)
-        self.add(V + "Prop_Wagon", yx + fx * 7.0 - fz * 4.0, yz + fz * 7.0 + fx * 4.0, rng.uniform(0, math.tau))
-        if f["barn"]:
-            bx, bz = f["barn"]
-            blot = plan.Lot("stable", bx, bz, 8.0, 12.0, f["facing"], f["name"] + "_barn")
+        self.add(V + "Prop_Wagon", x + fx * 7.0 - fz * 4.5, z + fz * 7.0 + fx * 4.5, rng.uniform(0, math.tau))
+        side = (fz, -fx)
+        bx, bz = x + side[0] * 11.0, z + side[1] * 11.0
+        if self.site_free(bx, bz, 8.0):
+            blot = plan.Lot("stable", bx, bz, 8.0, 12.0, facing, "barn")
             self.building(blot, town.stable(blot, rng))
-        for x0, x1, z0, z1, crop in f["fields"]:
-            self.field(x0, x1, z0, z1, crop)
 
-    def field(self, x0, x1, z0, z1, crop):
+    def site_free(self, x, z, r):
+        if plan.inside_wall(x, z, -20.0):
+            return False
+        if any(inside_poly(x, z, f["polygon"]) or edge_dist(x, z, f["polygon"]) < r for f in self.fields):
+            return False
+        if any(x0 - r <= x <= x1 + r and z0 - r <= z <= z1 + r for x0, x1, z0, z1 in self.areas):
+            return False
+        for dx in (-r, 0.0, r):
+            for dz in (-r, 0.0, r):
+                if self.ground.on_road(x + dx, z + dz) or self.ground.wet(x + dx, z + dz):
+                    return False
+        return self.ground.slope(x, z) < 8.0
+
+    def farms(self):
+        homes = []
+        for k, f in enumerate(self.fields):
+            self.field(f["polygon"], f["furrowDeg"], CROPS[k % len(CROPS)])
+        for f in self.fields:
+            poly = f["polygon"]
+            cx = sum(p[0] for p in poly) / len(poly)
+            cz = sum(p[1] for p in poly) / len(poly)
+            if any(math.hypot(cx - hx, cz - hz) < FARM_SPACING for hx, hz in homes):
+                continue
+            to_city = (plan.CENTER[0] - cx, plan.CENTER[1] - cz)
+            edges = []
+            for i in range(len(poly)):
+                (ax, az), (bx, bz) = poly[i], poly[(i + 1) % len(poly)]
+                mx, mz = (ax + bx) / 2, (az + bz) / 2
+                nx, nz = mx - cx, mz - cz
+                ln = math.hypot(nx, nz)
+                nx, nz = nx / ln, nz / ln
+                edges.append((-(nx * to_city[0] + nz * to_city[1]), mx + nx * FARM_OFFSET, mz + nz * FARM_OFFSET,
+                              (-nx, -nz)))
+            for _, hx, hz, facing in sorted(edges):
+                if self.site_free(hx, hz, 6.0):
+                    self.farmhouse(hx, hz, facing)
+                    homes.append((hx, hz))
+                    break
+
+    def field(self, poly, furrow_deg, crops):
         rng = self.rng
-        self.surfaces.append({"name": "field", "surface": "farmland", "polygon": rect_poly(x0, x1, z0, z1)})
-        self.areas.append((x0 - 1, x1 + 1, z0 - 1, z1 + 1))
-        gate = rng.randrange(max(1, int((x1 - x0) / FENCE_LEN)))
-        for side, (ax, az, bx, bz) in enumerate(((x0, z0, x1, z0), (x1, z0, x1, z1), (x1, z1, x0, z1),
-                                                 (x0, z1, x0, z0))):
+        xs, zs = [p[0] for p in poly], [p[1] for p in poly]
+        for i in range(len(poly)):
+            (ax, az), (bx, bz) = poly[i], poly[(i + 1) % len(poly)]
             length = math.hypot(bx - ax, bz - az)
-            n = int(length / FENCE_LEN)
+            n = max(1, int(length / FENCE_LEN))
             ux, uz = (bx - ax) / length, (bz - az) / length
             yaw = math.atan2(uz, -ux)
+            gate = rng.randrange(n) if i == 0 else -1
             for k in range(n):
-                if side == 0 and k == gate:
+                if k == gate:
                     continue
                 t = (k + 0.5) * length / n
                 self.add(FENCE, ax + ux * t, az + uz * t, yaw, [length / n / FENCE_LEN, 1.0, 1.0], y=-0.02)
-        options = CROPS[crop]
-        if crop == "orchard":
-            z = z0 + 3.0
-            while z < z1 - 2.0:
-                x = x0 + 3.0
-                while x < x1 - 2.0:
-                    name, s = rng.choice(options)
-                    self.add(N + name, x + rng.uniform(-0.4, 0.4), z + rng.uniform(-0.4, 0.4), rng.uniform(0, math.tau),
-                             s * rng.uniform(0.9, 1.15), flags=GROUNDED | STRUCTURE)
-                    x += 6.0
-                z += 6.0
-            return
-        z = z0 + 1.2
-        while z < z1 - 0.8:
-            x = x0 + 1.0
-            name, s = options[int((z - z0) / ROW_GAP) % len(options)]
-            while x < x1 - 0.8:
-                self.add(N + name, x + rng.uniform(-0.2, 0.2), z + rng.uniform(-0.15, 0.15), rng.uniform(0, math.tau),
-                         s * rng.uniform(0.85, 1.1), flags=GROUNDED | DETAIL)
-                x += PLANT_GAP
-            z += ROW_GAP
+        a = math.radians(furrow_deg)
+        ux, uz = math.cos(a), math.sin(a)
+        vx, vz = -uz, ux
+        cx, cz = sum(xs) / len(xs), sum(zs) / len(zs)
+        reach = max(max(xs) - min(xs), max(zs) - min(zs))
+        row = 0
+        v = -reach
+        while v <= reach:
+            name, s = crops[row % len(crops)]
+            u = -reach
+            while u <= reach:
+                x = cx + ux * u + vx * v + rng.uniform(-0.2, 0.2)
+                z = cz + uz * u + vz * v + rng.uniform(-0.15, 0.15)
+                if inside_poly(x, z, poly) and edge_dist(x, z, poly) > FIELD_INSET:
+                    self.add(N + name, x, z, rng.uniform(0, math.tau), s * rng.uniform(0.85, 1.1),
+                             flags=GROUNDED | DETAIL)
+                u += PLANT_GAP
+            v += ROW_GAP
+            row += 1
 
     def ruin_wall(self, x, z, yaw, modules, storeys, keep=0.65, stone="Wall_UnevenBrick_Straight"):
         rng = self.rng
@@ -186,12 +228,18 @@ class Country:
             return any(x0 - r <= x <= x1 + r and z0 - r <= z <= z1 + r for x0, x1, z0, z1 in areas)
         return test
 
+    def keep_out_fields(self):
+        fields = [f["polygon"] for f in self.fields]
+
+        def test(x, z, r):
+            return any(inside_poly(x, z, poly) or edge_dist(x, z, poly) < r + FIELD_INSET for poly in fields)
+        return test
+
     def build(self):
-        for f in FARMS:
-            self.farm(f)
         self.ruins()
+        self.farms()
         return self
 
 
-def build(rng, zone):
-    return Country(rng, zone).build()
+def build(rng, zone, fields):
+    return Country(rng, zone, fields).build()

@@ -66,9 +66,7 @@ def layout_doc(city, boxes):
             "blendM": 40.0,
             "pads": city["pads"],
             "note": "Inside applyInside (and matchOutsideM beyond it) the ground is the plane; blend to the natural "
-                    "terrain over blendM. Pads are building floors: ground inside a pad must not rise above its y; "
-                    "a pad with flatten is levelled to exactly y and blended over padBlendM around it.",
-            "padBlendM": 6.0,
+                    "terrain over blendM. Pads are building floors: ground inside a pad must not rise above its y.",
         },
         "walls": {"polygon": [list(p) for p in walls], "thickness": plan.WALL_THICK, "height": plan.WALL_HEIGHT},
         "gates": [{"name": n, "at": list(g["at"]), "out": list(g["out"]), "passageM": fortify.GATE_PASSAGE}
@@ -103,16 +101,15 @@ def main():
     items += extra
     lights += extra_lights
     ground = nature.Ground(STEM, zone["water"]["level"])
-    extra, extra_lights = bridges.build(lambda x, z, yaw: dressing.lamp(x, z, yaw, ground.height(x, z)))
+    extra, extra_lights = bridges.build(STEM, lambda x, z, yaw: dressing.lamp(x, z, yaw, ground.height(x, z)))
     items += extra
     lights += extra_lights
-    farms = country.build(rng, zone)
+    farms = country.build(rng, zone, nature.regions(STEM).get("fields", []))
     items += farms.items
     boxes += farms.boxes
     city["pads"] += farms.pads
-    city["surfaces"] += farms.surfaces
     city["must_walk"] = points
-    items += nature.build(rng, city, zone, [farms.keep_out()])
+    items += nature.build(rng, city, zone, [farms.keep_out(), farms.keep_out_fields()])
     doc = layout_doc(city, boxes)
     LAYOUT.write_text(json.dumps(doc, indent=1), encoding="utf-8", newline="\n")
     packed = pack(items, lights)

@@ -6,7 +6,7 @@ VIEWS = {
     "square": {"kind": "street", "at": (512, 492), "toward": (514, 540), "look_up": 4.0},
     "square_hall": {"kind": "street", "at": (516, 508), "toward": (540, 545), "look_up": 5.0},
     "market": {"kind": "street", "at": (492.5, 505), "toward": (492.5, 488), "look_up": 1.5},
-    "farm": {"kind": "street", "at": (590, 612), "toward": (640, 660), "look_up": 2.0},
+    "farm": {"kind": "street", "at": (596, 636), "toward": (640, 655), "look_up": 1.5},
     "old_watch": {"kind": "street", "at": (150, 820), "toward": (190, 858), "look_up": 3.0},
     "west_gate": {"kind": "street", "at": (352, 505), "toward": (392, 512), "look_up": 6.0},
     "shop_street": {"kind": "street", "at": (512, 418), "toward": (512, 470)},

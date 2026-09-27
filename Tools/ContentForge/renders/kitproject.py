@@ -15,7 +15,7 @@ CLIENT_KITS = REPO / "Client" / "assets" / "original" / "kits"
 RENDER_PROJECT = HERE / "godot"
 PROJECT = Path(tempfile.gettempdir()) / "libreko_kit_render"
 KITS_IN_PROJECT = PROJECT / "assets" / "original" / "kits"
-PROJECT_FILES = ["render.gd", "sky.gdshader", "water.gdshader"]
+PROJECT_FILES = ["render.gd", "pack_dds.gd", "sky.gdshader", "water.gdshader"]
 CLIENT_TEXTURE_SETTINGS = "[rendering]\n\ntextures/vram_compression/import_etc2_astc=true\n"
 
 
