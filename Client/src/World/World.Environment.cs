@@ -323,6 +323,7 @@ public partial class World
         if (_terrain == null) { ObjectsPending = false; return; }
         string stem = _terrain.ZoneStem;
         var objs = await Task.Run(() => KoObjects.LoadJson(stem));
+        var kit = await Task.Run(() => KitPlacements.Load(stem));
         if (!Alive) return;
         if (objs == null) { ObjectsPending = false; return; }
 
@@ -350,6 +351,7 @@ public partial class World
             });
         }
 
+        if (kit != null) items.AddRange(KitModels.Items(_terrain, kit));
         RebuildWarpGates();
         RebuildAnvils();
         await _scenery.BuildAsync(items);

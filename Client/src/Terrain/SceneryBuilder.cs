@@ -10,6 +10,7 @@ public partial class SceneryBuilder : Node3D
 {
     private const float LargeFootprint = 15f;
     private const float SmallCullDist = 200f;
+    private const float DetailCullDist = 60f;
     private const float LargeCullDist = 700f;
     private const float DitherBand = 30f;
     private const float InstanceCell = 128f;
@@ -35,10 +36,19 @@ public partial class SceneryBuilder : Node3D
 
     private const float InstanceCullPad = InstanceCell * CellHalfDiagonal;
 
+    public enum SceneryClass
+    {
+        Auto,
+        Structure,
+        Prop,
+        Detail,
+    }
+
     public sealed class Item
     {
         public string Key = "";
         public Transform3D Xform;
+        public SceneryClass Class;
         public bool Standalone;
         public MeshInstance3D? Node;
         public Mesh? Mesh;
@@ -67,7 +77,7 @@ public partial class SceneryBuilder : Node3D
         public bool Active = player.Active;
     }
 
-    private readonly Dictionary<(KeyInfo Info, int Cx, int Cz, bool Large), List<Item>> _buckets = new();
+    private readonly Dictionary<(KeyInfo Info, int Cx, int Cz, bool Large, SceneryClass Class), List<Item>> _buckets = new();
     private readonly List<(KeyInfo Info, Transform3D Xform)> _occluding = new();
     private readonly List<Culled> _culled = new();
     private readonly List<Animated> _animated = new();
@@ -148,7 +158,7 @@ public partial class SceneryBuilder : Node3D
             }
             else
             {
-                instances.AddChild(MakeMultiMesh(bucket, cell.Info, cell.Large));
+                instances.AddChild(MakeMultiMesh(bucket, cell.Info, cell.Large, cell.Class));
                 made++;
             }
             if (tree == null || ++batched % InstanceBatch != 0) continue;
@@ -162,7 +172,7 @@ public partial class SceneryBuilder : Node3D
                  + $"{_dithered.Count} dithered materials, {_missing} unbaked");
     }
 
-    private static string PathOf(string key) => ObjectDir + key + ObjectExt;
+    private static string PathOf(string key) => KitModels.IsKit(key) ? KitModels.PathOf(key) : ObjectDir + key + ObjectExt;
 
     private static bool Loaded(string key) =>
         ResourceLoader.LoadThreadedGetStatus(PathOf(key)) != ResourceLoader.ThreadLoadStatus.InProgress;
@@ -182,7 +192,7 @@ public partial class SceneryBuilder : Node3D
     private void Place(string key, PackedScene? scene, List<Item> items)
     {
         Diag.Step("object", key);
-        var info = scene == null ? null : Resolve(scene);
+        var info = scene == null ? null : Resolve(scene, KitModels.IsKit(key));
         if (info == null)
         {
             _missing++;
@@ -192,13 +202,13 @@ public partial class SceneryBuilder : Node3D
         var large = new bool[items.Count];
         bool anyLarge = false;
         for (int i = 0; i < items.Count; i++)
-            anyLarge |= large[i] = IsLarge(info.Bounds, items[i].Xform);
+            anyLarge |= large[i] = IsLarge(info.Bounds, items[i]);
         if (DistanceCulling && !anyLarge) Dither(info);
         for (int i = 0; i < items.Count; i++)
             PlaceItem(info, items[i], large[i]);
     }
 
-    private KeyInfo? Resolve(PackedScene scene)
+    private KeyInfo? Resolve(PackedScene scene, bool kit)
     {
         var probe = scene.Instantiate<Node3D>();
         try
@@ -209,6 +219,8 @@ public partial class SceneryBuilder : Node3D
                 var meshes = new List<Mesh>();
                 foreach (var mi in probe.FindAll<MeshInstance3D>())
                     if (mi.Mesh != null && !meshes.Contains(mi.Mesh)) meshes.Add(mi.Mesh);
+                if (kit)
+                    foreach (var m in meshes) KitModels.UseVertexColors(m);
                 return new KeyInfo
                 {
                     Scene = scene, NeedsScene = true, Meshes = meshes.ToArray(), Bounds = SceneBounds(probe),
@@ -216,6 +228,7 @@ public partial class SceneryBuilder : Node3D
             }
             if (FindFirstMesh(probe) is not { } mesh) return null;
             ConfigureMaterials(mesh);
+            if (kit) KitModels.UseVertexColors(mesh);
             return new KeyInfo
             {
                 Scene = scene, NeedsScene = false, Meshes = new[] { mesh }, Bounds = mesh.GetAabb(),
@@ -229,9 +242,10 @@ public partial class SceneryBuilder : Node3D
 
     private static float SmallReach(KeyInfo info) => info.Dithered ? DitherBand + RenderRange.Hysteresis : 0f;
 
-    private static bool IsLarge(Aabb bounds, Transform3D xform)
+    private static bool IsLarge(Aabb bounds, Item item)
     {
-        var scale = xform.Basis.Scale.Abs();
+        if (item.Class != SceneryClass.Auto) return item.Class == SceneryClass.Structure;
+        var scale = item.Xform.Basis.Scale.Abs();
         return MathF.Max(bounds.Size.X * scale.X, bounds.Size.Z * scale.Z) >= LargeFootprint;
     }
 
@@ -248,7 +262,7 @@ public partial class SceneryBuilder : Node3D
         }
 
         item.Mesh = info.Mesh;
-        if (large && DistanceCulling && OccluderFor(info) != null)
+        if (large && item.Class == SceneryClass.Auto && DistanceCulling && OccluderFor(info) != null)
             _occluding.Add((info, item.Xform));
         if (item.Standalone)
         {
@@ -256,7 +270,7 @@ public partial class SceneryBuilder : Node3D
             return;
         }
         var cell = (info, Mathf.FloorToInt(item.Xform.Origin.X / InstanceCell),
-                    Mathf.FloorToInt(item.Xform.Origin.Z / InstanceCell), large);
+                    Mathf.FloorToInt(item.Xform.Origin.Z / InstanceCell), large, item.Class);
         if (!_buckets.TryGetValue(cell, out var bucket)) _buckets[cell] = bucket = new List<Item>();
         bucket.Add(item);
     }
@@ -294,14 +308,14 @@ public partial class SceneryBuilder : Node3D
         if (large) Cull(mi, LargeDistance(info), 0f);
         else
         {
-            mi.CastShadow = SmallShadow;
-            Cull(mi, SmallCullDist, SmallReach(info));
+            mi.CastShadow = SmallShadowFor(item.Class);
+            Cull(mi, SmallDistance(item.Class), SmallReach(info));
         }
         item.Node = mi;
         AddChild(mi);
     }
 
-    private MultiMeshInstance3D MakeMultiMesh(List<Item> bucket, KeyInfo info, bool large)
+    private MultiMeshInstance3D MakeMultiMesh(List<Item> bucket, KeyInfo info, bool large, SceneryClass cls)
     {
         var centre = Vector3.Zero;
         foreach (var item in bucket) centre += item.Xform.Origin;
@@ -323,12 +337,21 @@ public partial class SceneryBuilder : Node3D
             Multimesh = mm,
             Layers = 1u | ItemShineLight.SceneryLayer,
             Position = centre,
-            CastShadow = large ? GeometryInstance3D.ShadowCastingSetting.On : SmallShadow,
+            CastShadow = large ? GeometryInstance3D.ShadowCastingSetting.On : SmallShadowFor(cls),
         };
         if (large) Cull(mmi, LargeDistance(info), InstanceCullPad);
-        else Cull(mmi, SmallCullDist, InstanceCullPad + SmallReach(info));
+        else Cull(mmi, SmallDistance(cls), InstanceCullPad + SmallReach(info));
         return mmi;
     }
+
+    private GeometryInstance3D.ShadowCastingSetting SmallShadowFor(SceneryClass cls) => cls switch
+    {
+        SceneryClass.Prop => GeometryInstance3D.ShadowCastingSetting.On,
+        SceneryClass.Detail => GeometryInstance3D.ShadowCastingSetting.Off,
+        _ => SmallShadow,
+    };
+
+    private static float SmallDistance(SceneryClass cls) => cls == SceneryClass.Detail ? DetailCullDist : SmallCullDist;
 
     private void Cull(GeometryInstance3D node, float baseDistance, float pad)
     {
