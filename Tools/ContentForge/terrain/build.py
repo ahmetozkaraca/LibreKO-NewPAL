@@ -16,6 +16,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
+from city import cityground  # noqa: E402
 from terrain import checks, design, fxplace, ground, preview, textures, water  # noqa: E402
 from terrain.collide import Collision  # noqa: E402
 from terrain.heights import HeightField  # noqa: E402
@@ -63,9 +64,17 @@ def heightmap_rgba(h):
 def build_zone(zone, colors, preview_dir):
     t0 = time.time()
     hf = HeightField(zone).build()
+    city = cityground.load(zone["stem"])
+    if city:
+        cityground.apply_ground(hf, city)
     rgba, hf.H = heightmap_rgba(hf.H)
     hf.slope = hf.g.slope_deg(hf.H)
-    lay = Layout(hf).build()
+    lay = Layout(hf)
+    if city:
+        lay.city = city
+        lay.pl.keep = cityground.keep
+        lay.pl.solids += cityground.solids(city)
+    lay.build()
     sc = Scatter(hf, lay).build()
     names, splat = ground.paint(hf, lay, sc)
     coll = Collision(hf, lay.pl).build()

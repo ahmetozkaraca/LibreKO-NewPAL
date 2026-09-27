@@ -30,36 +30,36 @@
         {"kind": "ruins", "name": "fallen_chapel", "center": [880, 170], "radiusM": 40}
       ],
       "roads": [
-        {"from": [512, 602], "to": [512, 1000]},
-        {"from": [512, 422], "to": [512, 24]},
-        {"from": [422, 512], "to": [24, 512]},
-        {"from": [602, 512], "to": [712, 700]},
-        {"from": [602, 512], "to": [718, 330]},
+        {"from": [512, 620], "to": [512, 1000]},
+        {"from": [512, 404], "to": [512, 24]},
+        {"from": [384, 512], "to": [24, 512]},
+        {"from": [640, 512], "to": [712, 700]},
+        {"from": [640, 512], "to": [718, 330]},
         {"from": [712, 700], "to": [1000, 760]},
         {"from": [718, 330], "to": [880, 170]},
-        {"from": [422, 512], "to": [180, 850]}
+        {"from": [384, 512], "to": [180, 850]}
       ],
       "npcSpots": {
-        "gatekeeper": [512, 560],
-        "warehouse": [470, 540],
-        "weapon_merchant": [545, 470],
-        "armor_merchant": [560, 490],
-        "potion_merchant": [480, 470],
-        "blacksmith": [465, 500],
-        "clan_registrar": [555, 540],
-        "quest_board": [512, 470],
-        "healer": [500, 545],
-        "guard_n": [512, 604],
-        "guard_s": [512, 420],
-        "guard_w": [420, 512],
-        "guard_e": [604, 512]
+        "gatekeeper": [533, 528],
+        "warehouse": [495, 490.6],
+        "weapon_merchant": [517.4, 441],
+        "armor_merchant": [506.6, 426],
+        "potion_merchant": [506.6, 438],
+        "blacksmith": [517.4, 428],
+        "clan_registrar": [556, 506.6],
+        "quest_board": [522, 518],
+        "healer": [494, 535.4],
+        "guard_n": [506.5, 603],
+        "guard_s": [517.5, 421],
+        "guard_w": [401, 508.5],
+        "guard_e": [623, 517.5]
       },
       "arrivals": {
-        "default": [512, 512],
-        "from_karus": [505, 548],
-        "from_elmorad": [519, 548],
-        "from_delos": [512, 470],
-        "from_freezone": [540, 512]
+        "default": [512, 506],
+        "from_karus": [504, 529],
+        "from_elmorad": [520, 529],
+        "from_delos": [512, 498],
+        "from_freezone": [528, 512]
       },
       "start": {"karus": [505, 525], "elmorad": [519, 525]},
       "respawn": {"karus": [505, 525], "elmorad": [519, 525]},
@@ -67,7 +67,7 @@
       "gates": [
         {
           "name": "warp_stone",
-          "at": [512, 560],
+          "at": [540, 526],
           "kind": "warp_list",
           "targets": [
             {"zone": 1, "arrival": "from_moradon", "minLevel": 35, "nation": "karus"},
