@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://petjv16msejy"
-path="res://.godot/imported/Wall_Plaster_Door_Round__dark.gltf-3e128ebea2793df1692555eedb162edd.scn"
+uid="uid://c28wrxmmfh548"
+path="res://.godot/imported/Wall_UnevenBrick_Door_Flat__dark+ochre+sand.gltf-e5ae9cb9d23601d4a7a72584aed4ab6b.scn"
 
 [deps]
 
-source_file="res://assets/original/kits/village/Wall_Plaster_Door_Round__dark.gltf"
-dest_files=["res://.godot/imported/Wall_Plaster_Door_Round__dark.gltf-3e128ebea2793df1692555eedb162edd.scn"]
+source_file="res://assets/original/kits/village/Wall_UnevenBrick_Door_Flat__dark+ochre+sand.gltf"
+dest_files=["res://.godot/imported/Wall_UnevenBrick_Door_Flat__dark+ochre+sand.gltf-e5ae9cb9d23601d4a7a72584aed4ab6b.scn"]
 
 [params]
 

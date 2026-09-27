@@ -56,6 +56,11 @@ def tower_points():
     z0, z1 = plan.WALL_Z
     pts += [(x, z1) for x in MID_TOWERS["north"]] + [(x, z0) for x in MID_TOWERS["south"]]
     pts += [(x0, z) for z in MID_TOWERS["west"]] + [(x1, z) for z in MID_TOWERS["east"]]
+    for g in plan.GATES.values():
+        gx, gz = g["at"]
+        ax, az = g["out"][1], -g["out"][0]
+        off = GATE_HALF_LEN + TOWER_HALF
+        pts += [(gx + ax * off, gz + az * off), (gx - ax * off, gz - az * off)]
     return pts
 
 

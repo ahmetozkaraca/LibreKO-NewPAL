@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://t7xsv6ag3ux2"
-path="res://.godot/imported/Wall_UnevenBrick_Door_Round__dark+rose+sand.gltf-8397f44324fa5a460235832b314a4b75.scn"
+uid="uid://ddhv7d6ei2poo"
+path="res://.godot/imported/Roof_RoundTiles_6x6__dark+slate.gltf-c110a55f2a88a28751f29f61f952a5f5.scn"
 
 [deps]
 
-source_file="res://assets/original/kits/village/Wall_UnevenBrick_Door_Round__dark+rose+sand.gltf"
-dest_files=["res://.godot/imported/Wall_UnevenBrick_Door_Round__dark+rose+sand.gltf-8397f44324fa5a460235832b314a4b75.scn"]
+source_file="res://assets/original/kits/village/Roof_RoundTiles_6x6__dark+slate.gltf"
+dest_files=["res://.godot/imported/Roof_RoundTiles_6x6__dark+slate.gltf-c110a55f2a88a28751f29f61f952a5f5.scn"]
 
 [params]
 

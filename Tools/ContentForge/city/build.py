@@ -97,9 +97,10 @@ def main():
     lights = list(city["lights"])
     zone = design_zone()
     points = [p for _, p in must_walk(zone)]
-    extra, extra_lights = dressing.build(rng, city, points)
-    items += extra
-    lights += extra_lights
+    street = dressing.build(rng, city, points)
+    items += street.items
+    lights += street.lights
+    boxes += street.boxes
     ground = nature.Ground(STEM, zone["water"]["level"])
     extra, extra_lights = bridges.build(STEM, lambda x, z, yaw: dressing.lamp(x, z, yaw, ground.height(x, z)))
     items += extra

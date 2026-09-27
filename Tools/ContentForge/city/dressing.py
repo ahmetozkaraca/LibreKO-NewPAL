@@ -22,6 +22,8 @@ LAMP_LIGHT = (0.95, LAMP_POST_TOP - 0.55)
 STALL_TOP = 0.93
 FOUNTAIN = (512.0, 517.0)
 FOUNTAIN_APOTHEM = 3.6
+FOUNTAIN_RIM = 0.3
+FOUNTAIN_WALL = 0.9
 OCC_CELL = 1.0
 KEEP_CLEAR = 2.5
 
@@ -58,6 +60,7 @@ class Dresser:
         self.city = city
         self.items = []
         self.lights = []
+        self.boxes = []
         self.clear = [tuple(p["at"]) for p in city["points"]] + [tuple(p) for p in design_points]
         self.occ = self.occupancy()
 
@@ -120,6 +123,11 @@ class Dresser:
             if self.clear_of_points(bx, bz, 1.8):
                 self.add(P + "Bench", bx, bz, yaw_face(-math.cos(a), -math.sin(a)))
         self.clear.append(FOUNTAIN)
+        half = FOUNTAIN_APOTHEM + FOUNTAIN_RIM
+        g = plan.ground_y(fx, fz)
+        self.boxes.append({"polygon": [[fx - half, fz - half], [fx + half, fz - half], [fx + half, fz + half],
+                                       [fx - half, fz + half]], "y0": round(g - 1.0, 3),
+                           "y1": round(g + FOUNTAIN_WALL, 3), "kind": "fountain"})
 
     def stall(self, x, z, yaw, cart=False):
         rng = self.rng
@@ -324,7 +332,7 @@ class Dresser:
         self.street_lamps()
         self.front_clutter()
         self.courtyards()
-        return self.items, self.lights
+        return self
 
 
 def build(rng, city, design_points):

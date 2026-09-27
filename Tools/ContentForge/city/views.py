@@ -3,6 +3,9 @@
 VIEWS = {
     "aerial": {"kind": "aerial", "centre": (512, 505), "dist": 230, "height": 150, "yaw": 200},
     "aerial_ne": {"kind": "aerial", "centre": (520, 515), "dist": 190, "height": 95, "yaw": 40},
+    "roofs": {"kind": "aerial", "centre": (560, 470), "dist": 45, "height": 30, "yaw": 150, "fov": 55},
+    "dusk_square": {"kind": "street", "at": (512, 494), "toward": (520, 540), "look_up": 4.0, "light": "dusk"},
+    "night_street": {"kind": "street", "at": (512, 480), "toward": (511, 430), "light": "night"},
     "square": {"kind": "street", "at": (512, 492), "toward": (514, 540), "look_up": 4.0},
     "square_hall": {"kind": "street", "at": (516, 508), "toward": (540, 545), "look_up": 5.0},
     "market": {"kind": "street", "at": (492.5, 505), "toward": (492.5, 488), "look_up": 1.5},

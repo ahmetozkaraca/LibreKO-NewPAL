@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ghku6w2rqcix"
-path="res://.godot/imported/Roof_Dormer_RoundTile__rose+slate.gltf-97ffbb9b1183549c840090fd85145dff.scn"
+uid="uid://1rbc6plf02ae"
+path="res://.godot/imported/Roof_RoundTiles_6x12__slate.gltf-c7fe5cf138f083f88927992d18075078.scn"
 
 [deps]
 
-source_file="res://assets/original/kits/village/Roof_Dormer_RoundTile__rose+slate.gltf"
-dest_files=["res://.godot/imported/Roof_Dormer_RoundTile__rose+slate.gltf-97ffbb9b1183549c840090fd85145dff.scn"]
+source_file="res://assets/original/kits/village/Roof_RoundTiles_6x12__slate.gltf"
+dest_files=["res://.godot/imported/Roof_RoundTiles_6x12__slate.gltf-c7fe5cf138f083f88927992d18075078.scn"]
 
 [params]
 

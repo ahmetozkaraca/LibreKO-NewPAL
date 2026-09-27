@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://btbsh62xtrqcf"
-path="res://.godot/imported/Roof_RoundTiles_8x14__slate.gltf-214bf1f310f124489d0bb435a4bcadc0.scn"
+uid="uid://cmoy2shhoulns"
+path="res://.godot/imported/Roof_RoundTiles_6x6__amber+dark.gltf-673f1bb3d03d46e0fa22c115861740a3.scn"
 
 [deps]
 
-source_file="res://assets/original/kits/village/Roof_RoundTiles_8x14__slate.gltf"
-dest_files=["res://.godot/imported/Roof_RoundTiles_8x14__slate.gltf-214bf1f310f124489d0bb435a4bcadc0.scn"]
+source_file="res://assets/original/kits/village/Roof_RoundTiles_6x6__amber+dark.gltf"
+dest_files=["res://.godot/imported/Roof_RoundTiles_6x6__amber+dark.gltf-673f1bb3d03d46e0fa22c115861740a3.scn"]
 
 [params]
 
