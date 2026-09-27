@@ -33,11 +33,11 @@ water and roads.
 | `country.py` | fences, crop rows and farmsteads for the terrain's fields; the two ruins |
 | `nature.py` | trees, bushes, rocks, flowers and grass for the whole zone |
 | `kit.py` | kit sources, piece bounds from the glTF accessors, the copy into `Client/assets/original/kits` |
-| `cityground.py` | what `terrain/build.py` takes from the layout |
+| `cityground.py` | what `terrain3d/build.py` (and `terrain/build.py` for classic zones) take from the layout |
 
 ## `moradon_layout.json` (for the terrain and server map)
 
-Zone metres, x = heightmap column * 4 (east), z = heightmap row * 4 (north).
+Zone metres, x east (heightmap column), z north (heightmap row), y up.
 
 - `ground.plane`: the city ground is `y = plane.y + slope[0] * (x - origin[0]) + slope[1] * (z - origin[1])`
   inside `ground.applyInside` (the wall polygon) and `matchOutsideM` beyond it, blended to the natural terrain

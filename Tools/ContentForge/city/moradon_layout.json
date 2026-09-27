@@ -1,7 +1,7 @@
 {
  "version": 1,
  "zone": "zone_021",
- "coordinates": "zone metres: x = heightmap column * 4 (east), z = heightmap row * 4 (north), y up",
+ "coordinates": "zone metres: x east (heightmap column), z north (heightmap row), y up",
  "ground": {
   "plane": {
    "origin": [

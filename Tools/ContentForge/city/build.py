@@ -57,7 +57,7 @@ def layout_doc(city, boxes):
     return {
         "version": LAYOUT_VERSION,
         "zone": STEM,
-        "coordinates": "zone metres: x = heightmap column * 4 (east), z = heightmap row * 4 (north), y up",
+        "coordinates": "zone metres: x east (heightmap column), z north (heightmap row), y up",
         "ground": {
             "plane": {"origin": list(plan.CENTER), "y": plan.GROUND_Y, "slope": list(plan.GROUND_SLOPE),
                       "formula": "y = plane.y + slope[0] * (x - origin[0]) + slope[1] * (z - origin[1])"},
