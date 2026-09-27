@@ -25,6 +25,7 @@ var shot_index := -1
 var wait := 0
 var glow_spots := []
 var water_mats := []
+var terrain3d: Node3D
 
 
 func _init() -> void:
@@ -42,7 +43,8 @@ func _init() -> void:
 	vp.add_child(world_root)
 	lights_root = Node3D.new()
 	vp.add_child(lights_root)
-	build_terrain()
+	if job.get("t3d") == null:
+		build_terrain()
 	build_water()
 	build_scenery()
 	build_environment()
@@ -148,6 +150,57 @@ func build_terrain() -> void:
 	mi.material_override = terrain_material()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	world_root.add_child(mi)
+
+
+func load_dds(path: String) -> Image:
+	var img := Image.new()
+	img.load_dds_from_buffer(FileAccess.get_file_as_bytes(path))
+	return img
+
+
+func raw_image(path: String, side: int, format: int) -> Image:
+	return Image.create_from_data(side, side, false, format, FileAccess.get_file_as_bytes(path))
+
+
+func build_terrain3d(t: Dictionary) -> void:
+	var side := int(t["side"])
+	terrain3d = ClassDB.instantiate("Terrain3D")
+	terrain3d.set("region_size", int(t["region"]))
+	terrain3d.set("vertex_spacing", float(t["cell"]))
+	terrain3d.set("mesh_size", int(t["mesh_size"]))
+	terrain3d.set("mesh_lods", int(t["mesh_lods"]))
+	terrain3d.set("collision_mode", 0)
+	terrain3d.set("show_checkered", false)
+	world_root.add_child(terrain3d)
+	var mat = terrain3d.get("material")
+	mat.set("world_background", 0)
+	mat.set("show_checkered", false)
+	var shader: Dictionary = t["shader"]
+	for key in shader:
+		var v = shader[key]
+		if v is Array:
+			v = Color(float(v[0]), float(v[1]), float(v[2])) if v.size() >= 3 else Vector2(float(v[0]), float(v[1]))
+		mat.call("set_shader_param", key, v)
+	var assets = terrain3d.get("assets")
+	var i := 0
+	for l in t["layers"]:
+		var ta = ClassDB.instantiate("Terrain3DTextureAsset")
+		ta.set("name", l["name"])
+		ta.set("albedo_texture", ImageTexture.create_from_image(load_dds(client + "/assets/original/ground3d/" + l["albedo"])))
+		ta.set("normal_texture", ImageTexture.create_from_image(load_dds(client + "/assets/original/ground3d/" + l["normal"])))
+		ta.set("uv_scale", 1.0 / float(l["metresPerRepeat"]))
+		var tint: Array = l.get("tint", [1, 1, 1])
+		ta.set("albedo_color", Color(float(tint[0]), float(tint[1]), float(tint[2])))
+		ta.set("normal_depth", float(l.get("normalDepth", 1.0)))
+		ta.set("roughness", float(l.get("roughness", 0.0)))
+		ta.set("detiling_rotation", float(l.get("detileRotation", 0.0)))
+		ta.set("detiling_shift", float(l.get("detileShift", 0.0)))
+		assets.call("set_texture", i, ta)
+		i += 1
+	var images := [raw_image(t["height"], side, Image.FORMAT_RF), raw_image(t["control"], side, Image.FORMAT_RF),
+		raw_image(t["color"], side, Image.FORMAT_RGBA8)]
+	var origin: Array = t["origin"]
+	terrain3d.get("data").call("import_images", images, Vector3(float(origin[0]), 0.0, float(origin[1])), 0.0, 1.0)
 
 
 func edge_index(k: int) -> int:
@@ -382,6 +435,10 @@ func apply_shot(s: Dictionary) -> void:
 
 
 func _process(_delta: float) -> bool:
+	if job.get("t3d") != null and terrain3d == null:
+		build_terrain3d(job["t3d"])
+		terrain3d.call("set_camera", cam)
+		return false
 	var shots: Array = job["shots"]
 	if shot_index >= 0:
 		wait -= 1
