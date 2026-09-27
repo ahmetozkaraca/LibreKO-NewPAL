@@ -91,6 +91,8 @@ class Building:
     doors: list = field(default_factory=list)
     lights: list = field(default_factory=list)
     height: float = 0.0
+    palette: dict = field(default_factory=dict)
+    lift: float = 0.0
 
     def add(self, key, x, y, z, yaw=0.0, scale=1.0, flags=0):
         sc = [float(scale)] * 3 if isinstance(scale, (int, float)) else [float(c) for c in scale]
@@ -116,7 +118,10 @@ class Block:
 
     def put(self, key, lx, y, lz, yaw=0.0, **kw):
         x, z = rot(self.yaw, lx, lz)
-        self.b.add(V + key if "/" not in key else key, self.cx + x, self.base_y + y, self.cz + z, self.yaw + yaw, **kw)
+        full = V + key if "/" not in key else key
+        if self.b.palette:
+            full = kit.variant_key(full, self.b.palette.values())
+        self.b.add(full, self.cx + x, self.base_y + y, self.cz + z, self.yaw + yaw, **kw)
 
     def face_frame(self, face):
         s2, l2 = self.span / 2, self.length / 2
@@ -244,6 +249,30 @@ class Block:
         self.build_roof()
         self.collider()
         return self
+
+
+PALETTE_WEIGHTS = {
+    "roof": [(None, 50), ("brown", 22), ("amber", 15), ("slate", 13)],
+    "plaster": [(None, 35), ("cream", 30), ("ochre", 15), ("rose", 20)],
+    "wood": [(None, 60), ("dark", 40)],
+    "stone": [(None, 70), ("sand", 30)],
+}
+
+
+def pick_palette(rng, **fixed):
+    out = {}
+    for part, options in PALETTE_WEIGHTS.items():
+        if part in fixed:
+            out[part] = fixed[part]
+            continue
+        total = sum(w for _, w in options)
+        r = rng.uniform(0, total)
+        for token, w in options:
+            r -= w
+            if r <= 0:
+                out[part] = token
+                break
+    return out
 
 
 def test_house(rng):

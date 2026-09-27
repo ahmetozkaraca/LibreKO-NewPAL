@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 LAYOUTS = {"zone_021": HERE / "moradon_layout.json"}
 KEEP_PROPS = ("cf_warp_stone", "cf_portal", "cf_bridge_stone", "cf_bridge_wood")
 SURFACE_EDGE = 1.2
+SURFACE_FALLBACK = {"farmland": "dirt"}
 
 
 def load(stem):
@@ -56,8 +57,12 @@ def apply_ground(hf, layout):
     w = 1.0 - smoothstep(g["matchOutsideM"], g["matchOutsideM"] + g["blendM"], sd)
     hf.H = hf.H * (1 - w) + plane(g, hf.X, hf.Z) * w
     for pad in g["pads"]:
-        inside = polygon_sd(hf.X, hf.Z, pad["polygon"]) < 0
-        hf.H = np.where(inside, np.minimum(hf.H, pad["y"]), hf.H)
+        sd = polygon_sd(hf.X, hf.Z, pad["polygon"])
+        if pad.get("flatten"):
+            w = 1.0 - smoothstep(0.0, g["padBlendM"], sd)
+            hf.H = hf.H * (1 - w) + pad["y"] * w
+        else:
+            hf.H = np.where(sd < 0, np.minimum(hf.H, pad["y"]), hf.H)
     hf.slope = hf.g.slope_deg(hf.H)
     hf.blocked = hf.blocked_field()
 
@@ -65,6 +70,7 @@ def apply_ground(hf, layout):
 def paint(painter, layout):
     for s in layout["surfaces"]:
         mat = s["surface"]
+        mat = mat if mat in painter.w else SURFACE_FALLBACK.get(mat)
         if mat not in painter.w:
             continue
         sd = polygon_sd(painter.X, painter.Z, s["polygon"])

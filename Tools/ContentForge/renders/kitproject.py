@@ -15,7 +15,8 @@ CLIENT_KITS = REPO / "Client" / "assets" / "original" / "kits"
 RENDER_PROJECT = HERE / "godot"
 PROJECT = Path(tempfile.gettempdir()) / "libreko_kit_render"
 KITS_IN_PROJECT = PROJECT / "assets" / "original" / "kits"
-PROJECT_FILES = ["project.godot", "render.gd", "sky.gdshader", "water.gdshader"]
+PROJECT_FILES = ["render.gd", "sky.gdshader", "water.gdshader"]
+CLIENT_TEXTURE_SETTINGS = "[rendering]\n\ntextures/vram_compression/import_etc2_astc=true\n"
 
 
 def _same(a, b):
@@ -44,6 +45,10 @@ def _mirror():
 
 def prepare(godot):
     PROJECT.mkdir(parents=True, exist_ok=True)
+    config = (RENDER_PROJECT / "project.godot").read_text(encoding="utf-8").replace("[rendering]\n",
+                                                                                    CLIENT_TEXTURE_SETTINGS)
+    if not (PROJECT / "project.godot").exists() or (PROJECT / "project.godot").read_text(encoding="utf-8") != config:
+        (PROJECT / "project.godot").write_text(config, encoding="utf-8", newline="\n")
     for name in PROJECT_FILES:
         src = RENDER_PROJECT / name
         if not _same(src, PROJECT / name):

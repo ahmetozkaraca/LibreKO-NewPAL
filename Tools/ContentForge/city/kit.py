@@ -15,6 +15,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from . import ownpieces
+
 REPO = Path(__file__).resolve().parents[3]
 CLIENT_KITS = REPO / "Client" / "assets" / "original" / "kits"
 RES_KITS = "res://assets/original/kits"
@@ -47,10 +49,24 @@ KITS = {
     },
 }
 LICENSE = "License_Standard.txt"
+OWN = "own"
 KEEP_ALPHA = {"T_VineLeaf_png", "Leaves_TwistedTree_C", "Leaves_NormalTree_C", "Flowers", "Leaves",
               "Leaf_Pine_C", "Grass"}
 RECOLOR = {"Leaves_TwistedTree_C": (96, 128, 34)}
 GLASS = {"baseColorFactor": [0.16, 0.19, 0.22, 0.82], "metallicFactor": 0.2, "roughnessFactor": 0.12}
+VARIANT_MARK = "__"
+GRADES = {"T_WoodTrim_BaseColor": {"sat": 0.7, "val": 0.84, "tint": (1.0, 0.96, 0.92)},
+          "T_RoundTiles_BaseColor": {"sat": 0.85, "val": 0.95, "tint": (1.0, 0.97, 0.95)}}
+VARIANTS = {
+    "brown": {"T_RoundTiles_BaseColor": {"sat": 0.55, "val": 0.72, "tint": (1.0, 0.86, 0.74)}},
+    "slate": {"T_RoundTiles_BaseColor": {"sat": 0.1, "val": 0.62, "tint": (0.88, 0.96, 1.12)}},
+    "amber": {"T_RoundTiles_BaseColor": {"sat": 0.9, "val": 1.0, "tint": (1.05, 0.92, 0.7)}},
+    "cream": {"T_Plaster_BaseColor": {"sat": 1.0, "val": 1.0, "tint": (1.04, 0.97, 0.84)}},
+    "ochre": {"T_Plaster_BaseColor": {"sat": 1.2, "val": 0.95, "tint": (1.06, 0.9, 0.66)}},
+    "rose": {"T_Plaster_BaseColor": {"sat": 1.0, "val": 0.97, "tint": (1.05, 0.9, 0.86)}},
+    "dark": {"T_WoodTrim_BaseColor": {"sat": 0.6, "val": 0.55, "tint": (1.0, 0.92, 0.88)}},
+    "sand": {"T_UnevenBrick_BaseColor": {"sat": 1.0, "val": 1.02, "tint": (1.06, 0.98, 0.86)}},
+}
 HALF_SIZE = {"Bark_DeadTree", "Bark_DeadTree_Normal", "Bark_TwistedTree", "Bark_TwistedTree_Normal",
              "Rocks_Desert_Diffuse", "T_Page_Noise"}
 
@@ -61,12 +77,37 @@ def source_dir(kit, source=DEFAULT_SOURCE):
 
 
 def gltf_path(kit, piece, source=DEFAULT_SOURCE):
-    return source_dir(kit, source) / KITS[kit]["gltf"] / f"{piece}.gltf"
+    return source_dir(kit, source) / KITS[kit]["gltf"] / f"{piece.split(VARIANT_MARK)[0]}.gltf"
 
 
 def split(key):
     kit, piece = key.split("/", 1)
     return kit, piece
+
+
+def variant_tokens(key):
+    parts = key.split(VARIANT_MARK)
+    return parts[1].split("+") if len(parts) > 1 else []
+
+
+@lru_cache(maxsize=None)
+def textures_of(key, source=DEFAULT_SOURCE):
+    kit, piece = split(key)
+    d = json.loads(gltf_path(kit, piece, source).read_text(encoding="utf-8"))
+    return frozenset(i["uri"].rsplit(".", 1)[0] for i in d.get("images", []))
+
+
+def variant_key(key, tokens):
+    """The key of `key` recoloured by the variant tokens that touch one of its textures."""
+    used = sorted({t for t in tokens if t and set(VARIANTS[t]) & textures_of(key)})
+    return key + VARIANT_MARK + "+".join(used) if used else key
+
+
+def grade(img, g):
+    rgb = np.asarray(img.convert("RGB"), dtype=np.float64)
+    lum = (rgb @ np.array([0.3, 0.59, 0.11]))[..., None]
+    rgb = (lum + (rgb - lum) * g["sat"]) * g["val"] * np.array(g["tint"], float)
+    return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
 
 
 def res_path(key):
@@ -116,9 +157,13 @@ def bounds(key, source=DEFAULT_SOURCE):
     return lo, hi
 
 
-def _texture_bytes(src, name):
+def _texture_bytes(src, name, token=None):
     img = Image.open(src)
     img.load()
+    if name in GRADES:
+        img = grade(img, GRADES[name])
+    if token:
+        img = grade(img, VARIANTS[token][name])
     if max(img.size) > MAX_TEXTURE or name in HALF_SIZE:
         side = min(MAX_TEXTURE, max(img.size)) // (2 if name in HALF_SIZE else 1)
         img = img.resize((side, side), Image.LANCZOS)
@@ -164,6 +209,9 @@ def import_pieces(keys, source=DEFAULT_SOURCE, dest=CLIENT_KITS):
         by_kit.setdefault(kit, []).append(piece)
     for kit, pieces in by_kit.items():
         out = Path(dest) / kit
+        if kit == OWN:
+            written |= ownpieces.write(pieces, out)
+            continue
         tex_out = out / "textures"
         tex_out.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source_dir(kit, source) / LICENSE, out / LICENSE)
@@ -171,12 +219,15 @@ def import_pieces(keys, source=DEFAULT_SOURCE, dest=CLIENT_KITS):
         textures = {}
         for piece in pieces:
             src = gltf_path(kit, piece, source)
+            tokens = variant_tokens(piece)
             d = json.loads(src.read_text(encoding="utf-8"))
             for img in d.get("images", []):
                 uri = img["uri"]
-                name = uri.rsplit(".", 1)[0]
+                base = uri.rsplit(".", 1)[0]
+                token = next((t for t in tokens if base in VARIANTS[t]), None)
+                name = base + VARIANT_MARK + token if token else base
                 if name not in textures:
-                    data, ext, mime = _texture_bytes(_texture_source(kit, uri, source), name)
+                    data, ext, mime = _texture_bytes(_texture_source(kit, uri, source), base, token)
                     (tex_out / f"{name}.{ext}").write_bytes(data)
                     textures[name] = (ext, mime)
                     written.add(f"{kit}/textures/{name}.{ext}")
@@ -185,9 +236,9 @@ def import_pieces(keys, source=DEFAULT_SOURCE, dest=CLIENT_KITS):
                 img["mimeType"] = mime
             _material_fixes(d)
             for buf in d.get("buffers", []):
-                bin_src = src.parent / buf["uri"]
-                shutil.copyfile(bin_src, out / buf["uri"])
-                written.add(f"{kit}/{buf['uri']}")
+                if f"{kit}/{buf['uri']}" not in written:
+                    shutil.copyfile(src.parent / buf["uri"], out / buf["uri"])
+                    written.add(f"{kit}/{buf['uri']}")
             (out / f"{piece}.gltf").write_text(json.dumps(d, separators=(",", ":")), encoding="utf-8", newline="\n")
             written.add(f"{kit}/{piece}.gltf")
     return written

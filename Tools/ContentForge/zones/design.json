@@ -40,19 +40,19 @@
         {"from": [384, 512], "to": [180, 850]}
       ],
       "npcSpots": {
-        "gatekeeper": [533, 528],
+        "gatekeeper": [533, 530],
         "warehouse": [495, 490.6],
         "weapon_merchant": [517.4, 441],
         "armor_merchant": [506.6, 426],
         "potion_merchant": [506.6, 438],
         "blacksmith": [517.4, 428],
-        "clan_registrar": [556, 506.6],
+        "clan_registrar": [556, 508.5],
         "quest_board": [522, 518],
         "healer": [494, 535.4],
-        "guard_n": [506.5, 603],
+        "guard_n": [509.5, 604.5],
         "guard_s": [517.5, 421],
         "guard_w": [401, 508.5],
-        "guard_e": [623, 517.5]
+        "guard_e": [625, 515.5]
       },
       "arrivals": {
         "default": [512, 506],
@@ -67,7 +67,7 @@
       "gates": [
         {
           "name": "warp_stone",
-          "at": [540, 526],
+          "at": [528, 530.5],
           "kind": "warp_list",
           "targets": [
             {"zone": 1, "arrival": "from_moradon", "minLevel": 35, "nation": "karus"},

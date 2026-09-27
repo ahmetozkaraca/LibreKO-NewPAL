@@ -8,7 +8,7 @@ import math
 
 from . import plan
 from .compose import (BACK, FRONT, LEFT, MODULE, RIGHT, ROOF_LENGTHS, STOREY, STRUCTURE, Block, Building,
-                      rot, to_zone)
+                      pick_palette, rot, to_zone)
 
 P = "props/"
 MAIN_STREETS = ("main_south", "main_north", "west_street", "east_street")
@@ -77,7 +77,7 @@ def dress_block(blk, face, rng, storeys, balcony_p=0.3, vine_p=0.3, chimney_p=0.
 
 
 def house(lot, rng):
-    b = Building("house")
+    b = Building("house", palette=pick_palette(rng))
     main = on_main_street(lot)
     storeys = rng.choice([2, 3, 3]) if main else rng.choice([2, 2, 3])
     ground = rng.choice(["stone", "stone", "plaster_base"])
@@ -117,7 +117,7 @@ def lantern(b, x, y, z, yaw=0.0):
 
 
 def shop(lot, rng):
-    b = Building("shop")
+    b = Building("shop", palette=pick_palette(rng))
     trade = lot.extra.get("trade", "goods")
     storeys = rng.choice([2, 3])
     blk, face = body(b, rng, lot.front, lot.depth, storeys, rng.choice(["stone", "plaster_base"]), "plaster",
@@ -147,7 +147,7 @@ def shop(lot, rng):
 
 
 def smithy(lot, rng):
-    b = Building("smithy")
+    b = Building("smithy", palette=pick_palette(rng, roof="brown", wood="dark"))
     blk = Block(b, rng, -2.0, 0.0, 6, lot.depth, 2, "stone", "stone")
     blk.set_slots(FRONT, 0, ["window", "door", "window"])
     blk.set_slots(RIGHT, 0, ["Wall_UnevenBrick_Door_Round"] + ["wall"] * (blk.modules(RIGHT) - 1))
@@ -174,7 +174,7 @@ def smithy(lot, rng):
 
 
 def inn(lot, rng):
-    b = Building("inn")
+    b = Building("inn", palette=pick_palette(rng, roof="brown", plaster="cream", wood="dark"))
     blk = Block(b, rng, 0.0, lot.depth / 2 - 4.0, 8, 14, 3, "stone", "plaster", yaw=math.pi / 2)
     n = blk.modules(LEFT)
     kinds = ["window"] * n
@@ -205,7 +205,7 @@ def inn(lot, rng):
 
 
 def guild_hall(lot, rng):
-    b = Building("guild_hall")
+    b = Building("guild_hall", palette=pick_palette(rng, roof="slate", stone="sand"))
     blk = Block(b, rng, 0.0, lot.depth / 2 - 4.0, 8, 14, 3, "stone", "stone", yaw=math.pi / 2)
     n = blk.modules(LEFT)
     kinds = ["window"] * n
@@ -225,7 +225,7 @@ def guild_hall(lot, rng):
 
 
 def stable(lot, rng):
-    b = Building("stable")
+    b = Building("stable", palette=pick_palette(rng, roof="brown"))
     blk = Block(b, rng, 0.0, 0.0, lot.front, lot.depth, 1, "plaster_base", "plaster")
     arch = ["Wall_Arch"] * blk.modules(FRONT)
     blk.set_slots(FRONT, 0, arch)
@@ -256,7 +256,7 @@ CHAPEL_SCALE = 1.25
 
 
 def chapel(lot, rng):
-    b = Building("chapel")
+    b = Building("chapel", palette=pick_palette(rng, roof="slate", stone="sand"))
     s = CHAPEL_SCALE
     half = lot.depth / 2 / s
     nave = Block(b, rng, -2.2, half - 7.0, 6, 14, 2, "stone", "stone")
@@ -284,36 +284,46 @@ def chapel(lot, rng):
     return b
 
 
+TOWN_HALL_LIFT = 0.4
+
+
 def town_hall(lot, rng):
-    b = Building("town_hall")
-    hall = Block(b, rng, 0.0, lot.depth / 2 - 4.0, 8, 14, 3, "stone", "stone", yaw=math.pi / 2)
-    hall.set_slots(LEFT, 0, ["window", "window", "wall", "door", "wall", "window", "window"])
-    hall.set_slots(LEFT, 1, ["window", "window", "window", "balcony_door", "window", "window", "window"])
-    hall.set_slots(LEFT, 2, ["window", "wall", "window", "window", "window", "wall", "window"])
+    b = Building("town_hall", palette=pick_palette(rng, roof=None, stone="sand", plaster="cream", wood="dark"))
+    b.lift = TOWN_HALL_LIFT
+    front = lot.depth / 2
+    hall = Block(b, rng, 0.0, front - 11.0, 8, 14, 3, "stone", "stone", yaw=math.pi / 2)
+    hall.set_slots(LEFT, 0, ["window", "window", "none", "none", "none", "window", "window"])
+    hall.set_slots(LEFT, 1, ["window", "balcony_door", "none", "none", "none", "balcony_door", "window"])
+    hall.set_slots(LEFT, 2, ["window", "window", "none", "none", "none", "window", "window"])
     hall.build()
-    hall.balcony(LEFT, 1, [2, 3, 4], "Cross")
+    hall.balcony(LEFT, 1, [0, 1], "Cross")
+    hall.balcony(LEFT, 1, [5, 6], "Cross")
     hall.chimney(1, 5.0, "Prop_Chimney")
     hall.chimney(1, -5.0, "Prop_Chimney")
     for side in (-1, 1):
-        wing = Block(b, rng, side * 9.0, lot.depth / 2 - 4.0, 4, 8, 2, "stone", "plaster")
+        wing = Block(b, rng, side * 9.0, front - 11.0, 4, 8, 2, "stone", "plaster")
         wing.set_slots(FRONT, 0, ["window", "window"])
         wing.set_slots(FRONT, 1, ["window", "window"])
         wing.skip_faces.add(LEFT if side > 0 else RIGHT)
         wing.build()
-    tower = Block(b, rng, 0.0, lot.depth / 2 - 4.0, 4, 4, 5, "stone", "stone")
-    for k in range(3, 5):
-        for face in (FRONT, LEFT, RIGHT, BACK):
-            tower.set_slots(face, k, ["Wall_UnevenBrick_Window_Thin_Round", "Wall_UnevenBrick_Window_Thin_Round"]
-                            if k == 4 else ["wall", "wall"])
-    tower.build_walls(first=3)
-    tower.put("Roof_Tower_RoundTiles", 0.0, 5 * STOREY, 0.0)
-    front_z = lot.depth / 2
-    for x in (-1.0, 1.0):
-        b.add("village/Stairs_Exterior_Straight", x, -0.75, front_z + 1.0, 0.0, scale=[1.0, 0.8, 1.0])
-    lantern(b, -2.4, LANTERN_Y, front_z + 0.05)
-    lantern(b, 2.4, LANTERN_Y, front_z + 0.05)
+    tower = Block(b, rng, 0.0, front - 3.0, 6, 6, 5, "stone", "stone")
+    tower.set_slots(FRONT, 0, ["window", "door", "window"])
+    tower.set_slots(FRONT, 1, ["window", "Wall_UnevenBrick_Window_Wide_Round", "window"])
+    for k in range(2, 5):
+        for face in (FRONT, LEFT, RIGHT):
+            tower.set_slots(face, k, ["wall", "Wall_UnevenBrick_Window_Thin_Round", "wall"] if k != 3
+                            else ["wall", "wall", "wall"])
+    tower.skip_faces.add(BACK)
+    tower.build_walls()
+    tower.put("Roof_Tower_RoundTiles", 0.0, 5 * STOREY, 0.0, scale=1.5)
+    tower.collider()
+    for x in (-2.0, 0.0, 2.0):
+        b.add("village/Stairs_Exterior_Straight", x, -1.0 + TOWN_HALL_LIFT, front + 1.0, 0.0,
+              scale=[1.0, 1.0, 1.0])
+    lantern(b, -2.2, LANTERN_Y, front + 0.05)
+    lantern(b, 2.2, LANTERN_Y, front + 0.05)
     for x in (-5.0, 5.0):
-        b.add(P + "Banner_1" if x < 0 else P + "Banner_2", x, 6.3, front_z + 0.05, 0.0)
+        b.add(P + "Banner_1" if x < 0 else P + "Banner_2", x, 6.3, front - 7.0 + 0.05, 0.0)
     return b
 
 
@@ -341,8 +351,8 @@ def build(rng):
     for lot in plan.lots():
         corners = lot.corners()
         heights = [plan.ground_y(x, z) for x, z in corners]
-        floor = max(heights) + FLOOR_LIFT
         b = ARCHETYPES[lot.kind](lot, rng)
+        floor = max(heights) + FLOOR_LIFT + b.lift
         socle(b, lot, floor - min(heights))
         for it in to_zone(b, (lot.x, lot.z), lot.facing):
             it[2] += floor

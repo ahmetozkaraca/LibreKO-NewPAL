@@ -102,7 +102,7 @@ class Lot:
 EAST, WEST, NORTH, SOUTH = (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)
 
 SPECIAL = [
-    Lot("town_hall", 540.0, 543.0, 22.0, 14.0, SOUTH, "town_hall"),
+    Lot("town_hall", 528.0, 543.0, 22.0, 14.0, SOUTH, "town_hall"),
     Lot("chapel", 494.0, 550.0, 13.0, 26.0, SOUTH, "chapel"),
     Lot("inn", 495.0, 483.0, 14.0, 12.0, NORTH, "inn"),
     Lot("guild_hall", 556.0, 499.0, 14.0, 12.0, NORTH, "guild_hall"),

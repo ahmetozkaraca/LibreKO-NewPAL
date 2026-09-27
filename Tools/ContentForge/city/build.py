@@ -18,7 +18,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from city import dressing, fortify, kit, nature, plan, town  # noqa: E402
+from city import country, dressing, fortify, kit, nature, plan, town  # noqa: E402
+from terrain.design import load as load_design, must_walk  # noqa: E402
 
 REPO = HERE.parents[2]
 STEM = "zone_021"
@@ -28,6 +29,10 @@ KEEP_IMPORT = '[remap]\n\nimporter="keep"\n'
 LAYOUT_VERSION = 1
 CITY_VERSION = 1
 DECIMALS = 3
+
+
+def design_zone():
+    return next(z for z in load_design()["zones"] if z["stem"] == STEM)
 
 
 def rounded(v):
@@ -61,7 +66,9 @@ def layout_doc(city, boxes):
             "blendM": 40.0,
             "pads": city["pads"],
             "note": "Inside applyInside (and matchOutsideM beyond it) the ground is the plane; blend to the natural "
-                    "terrain over blendM. Pads are building floors: ground inside a pad must not rise above its y.",
+                    "terrain over blendM. Pads are building floors: ground inside a pad must not rise above its y; "
+                    "a pad with flatten is levelled to exactly y and blended over padBlendM around it.",
+            "padBlendM": 6.0,
         },
         "walls": {"polygon": [list(p) for p in walls], "thickness": plan.WALL_THICK, "height": plan.WALL_HEIGHT},
         "gates": [{"name": n, "at": list(g["at"]), "out": list(g["out"]), "passageM": fortify.GATE_PASSAGE}
@@ -90,10 +97,18 @@ def main():
     items += city["items"]
     boxes += city["boxes"]
     lights = list(city["lights"])
-    extra, extra_lights = dressing.build(rng, city)
+    zone = design_zone()
+    points = [p for _, p in must_walk(zone)]
+    extra, extra_lights = dressing.build(rng, city, points)
     items += extra
     lights += extra_lights
-    items += nature.build(rng, city)
+    farms = country.build(rng, zone)
+    items += farms.items
+    boxes += farms.boxes
+    city["pads"] += farms.pads
+    city["surfaces"] += farms.surfaces
+    city["must_walk"] = points
+    items += nature.build(rng, city, zone, [farms.keep_out()])
     doc = layout_doc(city, boxes)
     LAYOUT.write_text(json.dumps(doc, indent=1), encoding="utf-8", newline="\n")
     packed = pack(items, lights)
