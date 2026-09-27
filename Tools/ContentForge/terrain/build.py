@@ -22,6 +22,7 @@ from terrain.collide import Collision  # noqa: E402
 from terrain.heights import HeightField  # noqa: E402
 from terrain.layout import Layout  # noqa: E402
 from terrain.scatter import Scatter  # noqa: E402
+from terrain3d import ZONES as TERRAIN3D_ZONES  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 TERRAIN = os.path.join(REPO, "Client", "assets", "terrain")
@@ -111,6 +112,9 @@ def main():
     colors = build_textures({n for z in design.load()["zones"] for n in ground.PALETTES[z["stem"]]})
     failures = {}
     for z in zones:
+        if z["stem"] in TERRAIN3D_ZONES:
+            print(f"{z['stem']}: built by terrain3d/build.py")
+            continue
         errors = build_zone(z, colors, args.preview)
         if errors:
             failures[z["stem"]] = errors
