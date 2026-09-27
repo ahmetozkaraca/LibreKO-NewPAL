@@ -21,6 +21,12 @@ project under `godot/`; Godot opens a 64 px borderless window placed off-screen 
 | `backgrounds` | the 16 files in `Client/assets/backgrounds/` at their existing sizes, rendered at 2x and downsampled; their `.import` files are left alone (the editor re-imports them) |
 | `warps` | `Client/assets/original/warp/<img>.png` at 162 x 186 for every image stem in `warps.json` (from `Tools/ContentForge/ui/build.py warps`), each with a keep `.import` because `WarpData` reads it raw |
 | `stage` | with `--preview` only: the character select view of each nation (`CharStage` in the client) |
+| `ground` | with `--preview` only: `ground_<stem>_<view>.png` close-ups, river and bridges, city and aerial views of the Terrain3D zones (`GROUND_VIEWS` in `shots.py`) |
+
+Zones with `terrain3d.json` are rendered through Terrain3D: `render.py` builds the images the client hands it
+(heights, control and colours over the apron, as `Terrain3DLayout` does), copies `Client/addons/terrain_3d`
+into `godot/addons/` (ignored) and registers the extension, and the water uses the client's own
+`water.gdshaderinc` with the parameters `Water.cs` sets (`CLIENT_WATER`).
 
 Cameras live in `shots.py` (backgrounds and the character select spots, which must match
 `Client/src/Ui/CharStage.cs`) and light and sky presets in `lights.py`. `godot/sky.gdshader` and

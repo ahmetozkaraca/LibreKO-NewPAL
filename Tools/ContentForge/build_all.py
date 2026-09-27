@@ -11,6 +11,7 @@ REPO = FORGE.parents[1]
 STEPS = [
     ("props", ["props/build.py"]),
     ("terrain", ["terrain/build.py"]),
+    ("terrain3d", ["terrain3d/build.py"]),
     ("servermap", ["servermap/build.py"]),
     ("items and skills", ["data/build.py"]),
     ("npcs", ["data/build_npcs.py"]),

@@ -195,6 +195,35 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(tiles[cell(26, 25)], build.TILE_BLOCKED, "wall")
         self.assertEqual(tiles[cell(20, 20)], build.TILE_WALKABLE)
 
+    def test_roofs_over_dry_ground_block_the_cells_under_them(self):
+        design_path, terrain = make_workspace(self.root)
+        top = BASE_HEIGHT + 8.0
+        roof = [[(36.0, top, 44.0), (44.0, top, 44.0), (44.0, top, 52.0)],
+                [(36.0, top, 44.0), (44.0, top, 52.0), (36.0, top, 52.0)]]
+        write_collision(terrain / "zone_900" / "collision.bin", synthetic_collision() + roof)
+        build.build(design_path, terrain, self.root / "out", log=lambda _: None)
+        *_, tiles, _ = parse((self.root / "out" / "zone_900.zmap").read_bytes())
+        self.assertEqual(tiles[cell(40, 48)], build.TILE_BLOCKED, "under a roof")
+        self.assertEqual(tiles[cell(10, 42)], build.TILE_WALKABLE, "bridge deck over water")
+        self.assertEqual(tiles[cell(28, 48)], build.TILE_WALKABLE)
+
+    def test_cell_size_comes_from_the_terrain3d_descriptor(self):
+        design_path, terrain = make_workspace(self.root)
+        fine = 2.0
+        n = int(SIZE_M / fine) + 1
+        heights = np.full((n, n), BASE_HEIGHT, dtype=np.float32)
+        heights[:, n - 4:] = CLIFF_HEIGHT
+        write_heightmap(terrain / "zone_900" / "heightmap.png", heights)
+        (terrain / "zone_900" / build.TERRAIN3D_DESCRIPTOR).write_text(json.dumps({"cellSize": fine}), encoding="utf-8")
+        build.build(design_path, terrain, self.root / "out", log=lambda _: None)
+        _, verts, cell_size, _, tiles, doc = parse((self.root / "out" / "zone_900.zmap").read_bytes())
+        self.assertEqual((verts, cell_size), (n, fine))
+        self.assertEqual(tiles.shape, (n - 1, n - 1))
+        self.assertEqual(tiles[int(20 // fine), n - 5], build.TILE_BLOCKED, "cliff at 2 m cells")
+        self.assertEqual(tiles[int(20 // fine), int(20 // fine)], build.TILE_WALKABLE)
+        stone = next(o for o in doc["objects"] if o["name"] == "stone")
+        self.assertEqual(stone["posY"], BASE_HEIGHT)
+
     def test_design_points_stay_walkable(self):
         *_, tiles, _ = self.built()
         self.assertEqual(tiles[cell(50, 30)], build.TILE_WALKABLE)

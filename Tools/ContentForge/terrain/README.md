@@ -9,6 +9,9 @@ python Tools/ContentForge/props/build.py
 python Tools/ContentForge/terrain/build.py [--zones zone_021,zone_001] [--preview <dir>]
 ```
 
+Zones listed in `terrain3d/__init__.py` (Moradon) are skipped here: `terrain3d/build.py` builds them at
+1 m for the Terrain3D renderer (see `terrain3d/README.md`).
+
 The build is deterministic (seeds come from the zone stem) and fails with a list of problems when a design
 point is not walkable, is under water, is inside a structure or behind a wall, cannot be reached from the
 zone's default arrival, or when a town, camp, castle or arena disc is not flat (slope under 5 degrees inside

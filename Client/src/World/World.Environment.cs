@@ -29,6 +29,7 @@ public partial class World
     private readonly List<ObjInfo> _objects = new();
     private ObjInfo? _pickedObject;
     private SceneryBuilder? _scenery;
+    private KitPlacements? _kit;
     private WalkableCells? _walkable;
     private RayProbe? _entityFloorProbe;
     private RayProbe? _selfFloorProbe;
@@ -323,6 +324,7 @@ public partial class World
         if (_terrain == null) { ObjectsPending = false; return; }
         string stem = _terrain.ZoneStem;
         var objs = await Task.Run(() => KoObjects.LoadJson(stem));
+        var kit = await Task.Run(() => KitPlacements.Load(stem));
         if (!Alive) return;
         if (objs == null) { ObjectsPending = false; return; }
 
@@ -350,6 +352,8 @@ public partial class World
             });
         }
 
+        _kit = kit;
+        if (kit != null) items.AddRange(KitModels.Items(_terrain, kit));
         RebuildWarpGates();
         RebuildAnvils();
         await _scenery.BuildAsync(items);
@@ -388,16 +392,15 @@ public partial class World
         if (_terrain == null) return;
         _mapFx.Clear(); _mapFxIndex.Clear();
         _pickedFx = null; ClearPickCandidates();
-        var fxs = KoFxPlacements.LoadJson(_terrain.ZoneStem);
-        if (fxs == null || fxs.Items.Length == 0)
-        {
-            return;
-        }
+        var placements = new List<KoFxPlacements.Placement>();
+        if (KoFxPlacements.LoadJson(_terrain.ZoneStem) is { } fxs) placements.AddRange(fxs.Items);
+        if (_kit != null) placements.AddRange(_kit.LanternPlacements());
+        if (placements.Count == 0) return;
 
         var root = new Node3D { Name = "MapFx" };
         AddChild(root);
         int placed = 0, missing = 0;
-        foreach (var pl in fxs.Items)
+        foreach (var pl in placements)
         {
             var origin = _terrain.KoToWorld(pl.KoPos.X, pl.KoPos.Y, pl.KoPos.Z);
             var node = Fx.Spawn(pl.Fx, root, origin);

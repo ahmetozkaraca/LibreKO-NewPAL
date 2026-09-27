@@ -7,6 +7,7 @@ Run from the repository root (Godot 4.7 opens its own small off-screen window pe
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,34 +22,55 @@ CLIENT = REPO / "Client"
 PROJECT = HERE / "godot"
 GODOT = r"C:\Users\mustafa\Desktop\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe"
 KEEP_IMPORT = '[remap]\n\nimporter="keep"\n'
-STEPS = ["minimaps", "backgrounds", "warps", "stage"]
+STEPS = ["minimaps", "backgrounds", "warps", "stage", "ground"]
 CELL = 4.0
+ADDON = CLIENT / "addons" / "terrain_3d"
+EXTENSION = "res://addons/terrain_3d/terrain.gdextension"
 SUPERSAMPLE = 2
 MINIMAP_PX = 2048
 WARP_SIZE = (162, 186)
 JPG_QUALITY = 92
 WEBP_QUALITY = 88
 MAP_LIGHT = {"zone_011": "map_snow"}
+# The water material Client/src/Terrain/Water.cs builds; scroll pairs are (river, pond).
+CLIENT_WATER = {"wave_speed": 1.8, "wave_amp": 0.17, "scroll_a": [[0.045, 0.028], [0.030, 0.018]],
+                "scroll_b": [[-0.032, 0.040], [-0.022, 0.028]], "nmap_scale": 0.025, "normal_strength": 0.08,
+                "absorption": 0.08, "rough_min": 0.215, "spec_amt": 0.06, "foam_depth": 0.45, "foam_amount": 0.18,
+                "deep_color": [0.05, 0.16, 0.21], "shallow_color": [0.10, 0.30, 0.36],
+                "foam_color": [0.92, 0.96, 0.98]}
 
 sys.path.insert(0, str(HERE.parent))
+from renders import kitproject  # noqa: E402
 from renders.lights import LIGHTS  # noqa: E402
-from renders.shots import BACKGROUNDS, STAGE_AIM, STAGE_EYE, STAGE_PULLBACK, STAGES  # noqa: E402
+from renders.shots import BACKGROUNDS, GROUND_VIEWS, STAGE_AIM, STAGE_EYE, STAGE_PULLBACK, STAGES  # noqa: E402
 
 
 def design():
     return json.loads((REPO / "Tools" / "ContentForge" / "zones" / "design.json").read_text(encoding="utf-8"))
 
 
+def float_png(path):
+    img = Image.open(path)
+    n = img.size[0]
+    return np.asarray(img).copy().view("<f4").reshape(n, n).astype(np.float64)
+
+
+def terrain3d(stem):
+    path = CLIENT / "assets" / "terrain" / stem / "terrain3d.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
 class Heights:
     def __init__(self, stem):
-        img = Image.open(CLIENT / "assets" / "terrain" / stem / "heightmap.png")
-        self.n = img.size[0]
-        self.h = np.asarray(img).copy().view("<f4").reshape(self.n, self.n).astype(np.float64)
-        self.extent = (self.n - 1) * CELL
+        self.h = float_png(CLIENT / "assets" / "terrain" / stem / "heightmap.png")
+        self.n = self.h.shape[0]
+        desc = terrain3d(stem)
+        self.cell = float(desc["cellSize"]) if desc else CELL
+        self.extent = (self.n - 1) * self.cell
 
     def at(self, x, z):
-        gx = np.clip(x / CELL, 0, self.n - 1.001)
-        gz = np.clip(z / CELL, 0, self.n - 1.001)
+        gx = np.clip(x / self.cell, 0, self.n - 1.001)
+        gz = np.clip(z / self.cell, 0, self.n - 1.001)
         i, j = int(gx), int(gz)
         fx, fz = gx - i, gz - j
         a = self.h[j, i] * (1 - fx) + self.h[j, i + 1] * fx
@@ -76,11 +98,95 @@ def orbit(hm, target_xz, dist, height, yaw_deg, target_up=4.0, lift=True):
     return eye, target
 
 
-def run_godot(stem, shots, godot):
+def smoothstep01(t):
+    t = np.clip(t, 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def terrain3d_job(stem, tmp):
+    """The images the client hands Terrain3D (Terrain3DLayout): heights, control and colours over the apron area,
+    mirrored on x because Godot x is minus zone x."""
+    desc = terrain3d(stem)
+    if desc is None:
+        return None
+    folder = CLIENT / "assets" / "terrain" / stem
+    h = float_png(folder / "heightmap.png")
+    n = h.shape[0]
+    cell = float(desc["cellSize"])
+    extent = (n - 1) * cell
+    ap = desc["apron"]
+    apron = float_png(folder / ap["file"])
+    a_cell, ox, oz = float(ap["cellSize"]), float(ap["originX"]), float(ap["originZ"])
+    a_extent = (apron.shape[0] - 1) * a_cell
+    region = int(desc["regionSize"])
+    side = (int(round(a_extent / cell)) + region - 1) // region * region
+    ko_max_x, ko_min_z = ox + a_extent, oz
+    kx = ko_max_x - np.arange(side) * cell
+    kz = ko_min_z + np.arange(side) * cell
+    KX, KZ = np.meshgrid(kx, kz)
+    col = np.rint(KX / cell).astype(int)
+    row = np.rint(KZ / cell).astype(int)
+    inside = (col >= 0) & (row >= 0) & (col < n) & (row < n)
+    cc, rr = np.clip(col, 0, n - 1), np.clip(row, 0, n - 1)
+    edge = h[rr, cc]
+    gx = np.clip((KX - ox) / a_cell, 0, apron.shape[0] - 1.0001)
+    gz = np.clip((KZ - oz) / a_cell, 0, apron.shape[0] - 1.0001)
+    x0, z0 = gx.astype(int), gz.astype(int)
+    fx, fz = gx - x0, gz - z0
+    a = apron[z0, x0] * (1 - fx) + apron[z0, x0 + 1] * fx
+    b = apron[z0 + 1, x0] * (1 - fx) + apron[z0 + 1, x0 + 1] * fx
+    sample = a * (1 - fz) + b * fz
+    dx = np.maximum(np.maximum(-KX, KX - extent), 0)
+    dz = np.maximum(np.maximum(-KZ, KZ - extent), 0)
+    t = smoothstep01(np.hypot(dx, dz) / float(ap["blend"])) if ap["blend"] > 0 else 1.0
+    heights = np.where(inside, edge, edge + (sample - edge) * t).astype("<f4")
+    ctrl = np.asarray(Image.open(folder / desc["control"])).copy().view("<u4").reshape(n, n)
+    gz_, gx_ = np.gradient(heights.astype(np.float64), cell)
+    slope = np.hypot(gx_, gz_)
+    lo, hi = float(ap["slopeLow"]), float(ap["slopeHigh"])
+    blend = np.rint(smoothstep01((slope - lo) / (hi - lo)) * 255).astype(np.uint32)
+    outside = (np.uint32(ap["baseLayer"]) << 27) | (np.uint32(ap["steepLayer"]) << 22) | (blend << 14)
+    control = np.where(inside, ctrl[rr, cc], outside).astype("<u4")
+    colors = np.asarray(Image.open(folder / desc["color"]).convert("RGBA"))
+    color = np.where(inside[..., None], colors[rr, cc], np.array([255, 255, 255, 128], np.uint8)).astype(np.uint8)
+    out = {}
+    for name, arr in (("height", heights), ("control", control), ("color", color)):
+        path = tmp / f"{stem}_{name}.bin"
+        path.write_bytes(np.ascontiguousarray(arr).tobytes())
+        out[name] = str(path).replace("\\", "/")
+    mats = json.loads((CLIENT / "assets" / "original" / "ground3d" / "materials.json").read_text(encoding="utf-8"))
+    by_name = {m["name"]: m for m in mats["materials"]}
+    out.update({"side": side, "cell": cell, "origin": [-ko_max_x, ko_min_z], "region": region,
+                "mesh_size": desc.get("meshSize", 64), "mesh_lods": desc.get("meshLods", 7),
+                "layers": [by_name[l] for l in desc["layers"]], "shader": desc.get("shader", {}),
+                "water": CLIENT_WATER})
+    return out
+
+
+def sync_addon(project=PROJECT):
+    dst = project / "addons" / "terrain_3d"
+    if not dst.exists():
+        shutil.copytree(ADDON, dst, ignore=shutil.ignore_patterns("*.uid"))
+    (project / ".godot").mkdir(exist_ok=True)
+    (project / ".godot" / "extension_list.cfg").write_text(EXTENSION + "\n", encoding="utf-8")
+
+
+def run_godot(stem, shots, godot, flat=None):
+    """Renders shots of a zone; a zone with a kit city (city.json) renders in the kit project, city included."""
+    city = CLIENT / "assets" / "terrain" / stem / "city.json"
+    project = kitproject.prepare(godot) if city.exists() else PROJECT
     with tempfile.TemporaryDirectory() as tmp:
         job = Path(tmp) / "job.json"
-        job.write_text(json.dumps({"client": str(CLIENT).replace("\\", "/"), "stem": stem, "shots": shots}))
-        res = subprocess.run([godot, "--path", str(PROJECT), "--script", "render.gd", "--", str(job)],
+        t3d = None if flat else terrain3d_job(stem, Path(tmp))
+        if t3d:
+            sync_addon(project)
+        doc = {"client": str(CLIENT).replace("\\", "/"), "stem": stem, "shots": shots, "t3d": t3d}
+        if city.exists():
+            doc["city"] = str(city).replace("\\", "/")
+        if flat:
+            doc["flat"] = flat
+        job.write_text(json.dumps(doc))
+        res = subprocess.run([godot, "--path", str(project), "--script", "render.gd", "--", str(job)],
                              capture_output=True, text=True)
         missing = [s["out"] for s in shots if not Path(s["out"]).exists()]
         if missing:
@@ -238,6 +344,21 @@ def stage(zones, godot, tmp, preview):
         raw = preview / f"stage_{s['stem']}.png"
         run_godot(s["stem"], [shot(raw, (1600, 900), "noon", list(eye), list(aim), 45.0, shadow=200.0)], godot)
         print(f"stage preview {s['stem']}")
+
+
+def ground(zones, godot, tmp, preview):
+    wanted = by_stem(zones)
+    for stem, views in GROUND_VIEWS.items():
+        if stem not in wanted or not preview:
+            continue
+        hm = Heights(stem)
+        shots = []
+        for v in views:
+            eye, target = orbit(hm, v["target"], v["dist"], v["height"], v["yaw"], v.get("up", 1.5))
+            shots.append(shot(preview / f"ground_{stem}_{v['name']}.png", (1600, 900), v.get("light", "noon"), eye,
+                              target, v.get("fov", 55.0), shadow=v.get("shadow", 300.0)))
+        run_godot(stem, shots, godot)
+        print(f"ground previews {stem}: {len(shots)}")
 
 
 def main():

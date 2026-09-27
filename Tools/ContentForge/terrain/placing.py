@@ -31,6 +31,7 @@ class Placements:
         self.solids = []
         self.floors = []
         self.discs = []
+        self.keep = None
 
     def ground(self, x, z, radius=0.0):
         g, h = self.hf.g, self.hf.H
@@ -49,6 +50,8 @@ class Placements:
 
     def add(self, name, x, z, theta=0.0, scale=(1.0, 1.0, 1.0), y=None, sink=0.1, footprint=None,
             event=None, collide=True, fit=0.7):
+        if self.keep is not None and not self.keep(name):
+            return None
         model = MODELS[name]
         x, z, theta = float(x), float(z), float(theta)
         if isinstance(scale, (int, float, np.floating)):

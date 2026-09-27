@@ -5,6 +5,7 @@ B = weight of the second layer (0..255), A = macro brightness variation (128 = n
 """
 import numpy as np
 
+from city import cityground
 from .geo import polyline_dist, smoothstep
 from .noise import fbm
 
@@ -218,4 +219,6 @@ GROUND = {
 def paint(hf, layout, scatter):
     p = Painter(hf, layout, scatter)
     GROUND[hf.stem](p)
+    if layout.city:
+        cityground.paint(p, layout.city)
     return p.names, p.encode()
