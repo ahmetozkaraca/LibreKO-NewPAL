@@ -34,6 +34,7 @@ class Layout:
         self.streets = []
         self.paved = []
         self.fields = []
+        self.city = None
 
     def clear_of_points(self, x, z, r):
         for p in self.points:
@@ -66,7 +67,8 @@ class Layout:
         for f in self.zone.get("features", []):
             k = f["kind"]
             if k in ("town", "castle_town"):
-                self.town(f)
+                if self.city is None:
+                    self.town(f)
             elif k == "castle":
                 self.castle(f)
             elif k == "camp":

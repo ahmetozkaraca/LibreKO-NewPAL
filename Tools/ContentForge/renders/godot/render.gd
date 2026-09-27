@@ -3,11 +3,17 @@ extends SceneTree
 #   godot --path Tools/ContentForge/renders/godot --script render.gd -- <job.json>
 # Job: {"client": <Client dir>, "stem": "zone_021", "shots": [{"out", "size", "ortho", "eye", "target",
 #       "fov", "extent", "light": {...}}]}. Positions are zone metres (x, y, z) as the client uses them.
+# Optional: "city" (a city.json path; its kit pieces load from res://assets/original/kits, so the project
+# must hold the imported kits, see renders/kitproject.py) and "flat" ({"size", "y"}: a flat test ground
+# instead of the zone terrain).
 
 const CELL := 4.0
 const APRON := [8.0, 24.0, 60.0, 140.0, 300.0, 600.0, 1100.0, 1800.0]
 const LAYER_COUNT := 16
 const SETTLE_FRAMES := 6
+const KIT_DIR := "res://assets/original/kits/"
+const CITY_GROUNDED := 1
+const CITY_STRUCTURE := 2
 
 var job: Dictionary
 var client := ""
@@ -42,9 +48,14 @@ func _init() -> void:
 	vp.add_child(world_root)
 	lights_root = Node3D.new()
 	vp.add_child(lights_root)
-	build_terrain()
-	build_water()
-	build_scenery()
+	if job.has("flat"):
+		build_flat(job["flat"])
+	else:
+		build_terrain()
+		build_water()
+		build_scenery()
+	if job.has("city"):
+		build_city(str(job["city"]))
 	build_environment()
 
 
@@ -88,6 +99,93 @@ func terrain_material() -> ShaderMaterial:
 	mat.set_shader_parameter("layer_count", images.size())
 	mat.set_shader_parameter("layer_scale", scales)
 	return mat
+
+
+func h_bilinear(x: float, z: float) -> float:
+	if n == 0:
+		return flat_y
+	var gx := clampf(x / CELL, 0.0, n - 1.001)
+	var gz := clampf(z / CELL, 0.0, n - 1.001)
+	var i := int(gx)
+	var j := int(gz)
+	var fx := gx - i
+	var fz := gz - j
+	if fx + fz <= 1.0:
+		return h_at(i, j) + (h_at(i + 1, j) - h_at(i, j)) * fx + (h_at(i, j + 1) - h_at(i, j)) * fz
+	return h_at(i + 1, j + 1) + (h_at(i, j + 1) - h_at(i + 1, j + 1)) * (1.0 - fx) 		+ (h_at(i + 1, j) - h_at(i + 1, j + 1)) * (1.0 - fz)
+
+
+var flat_y := 0.0
+
+
+func build_flat(f: Dictionary) -> void:
+	var size := float(f.get("size", 200.0))
+	flat_y = float(f.get("y", 0.0))
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(size, size)
+	var mat := StandardMaterial3D.new()
+	var img := load_png(client + "/assets/original/ground/" + str(f.get("texture", "grass")) + ".png")
+	img.generate_mipmaps()
+	mat.albedo_texture = ImageTexture.create_from_image(img)
+	mat.uv1_scale = Vector3(size / 4.0, size / 4.0, 1.0)
+	mat.roughness = 1.0
+	plane.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = plane
+	var c: Array = f.get("center", [0.0, 0.0])
+	mi.position = Vector3(-float(c[0]), flat_y, float(c[1]))
+	world_root.add_child(mi)
+
+
+func build_city(path: String) -> void:
+	var city = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var pieces: Array = city["pieces"]
+	var groups := {}
+	for it in city["items"]:
+		var k := int(it[0])
+		var y := float(it[2])
+		if int(it[6]) & CITY_GROUNDED:
+			y += h_bilinear(float(it[1]), float(it[3]))
+		var s: Array = it[5]
+		var basis := Basis(Vector3.UP, -float(it[4])) * Basis.from_scale(Vector3(float(s[0]), float(s[1]), float(s[2])))
+		if not groups.has(k):
+			groups[k] = []
+		groups[k].append(Transform3D(basis, Vector3(-float(it[1]), y, float(it[3]))))
+	var missing := 0
+	for k in groups:
+		var res_path: String = KIT_DIR + str(pieces[k]) + ".gltf"
+		var scene := load(res_path) as PackedScene
+		if scene == null:
+			missing += 1
+			continue
+		var root3d := scene.instantiate() as Node3D
+		for mi in root3d.find_children("*", "MeshInstance3D", true, false):
+			var local: Transform3D = mi.transform
+			var node: Node = mi.get_parent()
+			while node != null and node != root3d:
+				if node is Node3D:
+					local = (node as Node3D).transform * local
+				node = node.get_parent()
+			var am := mi.mesh as ArrayMesh
+			if am != null:
+				for si in am.get_surface_count():
+					var mat := am.surface_get_material(si) as BaseMaterial3D
+					if mat != null and am.surface_get_format(si) & Mesh.ARRAY_FORMAT_COLOR:
+						mat.vertex_color_use_as_albedo = true
+			var list: Array = groups[k]
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = mi.mesh
+			mm.instance_count = list.size()
+			for q in list.size():
+				mm.set_instance_transform(q, list[q] * local)
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			world_root.add_child(mmi)
+		root3d.free()
+	for lamp in city.get("lights", []):
+		glow_spots.append(["lantern", Vector3(-float(lamp[0]), float(lamp[1]), float(lamp[2]))])
+	print("city: ", city["items"].size(), " pieces, ", groups.size(), " kinds, ", missing, " missing")
 
 
 func build_terrain() -> void:
@@ -360,9 +458,10 @@ func apply_shot(s: Dictionary) -> void:
 		for g in glow_spots:
 			var name: String = g[0]
 			var o := OmniLight3D.new()
-			o.position = g[1] + Vector3(0, 2.5, 0)
-			o.omni_range = 26.0 if name.contains("lava") else 14.0
-			o.light_energy = minf(lamp, 2.0) * (5.0 if name.contains("lava") else 1.2)
+			var lantern := name == "lantern"
+			o.position = g[1] + (Vector3.ZERO if lantern else Vector3(0, 2.5, 0))
+			o.omni_range = 26.0 if name.contains("lava") else (10.0 if lantern else 14.0)
+			o.light_energy = minf(lamp, 2.0) * (5.0 if name.contains("lava") else (0.9 if lantern else 1.2))
 			o.light_color = Color(0.45, 0.85, 1.0) if name.contains("warp") or name.contains("portal") else Color(1.0, 0.5, 0.18)
 			lights_root.add_child(o)
 	if s.get("ortho", false):
