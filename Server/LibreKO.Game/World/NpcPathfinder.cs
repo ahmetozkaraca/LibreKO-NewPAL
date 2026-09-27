@@ -3,6 +3,7 @@
 public static class NpcPathfinder
 {
     private const int MaxSearchNodes = 256; // limit search to prevent lag on unreachable targets
+    private const float SearchCellSize = 4f;
     private static readonly (int dx, int dz, float cost)[] Neighbors =
     [
         (-1, 0, 1.0f), (1, 0, 1.0f), (0, -1, 1.0f), (0, 1, 1.0f),     // cardinal
@@ -25,7 +26,7 @@ public static class NpcPathfinder
         if (IsLineClear(map, sx, sz, tx, tz))
             return null; // caller should use direct movement
 
-        var path = FindPath(map, sx, sz, tx, tz);
+        var path = FindPath(map, sx, sz, tx, tz, SearchBudget(map.CellSize));
         if (path == null || path.Count < 2)
             return null; // no path or already at target
 
@@ -56,7 +57,13 @@ public static class NpcPathfinder
         }
     }
 
-    private static List<(int x, int z)>? FindPath(ZoneMap map, int sx, int sz, int tx, int tz)
+    internal static int SearchBudget(float cellSize)
+    {
+        float scale = MathF.Max(1f, SearchCellSize / cellSize);
+        return (int)(MaxSearchNodes * scale * scale);
+    }
+
+    private static List<(int x, int z)>? FindPath(ZoneMap map, int sx, int sz, int tx, int tz, int budget)
     {
         int mapSize = map.CellsPerSide;
 
@@ -73,7 +80,7 @@ public static class NpcPathfinder
 
         int nodesExpanded = 0;
 
-        while (openSet.Count > 0 && nodesExpanded < MaxSearchNodes)
+        while (openSet.Count > 0 && nodesExpanded < budget)
         {
             var currentKey = openSet.Dequeue();
             nodesExpanded++;
@@ -118,7 +125,7 @@ public static class NpcPathfinder
         }
 
         // If we hit the search limit, return the path to the closest node we found
-        if (nodesExpanded >= MaxSearchNodes && cameFrom.Count > 0)
+        if (nodesExpanded >= budget && cameFrom.Count > 0)
         {
             // Find the explored node closest to goal
             long bestKey = startKey;

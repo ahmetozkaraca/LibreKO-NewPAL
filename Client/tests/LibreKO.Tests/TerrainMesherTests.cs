@@ -192,4 +192,20 @@ public class TerrainMesherTests
         Assert.Equal(from, samples[0]);
         Assert.Equal(to, samples[^1]);
     }
+
+    [Fact]
+    public void OccluderAloneSitsUnderTheGroundAndStopsAtTheMapEdge()
+    {
+        var mesher = new TerrainMesher(Heights(Hills), MapSize, Cell, withColors: false);
+        var occluder = mesher.Occluder(0, 0);
+        Assert.NotNull(occluder);
+        var (vertices, indices) = occluder!.Value;
+        Assert.NotEmpty(indices);
+        foreach (var v in vertices)
+        {
+            var (x, z) = GridOf(v);
+            Assert.True(v.Y < Hills(x, z));
+        }
+        Assert.Null(mesher.Occluder(mesher.ChunksPerSide, 0));
+    }
 }

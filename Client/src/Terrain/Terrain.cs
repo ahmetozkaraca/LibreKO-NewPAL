@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
 
@@ -16,6 +17,8 @@ public partial class Terrain : Node3D
         public required KoHeightmap Heights;
         public required KoGroundTex? Ground;
         public required List<TerrainChunk> Chunks;
+        public Terrain3DBuilder.Prepared? Terrain3D;
+        public List<(Vector3[] Vertices, int[] Indices)> Occluders = new();
     }
 
     private sealed class ChunkNodes
@@ -25,6 +28,8 @@ public partial class Terrain : Node3D
     }
 
     private readonly List<ChunkNodes> _chunks = new();
+    private Node3D? _terrain3D;
+    private Camera3D? _terrain3DCamera;
     public TerrainGrid Grid { get; } = new();
 
     public string ZoneStem { get; private set; } = "";
@@ -67,6 +72,8 @@ public partial class Terrain : Node3D
         var baked = await Task.Run(() => Bake(stem));
         if (baked == null || !IsInstanceValid(this) || !IsInsideTree()) return false;
 
+        if (baked.Terrain3D != null)
+            return FinishTerrain3D(baked);
         var material = MakeMaterial(baked);
         for (int i = 0; i < baked.Chunks.Count; i++)
         {
@@ -84,6 +91,8 @@ public partial class Terrain : Node3D
         ZoneStem = stem;
         var baked = Bake(stem);
         if (baked == null) return false;
+        if (baked.Terrain3D != null)
+            return FinishTerrain3D(baked);
         var material = MakeMaterial(baked);
         foreach (var chunk in baked.Chunks)
             AddChunk(chunk, material);
@@ -96,6 +105,8 @@ public partial class Terrain : Node3D
         var hm = KoHeightmap.LoadPng(stem);
         if (hm == null || hm.MapSize < 2)
             return null;
+        if (Terrain3DBuilder.Available && Terrain3DBuilder.Prepare(stem, hm) is { } prepared)
+            return new Baked { Heights = hm, Ground = null, Chunks = new(), Terrain3D = prepared, Occluders = Occluders(hm) };
 
         var ground = KoGroundTex.LoadPng(stem);
         if (ground != null && ground.MapSize != hm.MapSize)
@@ -112,6 +123,38 @@ public partial class Terrain : Node3D
                 if (mesher.Build(cx, cz) is { } chunk)
                     chunks.Add(chunk);
         return new Baked { Heights = hm, Ground = ground, Chunks = chunks };
+    }
+
+    private static List<(Vector3[] Vertices, int[] Indices)> Occluders(KoHeightmap hm)
+    {
+        int factor = Math.Max(1, (int)MathF.Round(KoHeightmap.KoCellSize / hm.CellSize));
+        var pooled = Terrain3DLayout.MinPool(hm.Heights, hm.MapSize, factor, out int size);
+        var mesher = new TerrainMesher(pooled, size, hm.CellSize * factor, withColors: false);
+        var list = new List<(Vector3[] Vertices, int[] Indices)>();
+        for (int cz = 0; cz < mesher.ChunksPerSide; cz++)
+            for (int cx = 0; cx < mesher.ChunksPerSide; cx++)
+                if (mesher.Occluder(cx, cz) is { } occluder)
+                    list.Add(occluder);
+        return list;
+    }
+
+    private bool FinishTerrain3D(Baked baked)
+    {
+        _terrain3D = Terrain3DBuilder.Create(this, baked.Terrain3D!, 1u | ItemShineLight.SceneryLayer);
+        if (_terrain3D == null) return false;
+        foreach (var (vertices, indices) in baked.Occluders)
+            AddOccluder(vertices, indices);
+        Finish(baked);
+        return true;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_terrain3D == null) return;
+        var camera = GetViewport().GetCamera3D();
+        if (camera == null || camera == _terrain3DCamera) return;
+        _terrain3DCamera = camera;
+        Terrain3DBuilder.Follow(_terrain3D, camera);
     }
 
     private void Finish(Baked baked)
@@ -157,8 +200,13 @@ public partial class Terrain : Node3D
         ApplyRanges(nodes);
         _chunks.Add(nodes);
 
+        AddOccluder(chunk.OccluderVertices, chunk.OccluderIndices);
+    }
+
+    private void AddOccluder(Vector3[] vertices, int[] indices)
+    {
         var occluder = new ArrayOccluder3D();
-        occluder.SetArrays(chunk.OccluderVertices, chunk.OccluderIndices);
+        occluder.SetArrays(vertices, indices);
         AddChild(new OccluderInstance3D { Occluder = occluder });
     }
 
@@ -215,5 +263,7 @@ public partial class Terrain : Node3D
     {
         if (Active == this) Active = null;
         _chunks.Clear();
+        _terrain3D = null;
+        _terrain3DCamera = null;
     }
 }

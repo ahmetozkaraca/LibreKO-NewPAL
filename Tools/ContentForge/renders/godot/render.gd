@@ -31,6 +31,8 @@ var shot_index := -1
 var wait := 0
 var glow_spots := []
 var water_mats := []
+var terrain3d: Node3D
+var cell := CELL
 
 
 func _init() -> void:
@@ -51,7 +53,10 @@ func _init() -> void:
 	if job.has("flat"):
 		build_flat(job["flat"])
 	else:
-		build_terrain()
+		if job.get("t3d") == null:
+			build_terrain()
+		else:
+			load_heights(float(job["t3d"]["cell"]))
 		build_water()
 		build_scenery()
 	if job.has("city"):
@@ -104,8 +109,8 @@ func terrain_material() -> ShaderMaterial:
 func h_bilinear(x: float, z: float) -> float:
 	if n == 0:
 		return flat_y
-	var gx := clampf(x / CELL, 0.0, n - 1.001)
-	var gz := clampf(z / CELL, 0.0, n - 1.001)
+	var gx := clampf(x / cell, 0.0, n - 1.001)
+	var gz := clampf(z / cell, 0.0, n - 1.001)
 	var i := int(gx)
 	var j := int(gz)
 	var fx := gx - i
@@ -248,6 +253,64 @@ func build_terrain() -> void:
 	world_root.add_child(mi)
 
 
+func load_heights(cell_size: float) -> void:
+	var hm := load_png(client + "/assets/terrain/" + stem + "/heightmap.png")
+	n = hm.get_width()
+	heights = hm.get_data().to_float32_array()
+	cell = cell_size
+
+
+func load_dds(path: String) -> Image:
+	var img := Image.new()
+	img.load_dds_from_buffer(FileAccess.get_file_as_bytes(path))
+	return img
+
+
+func raw_image(path: String, side: int, format: int) -> Image:
+	return Image.create_from_data(side, side, false, format, FileAccess.get_file_as_bytes(path))
+
+
+func build_terrain3d(t: Dictionary) -> void:
+	var side := int(t["side"])
+	terrain3d = ClassDB.instantiate("Terrain3D")
+	terrain3d.set("region_size", int(t["region"]))
+	terrain3d.set("vertex_spacing", float(t["cell"]))
+	terrain3d.set("mesh_size", int(t["mesh_size"]))
+	terrain3d.set("mesh_lods", int(t["mesh_lods"]))
+	terrain3d.set("collision_mode", 0)
+	terrain3d.set("show_checkered", false)
+	world_root.add_child(terrain3d)
+	var mat = terrain3d.get("material")
+	mat.set("world_background", 0)
+	mat.set("show_checkered", false)
+	var shader: Dictionary = t["shader"]
+	for key in shader:
+		var v = shader[key]
+		if v is Array:
+			v = Color(float(v[0]), float(v[1]), float(v[2])) if v.size() >= 3 else Vector2(float(v[0]), float(v[1]))
+		mat.call("set_shader_param", key, v)
+	var assets = terrain3d.get("assets")
+	var i := 0
+	for l in t["layers"]:
+		var ta = ClassDB.instantiate("Terrain3DTextureAsset")
+		ta.set("name", l["name"])
+		ta.set("albedo_texture", ImageTexture.create_from_image(load_dds(client + "/assets/original/ground3d/" + l["albedo"])))
+		ta.set("normal_texture", ImageTexture.create_from_image(load_dds(client + "/assets/original/ground3d/" + l["normal"])))
+		ta.set("uv_scale", 1.0 / float(l["metresPerRepeat"]))
+		var tint: Array = l.get("tint", [1, 1, 1])
+		ta.set("albedo_color", Color(float(tint[0]), float(tint[1]), float(tint[2])))
+		ta.set("normal_depth", float(l.get("normalDepth", 1.0)))
+		ta.set("roughness", float(l.get("roughness", 0.0)))
+		ta.set("detiling_rotation", float(l.get("detileRotation", 0.0)))
+		ta.set("detiling_shift", float(l.get("detileShift", 0.0)))
+		assets.call("set_texture", i, ta)
+		i += 1
+	var images := [raw_image(t["height"], side, Image.FORMAT_RF), raw_image(t["control"], side, Image.FORMAT_RF),
+		raw_image(t["color"], side, Image.FORMAT_RGBA8)]
+	var origin: Array = t["origin"]
+	terrain3d.get("data").call("import_images", images, Vector3(float(origin[0]), 0.0, float(origin[1])), 0.0, 1.0)
+
+
 func edge_index(k: int) -> int:
 	var side := n - 1
 	if k < side:
@@ -291,7 +354,8 @@ func build_water() -> void:
 	if not FileAccess.file_exists(path):
 		return
 	var patches = JSON.parse_string(FileAccess.get_file_as_string(path))
-	var shader := load("res://water.gdshader") as Shader
+	var client_water: bool = job.get("t3d") != null
+	var shader := client_water_shader() if client_water else load("res://water.gdshader") as Shader
 	for p in patches:
 		var cols := int(p["cols"])
 		var rows := int(p["rows"])
@@ -323,12 +387,49 @@ func build_water() -> void:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var mat := ShaderMaterial.new()
 		mat.shader = shader
-		water_mats.append(mat)
+		if client_water:
+			client_water_params(mat, not str(p["tex"]).contains("pond"))
+		else:
+			water_mats.append(mat)
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		world_root.add_child(mi)
+
+
+func client_water_shader() -> Shader:
+	var shader := Shader.new()
+	shader.code = "shader_type spatial;\nrender_mode specular_schlick_ggx;\n" \
+		+ FileAccess.get_file_as_string(client + "/shaders/water.gdshaderinc")
+	return shader
+
+
+func wave_normal(seed: int) -> ImageTexture:
+	var noise := FastNoiseLite.new()
+	noise.seed = seed
+	noise.frequency = 0.02
+	noise.fractal_octaves = 3
+	var img := noise.get_seamless_image(256, 256)
+	img.convert(Image.FORMAT_RGBA8)
+	img.bump_map_to_normal_map(6.0)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+# The river and pond parameters Client/src/Terrain/Water.cs sets on the client water material.
+func client_water_params(mat: ShaderMaterial, flowing: bool) -> void:
+	var water: Dictionary = job["t3d"].get("water", {})
+	mat.set_shader_parameter("wave_normal_a", wave_normal(1337))
+	mat.set_shader_parameter("wave_normal_b", wave_normal(7919))
+	for key in water:
+		var v = water[key]
+		if key.begins_with("scroll"):
+			var pair: Array = v[0] if flowing else v[1]
+			v = Vector2(float(pair[0]), float(pair[1]))
+		elif v is Array:
+			v = Color(float(v[0]), float(v[1]), float(v[2]))
+		mat.set_shader_parameter(key, v)
 
 
 func model_mesh(name: String) -> Mesh:
@@ -481,6 +582,10 @@ func apply_shot(s: Dictionary) -> void:
 
 
 func _process(_delta: float) -> bool:
+	if job.get("t3d") != null and terrain3d == null:
+		build_terrain3d(job["t3d"])
+		terrain3d.call("set_camera", cam)
+		return false
 	var shots: Array = job["shots"]
 	if shot_index >= 0:
 		wait -= 1

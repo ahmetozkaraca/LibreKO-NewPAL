@@ -26,6 +26,7 @@ DEFAULT_OUT = REPO / "Server" / "LibreKO.Game" / "Map"
 MAGIC = b"ZMAP"
 VERSION = 1
 CELL_M = 4.0
+TERRAIN3D_DESCRIPTOR = "terrain3d.json"
 COLLISION_MAGIC = b"KOCL"
 
 TILE_WALKABLE = 0
@@ -45,6 +46,7 @@ MAX_WALKABLE_SLOPE_DEG = 40.0
 DEEP_WATER_M = 1.2
 WALL_NORMAL_Y = 0.5
 WALL_MIN_HEIGHT_M = 1.0
+ROOF_CLEARANCE_M = 4.0
 PORTAL_RADIUS_M = 6.0
 
 ARENA_PARTY = 1
@@ -94,10 +96,21 @@ def load_collision(path: Path) -> np.ndarray | None:
     return np.frombuffer(buf, dtype="<f4", count=count * 9, offset=8).reshape(count, 3, 3).astype(np.float64)
 
 
-def height_at(heights: np.ndarray, x: float, z: float) -> float:
+def cell_size(folder: Path) -> float:
+    """Metres per heightmap cell: the Terrain3D descriptor's cellSize when the zone has one, else 4."""
+    path = folder / TERRAIN3D_DESCRIPTOR
+    if not path.exists():
+        return CELL_M
+    cell = float(json.loads(path.read_text(encoding="utf-8"))["cellSize"])
+    if cell <= 0:
+        raise DesignError(f"{path}: cellSize must be positive")
+    return cell
+
+
+def height_at(heights: np.ndarray, x: float, z: float, cell: float = CELL_M) -> float:
     n = heights.shape[0]
     cells = n - 1
-    gx, gz = x / CELL_M, z / CELL_M
+    gx, gz = x / cell, z / cell
     cx = min(max(int(math.floor(gx)), 0), cells - 1)
     cz = min(max(int(math.floor(gz)), 0), cells - 1)
     fx, fz = gx - cx, gz - cz
@@ -276,7 +289,7 @@ def build_entries(design: dict) -> dict[str, ZoneEntries]:
     return result
 
 
-def slope_blocked(heights: np.ndarray) -> np.ndarray:
+def slope_blocked(heights: np.ndarray, cell: float) -> np.ndarray:
     h00 = heights[:-1, :-1]
     h10 = heights[:-1, 1:]
     h01 = heights[1:, :-1]
@@ -284,17 +297,19 @@ def slope_blocked(heights: np.ndarray) -> np.ndarray:
     rise = np.maximum.reduce([
         np.abs(h10 - h00), np.abs(h01 - h00), np.abs(h11 - h10), np.abs(h11 - h01),
     ])
-    return rise / CELL_M > math.tan(math.radians(MAX_WALKABLE_SLOPE_DEG))
+    return rise / cell > math.tan(math.radians(MAX_WALKABLE_SLOPE_DEG))
 
 
-def mark(mask: np.ndarray, x: float, z: float) -> None:
+def mark(mask: np.ndarray, x: float, z: float, cell: float) -> None:
     cells = mask.shape[0]
-    cx, cz = int(math.floor(x / CELL_M)), int(math.floor(z / CELL_M))
+    cx, cz = int(math.floor(x / cell)), int(math.floor(z / cell))
     if 0 <= cx < cells and 0 <= cz < cells:
         mask[cz, cx] = True
 
 
-def collision_masks(heights: np.ndarray, tris: np.ndarray | None, water_level: float | None):
+def collision_masks(heights: np.ndarray, tris: np.ndarray | None, water_level: float | None, cell: float):
+    """Cells behind walls, cells under decks over water (bridges) and cells under roofs: flat faces over dry
+    ground well above all of it, the tops of building and wall boxes."""
     cells = heights.shape[0] - 1
     walls = np.zeros((cells, cells), dtype=bool)
     decks = np.zeros((cells, cells), dtype=bool)
@@ -305,29 +320,46 @@ def collision_masks(heights: np.ndarray, tris: np.ndarray | None, water_level: f
     valid = lengths > 0
     flat = valid & (np.abs(normals[:, 1]) >= WALL_NORMAL_Y * lengths)
     steep = valid & ~flat
-    step = CELL_M / 2
+    step = cell / 2
+    extent = (cells - 1e-3) * cell
     for tri in tris[steep]:
         cx = float(tri[:, 0].mean())
         cz = float(tri[:, 2].mean())
-        ground = height_at(heights, min(max(cx, 0.0), (cells - 1e-3) * CELL_M), min(max(cz, 0.0), (cells - 1e-3) * CELL_M))
+        ground = height_at(heights, min(max(cx, 0.0), extent), min(max(cz, 0.0), extent), cell)
         if float(tri[:, 1].max()) < ground + WALL_MIN_HEIGHT_M:
             continue
         for a, b in ((0, 1), (1, 2), (2, 0)):
             ax, az, bx, bz = tri[a, 0], tri[a, 2], tri[b, 0], tri[b, 2]
             samples = int(math.ceil(math.hypot(bx - ax, bz - az) / step)) + 1
             for t in np.linspace(0.0, 1.0, samples):
-                mark(walls, ax + (bx - ax) * t, az + (bz - az) * t)
-    if water_level is not None:
-        for tri in tris[flat]:
-            if float(tri[:, 1].min()) <= water_level:
-                continue
-            x0 = max(int(math.floor(tri[:, 0].min() / CELL_M)), 0)
-            x1 = min(int(math.floor(tri[:, 0].max() / CELL_M)), cells - 1)
-            z0 = max(int(math.floor(tri[:, 2].min() / CELL_M)), 0)
-            z1 = min(int(math.floor(tri[:, 2].max() / CELL_M)), cells - 1)
-            if x0 <= x1 and z0 <= z1:
-                decks[z0:z1 + 1, x0:x1 + 1] = True
+                mark(walls, ax + (bx - ax) * t, az + (bz - az) * t, cell)
+    for tri in tris[flat]:
+        x0 = max(int(math.floor(tri[:, 0].min() / cell)), 0)
+        x1 = min(int(math.floor(tri[:, 0].max() / cell)), cells - 1)
+        z0 = max(int(math.floor(tri[:, 2].min() / cell)), 0)
+        z1 = min(int(math.floor(tri[:, 2].max() / cell)), cells - 1)
+        if x0 > x1 or z0 > z1:
+            continue
+        top = float(tri[:, 1].min())
+        under = heights[z0:z1 + 2, x0:x1 + 2]
+        if water_level is not None and top > water_level and float(under.min()) < water_level:
+            decks[z0:z1 + 1, x0:x1 + 1] = True
+        elif top > float(under.max()) + ROOF_CLEARANCE_M:
+            walls[z0:z1 + 1, x0:x1 + 1] |= cells_in_triangle(tri, x0, x1, z0, z1, cell)
     return walls, decks
+
+
+def cells_in_triangle(tri: np.ndarray, x0: int, x1: int, z0: int, z1: int, cell: float) -> np.ndarray:
+    xs = (np.arange(x0, x1 + 1) + 0.5) * cell
+    zs = (np.arange(z0, z1 + 1) + 0.5) * cell
+    px, pz = np.meshgrid(xs, zs)
+    (ax, az), (bx, bz), (cx, cz) = tri[0, [0, 2]], tri[1, [0, 2]], tri[2, [0, 2]]
+    d1 = (px - bx) * (az - bz) - (ax - bx) * (pz - bz)
+    d2 = (px - cx) * (bz - cz) - (bx - cx) * (pz - cz)
+    d3 = (px - ax) * (cz - az) - (cx - ax) * (pz - az)
+    neg = (d1 < 0) | (d2 < 0) | (d3 < 0)
+    pos = (d1 > 0) | (d2 > 0) | (d3 > 0)
+    return ~(neg & pos)
 
 
 def design_points(zone: dict):
@@ -347,18 +379,19 @@ def design_points(zone: dict):
         yield f"arena exit {arena['name']}", (arena["exitX"], arena["exitZ"])
 
 
-def build_tiles(zone: dict, heights: np.ndarray, tris: np.ndarray | None, portals: list, warn) -> np.ndarray:
+def build_tiles(zone: dict, heights: np.ndarray, tris: np.ndarray | None, portals: list, warn,
+                cell: float = CELL_M) -> np.ndarray:
     cells = heights.shape[0] - 1
     water = zone.get("water", {}).get("level")
-    blocked = slope_blocked(heights)
-    walls, decks = collision_masks(heights, tris, water)
+    blocked = slope_blocked(heights, cell)
+    walls, decks = collision_masks(heights, tris, water, cell)
     if water is not None:
         corners_top = np.maximum.reduce([heights[:-1, :-1], heights[:-1, 1:], heights[1:, :-1], heights[1:, 1:]])
         blocked |= (corners_top < water - DEEP_WATER_M) & ~decks
     blocked |= walls
 
     for label, (x, z) in design_points(zone):
-        cx, cz = int(math.floor(x / CELL_M)), int(math.floor(z / CELL_M))
+        cx, cz = int(math.floor(x / cell)), int(math.floor(z / cell))
         if not (0 <= cx < cells and 0 <= cz < cells):
             raise DesignError(f"{zone['stem']}: {label} at ({x}, {z}) is outside the map")
         if blocked[cz, cx]:
@@ -366,23 +399,23 @@ def build_tiles(zone: dict, heights: np.ndarray, tris: np.ndarray | None, portal
             blocked[cz, cx] = False
 
     tiles = np.where(blocked, TILE_BLOCKED, TILE_WALKABLE).astype("<u2")
-    centers = (np.arange(cells, dtype=np.float64) + 0.5) * CELL_M
+    centers = (np.arange(cells, dtype=np.float64) + 0.5) * cell
     cz_grid, cx_grid = np.meshgrid(centers, centers, indexing="ij")
     for portal in portals:
         px, pz = portal["at"]
         inside = (cx_grid - px) ** 2 + (cz_grid - pz) ** 2 <= PORTAL_RADIUS_M ** 2
         if not inside.any():
             mark_cell = np.zeros_like(inside)
-            mark(mark_cell, px, pz)
+            mark(mark_cell, px, pz, cell)
             inside = mark_cell
         tiles[inside] = portal["event"]
     return tiles
 
 
-def encode(heights: np.ndarray, tiles: np.ndarray, zone: dict, entries: ZoneEntries) -> bytes:
+def encode(heights: np.ndarray, tiles: np.ndarray, zone: dict, entries: ZoneEntries, cell: float = CELL_M) -> bytes:
     n = heights.shape[0]
     for obj in entries.objects:
-        obj["posY"] = round(height_at(heights, obj["posX"], obj["posZ"]), 3)
+        obj["posY"] = round(height_at(heights, obj["posX"], obj["posZ"], cell), 3)
     doc = {
         "stem": zone["stem"],
         "zoneIds": zone["ids"],
@@ -395,7 +428,7 @@ def encode(heights: np.ndarray, tiles: np.ndarray, zone: dict, entries: ZoneEntr
     body = json.dumps(doc, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return b"".join([
         MAGIC,
-        struct.pack("<IIf", VERSION, n, CELL_M),
+        struct.pack("<IIf", VERSION, n, cell),
         heights.astype("<f4").tobytes(),
         tiles.astype("<u2").tobytes(),
         struct.pack("<I", len(body)),
@@ -409,12 +442,14 @@ def build_zone(zone: dict, entries: ZoneEntries, terrain_root: Path, warn) -> by
     if not heightmap.exists():
         return None
     heights = load_heightmap(heightmap)
-    expected = int(zone["sizeM"] / CELL_M) + 1
+    cell = cell_size(folder)
+    expected = int(round(zone["sizeM"] / cell)) + 1
     if heights.shape[0] != expected:
-        raise DesignError(f"{heightmap}: {heights.shape[0]}x{heights.shape[0]} but sizeM {zone['sizeM']} needs {expected}")
+        raise DesignError(f"{heightmap}: {heights.shape[0]}x{heights.shape[0]} but sizeM {zone['sizeM']} at {cell} m "
+                          f"cells needs {expected}")
     tris = load_collision(folder / "collision.bin")
-    tiles = build_tiles(zone, heights, tris, entries.portals, warn)
-    return encode(heights, tiles, zone, entries)
+    tiles = build_tiles(zone, heights, tris, entries.portals, warn, cell)
+    return encode(heights, tiles, zone, entries, cell)
 
 
 def build(design_path: Path, terrain_root: Path, out_dir: Path, only: set[str] | None = None, log=print) -> dict[str, str]:

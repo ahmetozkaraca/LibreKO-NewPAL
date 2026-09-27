@@ -11,7 +11,8 @@ python Tools/ContentForge/servermap/test_build.py --write-fixture   # refresh th
 ```
 
 Inputs per zone: `Client/assets/terrain/<stem>/heightmap.png` (required; zones without it are skipped
-with a message) and `Client/assets/terrain/<stem>/collision.bin` (optional). The server loads a map
+with a message), `Client/assets/terrain/<stem>/collision.bin` (optional) and, for Terrain3D zones,
+`terrain3d.json`, whose `cellSize` is the heightmap's cell size (4 m otherwise). The server loads a map
 through the zone's `SmdName` column in `ZoneInfos.json`, which must name the file, e.g.
 `"SmdName": "zone_021.zmap"`. Zones that share a stem (11 and 12 share `zone_011.zmap`) load one
 shared map.
@@ -25,8 +26,8 @@ All numbers little-endian. Coordinates are zone-local metres, the same units the
 |---|---|---|
 | 0 | `char[4]` | magic `ZMAP` |
 | 4 | `u32` | version, `1` |
-| 8 | `u32` | `N`, vertices per side (`sizeM / 4 + 1`) |
-| 12 | `f32` | cell size in metres, `4.0` |
+| 8 | `u32` | `N`, vertices per side (`sizeM / cellSize + 1`) |
+| 12 | `f32` | cell size in metres: `4.0`, or the zone's Terrain3D `cellSize` (Moradon: `1.0`) |
 | 16 | `f32[N*N]` | vertex heights, row-major, index `z * N + x` (same order as `heightmap.png`) |
 | 16 + 4N² | `u16[(N-1)*(N-1)]` | cell tiles, row-major, index `cellZ * (N-1) + cellX` |
 | ... | `u32` | `L`, JSON length in bytes |
@@ -54,8 +55,10 @@ where `hXZ` is the vertex at `(cx + X, cz + Z)`.
 
 The generator blocks a cell when its steepest edge rises more than 40 degrees (the terrain generator's walkable limit), when all four corners
 sit more than 1.2 m under the zone's water level and no flat collision surface above the water (a
-bridge deck) covers it, or when a collision triangle steeper than the client's floor limit (normal
-y below 0.5) rises at least 1 m above the ground crossing it. Every design point (arrivals, starts,
+bridge deck over water) covers it, when a collision triangle steeper than the client's floor limit (normal
+y below 0.5) rises at least 1 m above the ground crossing it, or when its centre lies under a flat
+collision face over dry ground that is more than 4 m above all the ground under it (the top of a building,
+wall or tower box, so footprints are blocked and not only their outlines). Every design point (arrivals, starts,
 respawns, NPC spots, warp gates, safe-area centres, arena exits) is kept walkable, with a warning if the terrain
 had blocked it. Portal cells are those whose centre lies within 6 m of the portal's `at`.
 

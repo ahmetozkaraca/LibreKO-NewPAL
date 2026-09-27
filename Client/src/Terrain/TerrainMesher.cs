@@ -89,6 +89,14 @@ public sealed class TerrainMesher
         };
     }
 
+    public (Vector3[] Vertices, int[] Indices)? Occluder(int cx, int cz)
+    {
+        int x0 = cx * ChunkCells, z0 = cz * ChunkCells;
+        int x1 = Math.Min(x0 + ChunkCells, _n - 1), z1 = Math.Min(z0 + ChunkCells, _n - 1);
+        if (x1 <= x0 || z1 <= z0) return null;
+        return BuildOccluder(x0, z0, x1, z1);
+    }
+
     public static int[] Samples(int from, int to, int step)
     {
         int count = (to - from + step - 1) / step + 1;

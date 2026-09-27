@@ -44,3 +44,17 @@ STAGES = [
     {"stem": "zone_001", "stand": (397.0, 397.0), "yaw": 12.2},
     {"stem": "zone_002", "stand": (1651.0, 1651.0), "yaw": 192.2},
 ]
+
+GROUND_VIEWS = {
+    "zone_021": [
+        {"name": "aerial", "target": (590, 520), "dist": 560, "height": 330, "yaw": 205, "up": 0.0, "shadow": 900.0},
+        {"name": "city", "target": (512, 512), "dist": 190, "height": 75, "yaw": 150, "light": "golden"},
+        {"name": "bridge_north", "target": (712, 700), "dist": 75, "height": 20, "yaw": 215},
+        {"name": "bridge_south", "target": (718, 330), "dist": 60, "height": 12, "yaw": 320, "light": "golden"},
+        {"name": "road", "target": (340, 512), "dist": 22, "height": 3.0, "yaw": 95},
+        {"name": "field", "target": (400, 640), "dist": 45, "height": 9, "yaw": 200},
+        {"name": "wood_edge", "target": (330, 610), "dist": 40, "height": 7, "yaw": 20},
+        {"name": "mmo_spawn", "target": (512, 690), "dist": 14, "height": 9, "yaw": 180},
+        {"name": "riverbank", "target": (705, 560), "dist": 18, "height": 4, "yaw": 260},
+    ],
+}

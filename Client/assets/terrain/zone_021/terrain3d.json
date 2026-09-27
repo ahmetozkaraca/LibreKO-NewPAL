@@ -1,0 +1,55 @@
+{
+ "version": 1,
+ "cellSize": 1.0,
+ "regionSize": 512,
+ "meshSize": 64,
+ "meshLods": 7,
+ "control": "control.png",
+ "color": "color.png",
+ "apron": {
+  "file": "apron.png",
+  "cellSize": 8.0,
+  "originX": -512.0,
+  "originZ": -512.0,
+  "blend": 24.0,
+  "baseLayer": 1,
+  "steepLayer": 2,
+  "slopeLow": 0.3,
+  "slopeHigh": 0.75
+ },
+ "layers": [
+  "grass_lush",
+  "grass_dark",
+  "meadow",
+  "forest_floor",
+  "dirt_path",
+  "mud",
+  "cobble",
+  "paving",
+  "rock",
+  "riverbed",
+  "sand",
+  "field"
+ ],
+ "shader": {
+  "blend_sharpness": 0.87,
+  "enable_projection": true,
+  "projection_threshold": 0.8,
+  "enable_macro_variation": true,
+  "macro_variation1": [
+   0.82,
+   0.88,
+   0.72
+  ],
+  "macro_variation2": [
+   0.92,
+   0.88,
+   0.8
+  ],
+  "macro_variation_slope": 0.3,
+  "noise1_scale": 0.035,
+  "noise2_scale": 0.08,
+  "mipmap_bias": 1.0,
+  "depth_blur": 0.0
+ }
+}
