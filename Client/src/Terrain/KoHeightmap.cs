@@ -17,9 +17,28 @@ public sealed class KoHeightmap
     public float WorldExtent => (MapSize - 1) * CellSize;
     public float HeightAt(int x, int z) => Heights[z * MapSize + x];
 
-    public static KoHeightmap? LoadPng(string stem)
+    public readonly record struct FloatGrid(float[] Heights, int Size);
+
+    public static KoHeightmap? LoadPng(string stem) =>
+        LoadPng(stem, KoTerrain3D.CellSizeOf(stem) ?? KoCellSize);
+
+    public static KoHeightmap? LoadPng(string stem, float cellSize)
     {
-        using var f = FileAccess.Open($"res://assets/terrain/{stem}/heightmap.png", FileAccess.ModeFlags.Read);
+        if (LoadFloatPng($"res://assets/terrain/{stem}/heightmap.png") is not { } grid)
+            return null;
+        var heights = grid.Heights;
+        float mn = float.MaxValue, mx = float.MinValue;
+        foreach (var h in heights) { if (h < mn) mn = h; if (h > mx) mx = h; }
+        return new KoHeightmap
+        {
+            ZoneName = stem, MapSize = grid.Size, CellSize = cellSize,
+            MinHeight = mn, MaxHeight = mx, Heights = heights,
+        };
+    }
+
+    public static FloatGrid? LoadFloatPng(string path)
+    {
+        using var f = FileAccess.Open(path, FileAccess.ModeFlags.Read);
         if (f == null)
             return null;
         var img = new Image();
@@ -36,13 +55,6 @@ public sealed class KoHeightmap
             return null;
         var heights = new float[n * n];
         System.Buffer.BlockCopy(data, 0, heights, 0, n * n * 4);
-
-        float mn = float.MaxValue, mx = float.MinValue;
-        foreach (var h in heights) { if (h < mn) mn = h; if (h > mx) mx = h; }
-        return new KoHeightmap
-        {
-            ZoneName = stem, MapSize = n, CellSize = KoCellSize,
-            MinHeight = mn, MaxHeight = mx, Heights = heights,
-        };
+        return new FloatGrid(heights, n);
     }
 }
