@@ -28,6 +28,7 @@ public partial class FxLampLight : OmniLight3D, IFxCapped
         ["20060222_mora_light_02"] = new Color(1.000f, 0.873f, 0.742f),
         ["20060222_mora_light_03"] = new Color(1.000f, 0.763f, 0.510f),
         ["070707_itemzone_2007_bill_fx_c01"] = new Color(1.000f, 0.690f, 0.401f),
+        [KitPlacements.LanternFx] = new Color(1.000f, 0.742f, 0.470f),
     };
 
     private static readonly List<FxLampLight> Live = new();
@@ -46,6 +47,8 @@ public partial class FxLampLight : OmniLight3D, IFxCapped
     Vector3 IFxCapped.CapPosition => _at;
     bool IFxCapped.CapForced => false;
     bool IFxCapped.CapExcluded => !_fxVisible || !IsInstanceValid(_fx);
+
+    public static bool IsLamp(string fxName) => Lamps.ContainsKey(fxName);
 
     public static bool Attach(Node3D fx, string fxName)
     {

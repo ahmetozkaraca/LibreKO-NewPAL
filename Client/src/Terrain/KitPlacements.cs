@@ -10,6 +10,8 @@ public sealed class KitPlacements
     public const int FlagGrounded = 1;
     public const int FlagStructure = 2;
     public const int FlagDetail = 4;
+    public const string LanternFx = "o_amb_torch";
+    public const float LanternScale = 0.35f;
     private const int PieceField = 0;
     private const int XField = 1;
     private const int YField = 2;
@@ -37,6 +39,17 @@ public sealed class KitPlacements
     public Vector3[] Lights = Array.Empty<Vector3>();
 
     public string KeyOf(Placement p) => KitModels.KeyOf(Pieces[p.Piece]);
+
+    public KoFxPlacements.Placement[] LanternPlacements()
+    {
+        var out_ = new KoFxPlacements.Placement[Lights.Length];
+        for (int i = 0; i < Lights.Length; i++)
+            out_[i] = new KoFxPlacements.Placement
+            {
+                Fx = LanternFx, KoPos = Lights[i], Rot = Quaternion.Identity, Scale = LanternScale,
+            };
+        return out_;
+    }
 
     public static KitPlacements? Load(string stem)
     {

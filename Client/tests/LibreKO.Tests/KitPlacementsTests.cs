@@ -62,6 +62,18 @@ public class KitPlacementsTests
         Assert.Equal("res://assets/original/kits/nature/Pine_1.gltf", KitModels.PathOf(key));
     }
 
+    [Fact]
+    public void LightsBecomeLitLanternEffects()
+    {
+        var lanterns = Parse(City).LanternPlacements();
+
+        var lantern = Assert.Single(lanterns);
+        Assert.Equal(KitPlacements.LanternFx, lantern.Fx);
+        Assert.Equal(new Vector3(510f, 32.5f, 470f), lantern.KoPos);
+        Assert.Equal(KitPlacements.LanternScale, lantern.Scale);
+        Assert.True(FxLampLight.IsLamp(lantern.Fx));
+    }
+
     [Theory]
     [InlineData("[]")]
     [InlineData("not json")]
