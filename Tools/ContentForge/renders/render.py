@@ -32,6 +32,12 @@ WARP_SIZE = (162, 186)
 JPG_QUALITY = 92
 WEBP_QUALITY = 88
 MAP_LIGHT = {"zone_011": "map_snow"}
+# The water material Client/src/Terrain/Water.cs builds; scroll pairs are (river, pond).
+CLIENT_WATER = {"wave_speed": 1.8, "wave_amp": 0.17, "scroll_a": [[0.045, 0.028], [0.030, 0.018]],
+                "scroll_b": [[-0.032, 0.040], [-0.022, 0.028]], "nmap_scale": 0.025, "normal_strength": 0.08,
+                "absorption": 0.08, "rough_min": 0.215, "spec_amt": 0.06, "foam_depth": 0.45, "foam_amount": 0.18,
+                "deep_color": [0.05, 0.16, 0.21], "shallow_color": [0.10, 0.30, 0.36],
+                "foam_color": [0.92, 0.96, 0.98]}
 
 sys.path.insert(0, str(HERE.parent))
 from renders.lights import LIGHTS  # noqa: E402
@@ -151,7 +157,8 @@ def terrain3d_job(stem, tmp):
     by_name = {m["name"]: m for m in mats["materials"]}
     out.update({"side": side, "cell": cell, "origin": [-ko_max_x, ko_min_z], "region": region,
                 "mesh_size": desc.get("meshSize", 64), "mesh_lods": desc.get("meshLods", 7),
-                "layers": [by_name[l] for l in desc["layers"]], "shader": desc.get("shader", {})})
+                "layers": [by_name[l] for l in desc["layers"]], "shader": desc.get("shader", {}),
+                "water": CLIENT_WATER})
     return out
 
 

@@ -29,6 +29,9 @@ GODOT = r"C:\Users\mustafa\Desktop\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-s
 KEEP_IMPORT = '[remap]\n\nimporter="keep"\n'
 UA = {"User-Agent": "Mozilla/5.0 (ContentForge)"}
 SOURCE_RES = "2k"
+PATTERNED = {"cobble", "paving", "field"}
+DETILE_ROTATION = 0.35
+DETILE_SHIFT = 0.25
 
 # name: (site, asset id, metres per texture repeat, albedo tint, mean roughness, normal depth, saturation). The
 # source roughness maps are recentred on a mean that suits a terrain seen from above (some grass scans are almost
@@ -148,6 +151,8 @@ def main():
                      {"src": str(pn), "out": str(dn), "normal": True}]
             index.append({"name": name, "albedo": da.name, "normal": dn.name, "metresPerRepeat": spec[2],
                           "tint": spec[3], "normalDepth": spec[5], "color": mean,
+                          "detileRotation": 0.0 if name in PATTERNED else DETILE_ROTATION,
+                          "detileShift": DETILE_SHIFT,
                           "source": source_url(spec[0], spec[1]), "license": "CC0-1.0"})
             print(f"{name}: {spec[0]} {spec[1]} mean {mean}")
         for j in jobs:

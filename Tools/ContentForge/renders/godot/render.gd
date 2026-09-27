@@ -354,7 +354,8 @@ func build_water() -> void:
 	if not FileAccess.file_exists(path):
 		return
 	var patches = JSON.parse_string(FileAccess.get_file_as_string(path))
-	var shader := load("res://water.gdshader") as Shader
+	var client_water: bool = job.get("t3d") != null
+	var shader := client_water_shader() if client_water else load("res://water.gdshader") as Shader
 	for p in patches:
 		var cols := int(p["cols"])
 		var rows := int(p["rows"])
@@ -386,12 +387,49 @@ func build_water() -> void:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var mat := ShaderMaterial.new()
 		mat.shader = shader
-		water_mats.append(mat)
+		if client_water:
+			client_water_params(mat, not str(p["tex"]).contains("pond"))
+		else:
+			water_mats.append(mat)
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		world_root.add_child(mi)
+
+
+func client_water_shader() -> Shader:
+	var shader := Shader.new()
+	shader.code = "shader_type spatial;\nrender_mode specular_schlick_ggx;\n" \
+		+ FileAccess.get_file_as_string(client + "/shaders/water.gdshaderinc")
+	return shader
+
+
+func wave_normal(seed: int) -> ImageTexture:
+	var noise := FastNoiseLite.new()
+	noise.seed = seed
+	noise.frequency = 0.02
+	noise.fractal_octaves = 3
+	var img := noise.get_seamless_image(256, 256)
+	img.convert(Image.FORMAT_RGBA8)
+	img.bump_map_to_normal_map(6.0)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+# The river and pond parameters Client/src/Terrain/Water.cs sets on the client water material.
+func client_water_params(mat: ShaderMaterial, flowing: bool) -> void:
+	var water: Dictionary = job["t3d"].get("water", {})
+	mat.set_shader_parameter("wave_normal_a", wave_normal(1337))
+	mat.set_shader_parameter("wave_normal_b", wave_normal(7919))
+	for key in water:
+		var v = water[key]
+		if key.begins_with("scroll"):
+			var pair: Array = v[0] if flowing else v[1]
+			v = Vector2(float(pair[0]), float(pair[1]))
+		elif v is Array:
+			v = Color(float(v[0]), float(v[1]), float(v[2]))
+		mat.set_shader_parameter(key, v)
 
 
 func model_mesh(name: String) -> Mesh:

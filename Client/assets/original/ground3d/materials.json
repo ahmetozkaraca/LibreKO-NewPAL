@@ -18,6 +18,8 @@
     102,
     58
    ],
+   "detileRotation": 0.35,
+   "detileShift": 0.25,
    "source": "https://ambientcg.com/get?file=Grass004_2K-JPG.zip",
    "license": "CC0-1.0"
   },
@@ -37,6 +39,8 @@
     87,
     46
    ],
+   "detileRotation": 0.35,
+   "detileShift": 0.25,
    "source": "https://ambientcg.com/get?file=Grass001_2K-JPG.zip",
    "license": "CC0-1.0"
   },
@@ -56,6 +60,8 @@
     130,
     94
    ],
+   "detileRotation": 0.35,
+   "detileShift": 0.25,
    "source": "https://polyhaven.com/a/leafy_grass",
    "license": "CC0-1.0"
   },
@@ -75,6 +81,8 @@
     133,
     98
    ],
+   "detileRotation": 0.35,
+   "detileShift": 0.25,
    "source": "https://polyhaven.com/a/forrest_ground_01",
    "license": "CC0-1.0"
   },
@@ -94,6 +102,8 @@
     89,
     74
    ],
+   "detileRotation": 0.35,
+   "detileShift": 0.25,
    "source": "https://polyhaven.com/a/forest_ground_04",
    "license": "CC0-1.0"
   },
@@ -113,6 +123,8 @@
     68,
     57
    ],
+   "detileRotation": 0.35,
+   "detileShift": 0.25,
    "source": "https://polyhaven.com/a/brown_mud_02",
    "license": "CC0-1.0"
   },
@@ -132,6 +144,8 @@
     117,
     107
    ],
+   "detileRotation": 0.0,
+   "detileShift": 0.25,
    "source": "https://polyhaven.com/a/cobblestone_floor_001",
    "license": "CC0-1.0"
   },
@@ -151,6 +165,8 @@
     123,
     112
    ],
+   "detileRotation": 0.0,
+   "detileShift": 0.25,
    "source": "https://polyhaven.com/a/pavement_01",
    "license": "CC0-1.0"
   },
@@ -170,6 +186,8 @@
     105,
     92
    ],
+   "detileRotation": 0.35,
+   "detileShift": 0.25,
    "source": "https://polyhaven.com/a/rock_face_03",
    "license": "CC0-1.0"
   },
@@ -189,6 +207,8 @@
     117,
     107
    ],
+   "detileRotation": 0.35,
+   "detileShift": 0.25,
    "source": "https://polyhaven.com/a/ganges_river_pebbles",
    "license": "CC0-1.0"
   },
@@ -208,6 +228,8 @@
     111,
     87
    ],
+   "detileRotation": 0.35,
+   "detileShift": 0.25,
    "source": "https://polyhaven.com/a/gravelly_sand",
    "license": "CC0-1.0"
   },
@@ -227,6 +249,8 @@
     88,
     73
    ],
+   "detileRotation": 0.0,
+   "detileShift": 0.25,
    "source": "https://polyhaven.com/a/dry_mud_field_001",
    "license": "CC0-1.0"
   }
