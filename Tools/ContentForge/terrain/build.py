@@ -75,6 +75,8 @@ def build_zone(zone, colors, preview_dir):
         lay.pl.keep = cityground.keep
         lay.pl.solids += cityground.solids(city)
     lay.build()
+    if city:
+        lay.pl.items = cityground.split_bridges(zone["stem"], lay.pl.items)
     sc = Scatter(hf, lay).build()
     names, splat = ground.paint(hf, lay, sc)
     coll = Collision(hf, lay.pl).build()

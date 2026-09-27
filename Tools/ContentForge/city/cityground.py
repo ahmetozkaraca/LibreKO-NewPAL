@@ -10,6 +10,8 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 LAYOUTS = {"zone_021": HERE / "moradon_layout.json"}
+BRIDGE_FILES = {"zone_021": HERE / "moradon_bridges.json"}
+BRIDGES = ("cf_bridge_stone", "cf_bridge_wood")
 KEEP_PROPS = ("cf_warp_stone", "cf_portal", "cf_bridge_stone", "cf_bridge_wood")
 SURFACE_EDGE = 1.2
 SURFACE_FALLBACK = {"farmland": "dirt"}
@@ -24,6 +26,15 @@ def load(stem):
 
 def keep(name):
     return name in KEEP_PROPS
+
+
+def split_bridges(stem, items):
+    """Takes the generated bridges out of the drawn placements (their deck and railing collision stays) and
+    records them for the city build, which dresses them with kit pieces."""
+    bridges = [it for it in items if it["name"] in BRIDGES]
+    if stem in BRIDGE_FILES:
+        BRIDGE_FILES[stem].write_text(json.dumps(bridges, indent=1), encoding="utf-8", newline="\n")
+    return [it for it in items if it["name"] not in BRIDGES]
 
 
 def polygon_sd(X, Z, poly):

@@ -52,7 +52,7 @@ LICENSE = "License_Standard.txt"
 OWN = "own"
 KEEP_ALPHA = {"T_VineLeaf_png", "Leaves_TwistedTree_C", "Leaves_NormalTree_C", "Flowers", "Leaves",
               "Leaf_Pine_C", "Grass"}
-RECOLOR = {"Leaves_TwistedTree_C": (96, 128, 34)}
+RECOLOR = {"Leaves_TwistedTree_C": (84, 124, 36), "Leaves_NormalTree_C": (70, 118, 34)}
 GLASS = {"baseColorFactor": [0.16, 0.19, 0.22, 0.82], "metallicFactor": 0.2, "roughnessFactor": 0.12}
 VARIANT_MARK = "__"
 GRADES = {"T_WoodTrim_BaseColor": {"sat": 0.7, "val": 0.84, "tint": (1.0, 0.96, 0.92)},

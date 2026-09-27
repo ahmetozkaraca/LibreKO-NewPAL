@@ -18,7 +18,7 @@ DETAIL = 4
 REPO = Path(__file__).resolve().parents[3]
 TERRAIN = REPO / "Client" / "assets" / "terrain"
 CELL = 4.0
-STEP = 7.0
+STEP = 6.0
 NOISE_CELL = 8.0
 EDGE_WOODS = 170.0
 CITY_MARGIN = 14.0
@@ -53,6 +53,10 @@ class Ground:
         i = int(np.clip(round(x / CELL), 0, self.n - 1))
         j = int(np.clip(round(z / CELL), 0, self.n - 1))
         return j, i
+
+    def height(self, x, z):
+        j, i = self.cell(x, z)
+        return float(self.h[j, i])
 
     def wet(self, x, z, margin=1.2):
         j, i = self.cell(x, z)
@@ -134,8 +138,8 @@ class Nature:
         if wood < 0.5 and rng.random() < 0.12:
             return rng.choice(OLD), rng.uniform(0.55, 0.8)
         if rng.random() < 0.2 + 0.55 * pine_bias:
-            return rng.choice(PINES), rng.uniform(1.1, 1.7)
-        return rng.choice(DECIDUOUS), rng.uniform(0.95, 1.55)
+            return rng.choice(PINES), rng.uniform(1.3, 2.0)
+        return rng.choice(DECIDUOUS), rng.uniform(1.1, 1.7)
 
     def build(self):
         rng = self.rng
@@ -147,7 +151,7 @@ class Nature:
                 z = (gj + rng.random()) * STEP
                 wood = self.woods(x, z)
                 open_ = self.spawn_open(x, z)
-                p_tree = (0.02 + 0.55 * wood) * (1.0 - 0.85 * open_)
+                p_tree = (0.025 + 0.8 * wood) * (1.0 - 0.85 * open_)
                 roll = rng.random()
                 if roll < p_tree:
                     if self.blocked(x, z, 2.0) or self.ground.slope(x, z) > 32.0:

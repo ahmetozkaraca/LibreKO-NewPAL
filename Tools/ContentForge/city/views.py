@@ -6,7 +6,7 @@ VIEWS = {
     "square": {"kind": "street", "at": (512, 492), "toward": (514, 540), "look_up": 4.0},
     "square_hall": {"kind": "street", "at": (516, 508), "toward": (540, 545), "look_up": 5.0},
     "market": {"kind": "street", "at": (492.5, 505), "toward": (492.5, 488), "look_up": 1.5},
-    "farm": {"kind": "street", "at": (600, 610), "toward": (640, 660), "look_up": 2.0},
+    "farm": {"kind": "street", "at": (590, 612), "toward": (640, 660), "look_up": 2.0},
     "old_watch": {"kind": "street", "at": (150, 820), "toward": (190, 858), "look_up": 3.0},
     "west_gate": {"kind": "street", "at": (352, 505), "toward": (392, 512), "look_up": 6.0},
     "shop_street": {"kind": "street", "at": (512, 418), "toward": (512, 470)},
@@ -14,4 +14,7 @@ VIEWS = {
     "south_gate": {"kind": "street", "at": (506, 372), "toward": (512, 420), "look_up": 6.0},
     "east_gate": {"kind": "street", "at": (672, 520), "toward": (632, 512), "look_up": 6.0},
     "lane": {"kind": "street", "at": (452, 470), "toward": (452, 540)},
+    "courtyard": {"kind": "street", "at": (430, 485), "toward": (470, 490), "look_up": 3.0},
+    "bridge": {"kind": "street", "at": (690, 690), "toward": (730, 705), "look_up": 1.0},
+    "walls_outside": {"kind": "street", "at": (360, 440), "toward": (400, 470), "look_up": 5.0},
 }

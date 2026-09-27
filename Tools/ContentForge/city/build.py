@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from city import country, dressing, fortify, kit, nature, plan, town  # noqa: E402
+from city import bridges, country, dressing, fortify, kit, nature, plan, town  # noqa: E402
 from terrain.design import load as load_design, must_walk  # noqa: E402
 
 REPO = HERE.parents[2]
@@ -100,6 +100,10 @@ def main():
     zone = design_zone()
     points = [p for _, p in must_walk(zone)]
     extra, extra_lights = dressing.build(rng, city, points)
+    items += extra
+    lights += extra_lights
+    ground = nature.Ground(STEM, zone["water"]["level"])
+    extra, extra_lights = bridges.build(lambda x, z, yaw: dressing.lamp(x, z, yaw, ground.height(x, z)))
     items += extra
     lights += extra_lights
     farms = country.build(rng, zone)

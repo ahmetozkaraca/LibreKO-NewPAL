@@ -19,6 +19,7 @@ ROW_GAP = 1.6
 PLANT_GAP = 1.1
 PAD_FLOOR = 0.05
 RUIN_FOOT = 0.35
+WALL_BACK = 0.42
 
 FARMS = [
     {"name": "farm_ne", "yard": (596.0, 684.0), "facing": (0.0, -1.0), "barn": (612.0, 683.0),
@@ -141,6 +142,8 @@ class Country:
             for k in range(height):
                 piece = stone if k == 0 or rng.random() < 0.7 else "Wall_UnevenBrick_Window_Thin_Round"
                 self.add(V + piece, px, pz, yaw, 1.0, y=k * 3.0 - RUIN_FOOT, flags=GROUNDED | STRUCTURE)
+                bx, bz = px - ez * WALL_BACK, pz + ex * WALL_BACK
+                self.add(V + piece, bx, bz, yaw + math.pi, 1.0, y=k * 3.0 - RUIN_FOOT, flags=GROUNDED | STRUCTURE)
             if height == 0 or rng.random() < 0.5:
                 for _ in range(rng.choice([2, 3, 4])):
                     self.add(V + rng.choice(["Prop_Brick1", "Prop_Brick2", "Prop_Brick3", "Prop_Brick4"]),

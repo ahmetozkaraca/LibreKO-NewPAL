@@ -42,6 +42,16 @@ def local(x, z, yaw, lx, lz):
     return x + ex[0] * lx + ez[0] * lz, z + ex[1] * lx + ez[1] * lz
 
 
+def lamp(x, z, yaw, ground=None):
+    """A lamp post with a hanging lantern: its pieces and the lantern's light (y above the terrain when no
+    ground height is given)."""
+    pieces = [it(LAMP_POST, x, z, yaw, LAMP_POST_SCALE, flags=GROUNDED | STRUCTURE),
+              it(LAMP, x, z, yaw, 1.0, y=LAMP_POST_TOP - 1.3)]
+    lx, lz = local(x, z, yaw, 0.0, LAMP_LIGHT[0])
+    base = plan.ground_y(lx, lz) if ground is None else ground
+    return pieces, (lx, base + LAMP_LIGHT[1], lz)
+
+
 class Dresser:
     def __init__(self, rng, city, design_points):
         self.rng = rng
@@ -175,10 +185,9 @@ class Dresser:
         self.add(P + which, x, z, yaw, 1.0, y=3.0 * 1.45 - 0.3)
 
     def lamp(self, x, z, yaw):
-        self.add(LAMP_POST, x, z, yaw, LAMP_POST_SCALE, flags=GROUNDED | STRUCTURE)
-        self.add(LAMP, x, z, yaw, 1.0, y=LAMP_POST_TOP - 1.3)
-        lx, lz = local(x, z, yaw, 0.0, LAMP_LIGHT[0])
-        self.lights.append((lx, plan.ground_y(lx, lz) + LAMP_LIGHT[1], lz))
+        pieces, light = lamp(x, z, yaw)
+        self.items += pieces
+        self.lights.append(light)
 
     # Streets
 
