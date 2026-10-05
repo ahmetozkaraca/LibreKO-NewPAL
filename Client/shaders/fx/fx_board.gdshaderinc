@@ -71,7 +71,7 @@ void vertex() {
 	vec3 world = basis * vec3(VERTEX.xy * extent, VERTEX.z) + centre;
 	float radius = max(extent.x, extent.y) * 0.5 * length(parent[0]);
 #endif
-	fx_keep = inst_alpha * fx_coverage_fade(centre, radius, eye);
+	fx_cover = inst_alpha * fx_coverage_fade(centre, radius, eye);
 	VERTEX = part_shown(t) && inst_alpha > 0.0 ? (VIEW_MATRIX * vec4(world, 1.0)).xyz : fx_hidden_vertex();
 	fx_clip = fx_view_clip(VERTEX, INV_VIEW_MATRIX);
 }
@@ -84,6 +84,6 @@ void fragment() {
 #endif
 	vec4 fx_out = fx_shade(tex, vec4(1.0, 1.0, 1.0, part_a), fx_blend, fx_clip, CAMERA_VISIBLE_LAYERS, FX_DEPTH_TESTED);
 	if (fx_out.a < 0.0) discard;
-	ALBEDO = fx_out.rgb * fx_keep;
-	ALPHA = fx_out.a * fx_keep;
+	ALBEDO = fx_out.rgb * fx_cover;
+	ALPHA = fx_out.a * fx_cover;
 }

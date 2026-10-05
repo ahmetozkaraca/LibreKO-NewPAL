@@ -50,6 +50,7 @@ internal static class FxRenderer
             var device = RenderingServer.GetRenderingDevice();
             foreach (var bucket in Dirty) bucket.Flush(Slots, device, now);
             Dirty.Clear();
+            FxUpload.Submit();
         }
         if (now < _sweepAt) return;
         _sweepAt = now + SweepSeconds;

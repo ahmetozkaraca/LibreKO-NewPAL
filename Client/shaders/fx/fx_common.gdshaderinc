@@ -14,7 +14,7 @@ uniform float frame_count = 1.0;
 uniform float texture_fps;
 uniform bool frame_wrap;
 
-varying float fx_keep;
+varying float fx_cover;
 
 float part_total() {
 	return life > 0.001 ? fade_in + life + fade_out : 0.0;
