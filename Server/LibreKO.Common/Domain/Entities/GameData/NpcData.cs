@@ -28,6 +28,7 @@ public class NpcData
     public const short MakeupArtist = 31525;
     public const short RedistributionMerchant = 18004;
     public const short FortuneTeller = 19005;
+    public const short FamiliarTamer = 13016;
     public const byte TypeObjectWood = 54;
     public const byte TypeChaoticGenerator = 162;
     public const byte TypeScarecrow = 171;

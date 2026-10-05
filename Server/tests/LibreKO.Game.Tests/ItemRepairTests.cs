@@ -1,5 +1,6 @@
 ﻿using FluentAssertions;
 using LibreKO.Common.Domain.Entities.GameData;
+using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.World;
@@ -17,6 +18,7 @@ public class ItemRepairTests : GameTestBase
     private const int SaleTypeNormal = 0;
     private const int SaleTypeNoRepair = 2;
     private const byte BagPosition = 2;
+    private const byte ChargeItemKind = (byte)ItemKind.PowerUpStore;
 
     [Fact]
     public async Task AMerchantRepairsAWornItem()
@@ -57,6 +59,20 @@ public class ItemRepairTests : GameTestBase
         }
     }
 
+    [Fact]
+    public async Task APotionPacksUsesAreNotRefilledByARepair()
+    {
+        var (provider, session, sent, npc) = Setup(NpcData.TypeTradeMerchant, SaleTypeNormal, ChargeItemKind);
+        using (provider)
+        {
+            await provider.GetRequiredService<IItemPacketCoordinator>().HandleRepairAsync(session.Client, Repair(npc));
+
+            session.Inventory[InventoryConstants.InventoryStart].Durability.Should().Be(WornDurability);
+            session.Money.Should().Be(1_000_000);
+            sent.Should().Contain(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_ITEM_REPAIR);
+        }
+    }
+
     private static Packet Repair(NpcInstance npc)
     {
         var packet = new Packet(GameOpcodes.GS_ITEM_REPAIR);
@@ -67,12 +83,14 @@ public class ItemRepairTests : GameTestBase
         return packet;
     }
 
-    private static (ServiceProvider Provider, UserSession Session, List<Packet> Sent, NpcInstance Npc) Setup(byte npcType, int saleType)
+    private static (ServiceProvider Provider, UserSession Session, List<Packet> Sent, NpcInstance Npc) Setup(
+        byte npcType, int saleType, byte kind = 0)
     {
         var provider = CreateProvider(_ => { }, gameData =>
             gameData.GetItem(SwordId).Returns(new ItemData
             {
                 Num = SwordId,
+                Kind = kind,
                 BuyPrice = BuyPrice,
                 Duration = MaxDurability,
                 SellPrice = saleType,

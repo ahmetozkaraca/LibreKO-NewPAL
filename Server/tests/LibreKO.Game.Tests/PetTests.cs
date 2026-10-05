@@ -24,7 +24,7 @@ public class PetTests : GameTestBase
     private const short LeafSatisfaction = 200;
     private const byte KaulClass = 101;
     private const byte KaulItemSlot = 20;
-    private const int KateNpcId = 13016;
+    private const int KateNpcId = NpcData.FamiliarTamer;
     private const int MonsterExperience = 400;
     private const int SturdyMonsterHp = 100_000;
     private const int FrailMonsterHp = 1;
@@ -33,6 +33,8 @@ public class PetTests : GameTestBase
     private const int Slap = 301_001;
     private const byte SlapLevel = 10;
     private const short SlapMana = 4;
+    private const byte SlapRecastTenths = 40;
+    private static readonly TimeSpan SlapCooldown = TimeSpan.FromSeconds(SlapRecastTenths / 10.0);
     private const int OtherClassPage = 1020;
     private const int KaulClassPage = KaulClass * PetSkills.ClassPageDivisor;
     private const int AutomaticLooting = 700_012_000;
@@ -123,7 +125,7 @@ public class PetTests : GameTestBase
         using var provider = Provider();
         var sessions = provider.GetRequiredService<SessionManager>();
         var (owner, sent) = Player(sessions, 700);
-        var kate = Kate(sessions);
+        var kate = Kate(sessions, owner);
         PutEgg(owner, 0);
 
         await provider.GetRequiredService<IPetService>().HatchAsync(owner, kate.NpcId, EggId, 0, PetName);
@@ -158,7 +160,7 @@ public class PetTests : GameTestBase
         using var provider = Provider();
         var sessions = provider.GetRequiredService<SessionManager>();
         var (owner, sent) = Player(sessions, 700);
-        var kate = Kate(sessions);
+        var kate = Kate(sessions, owner);
         PutEgg(owner, 0);
         PutEgg(owner, 1);
         var pets = provider.GetRequiredService<IPetService>();
@@ -183,7 +185,7 @@ public class PetTests : GameTestBase
         using var provider = Provider();
         var sessions = provider.GetRequiredService<SessionManager>();
         var (owner, sent) = Player(sessions, 700);
-        var kate = Kate(sessions);
+        var kate = Kate(sessions, owner);
         PutEgg(owner, 0);
 
         await provider.GetRequiredService<IPetService>().HatchAsync(owner, kate.NpcId, EggId, 0, name);
@@ -198,7 +200,7 @@ public class PetTests : GameTestBase
         using var provider = Provider();
         var sessions = provider.GetRequiredService<SessionManager>();
         var (owner, sent) = Player(sessions, 700);
-        var kate = Kate(sessions);
+        var kate = Kate(sessions, owner);
         owner.Inventory[InventoryConstants.SlotMax].ItemId = LeafId;
         owner.Inventory[InventoryConstants.SlotMax].Count = 1;
 
@@ -214,9 +216,66 @@ public class PetTests : GameTestBase
         using var provider = Provider();
         var sessions = provider.GetRequiredService<SessionManager>();
         var (owner, sent) = Player(sessions, 700);
-        var kate = Kate(sessions);
+        var kate = Kate(sessions, owner);
         kate.X += 50;
         PutEgg(owner, 0);
+
+        await provider.GetRequiredService<IPetService>().HatchAsync(owner, kate.NpcId, EggId, 0, PetName);
+
+        owner.Inventory[InventoryConstants.SlotMax].ItemId.Should().Be(EggId);
+        RefusalOf(sent).Should().Be(HatchRefusal.Failed);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task HatchingNeedsKatesDialogAndHerQuest(bool talking, bool questDone)
+    {
+        using var provider = Provider();
+        var sessions = provider.GetRequiredService<SessionManager>();
+        var (owner, sent) = Player(sessions, 700);
+        var kate = Kate(sessions, owner);
+        if (!talking)
+            owner.Quest.EventNpcUniqueId = 0;
+        if (!questDone)
+            owner.Quest.QuestMap.Remove(PetService.FamiliarQuest);
+        PutEgg(owner, 0);
+
+        await provider.GetRequiredService<IPetService>().HatchAsync(owner, kate.NpcId, EggId, 0, PetName);
+
+        owner.Inventory[InventoryConstants.SlotMax].ItemId.Should().Be(EggId);
+        RefusalOf(sent).Should().Be(HatchRefusal.Failed);
+    }
+
+    [Fact]
+    public async Task AnotherNpcCannotStandInForKate()
+    {
+        using var provider = Provider();
+        var sessions = provider.GetRequiredService<SessionManager>();
+        var (owner, sent) = Player(sessions, 700);
+        Kate(sessions, owner);
+        var stranger = sessions.Regions.SpawnNpc(new NpcInstance
+        {
+            NpcId = KateNpcId + 1, NpcType = NpcData.TypeTalk, ZoneId = Zone, X = 101, Z = 102, Hp = 1, MaxHp = 1,
+        });
+        TalkTo(owner, stranger);
+        PutEgg(owner, 0);
+
+        await provider.GetRequiredService<IPetService>().HatchAsync(owner, stranger.NpcId, EggId, 0, PetName);
+
+        owner.Inventory[InventoryConstants.SlotMax].ItemId.Should().Be(EggId);
+        RefusalOf(sent).Should().Be(HatchRefusal.Failed);
+    }
+
+    [Fact]
+    public async Task HatchingWaitsWhileATradeHoldsTheInventory()
+    {
+        using var provider = Provider();
+        var sessions = provider.GetRequiredService<SessionManager>();
+        var (owner, sent) = Player(sessions, 700);
+        var kate = Kate(sessions, owner);
+        PutEgg(owner, 0);
+        owner.Trade.ExchangeStarted = true;
 
         await provider.GetRequiredService<IPetService>().HatchAsync(owner, kate.NpcId, EggId, 0, PetName);
 
@@ -232,7 +291,7 @@ public class PetTests : GameTestBase
         using var provider = Provider();
         var sessions = provider.GetRequiredService<SessionManager>();
         var (owner, sent) = Player(sessions, 700);
-        var kate = Kate(sessions);
+        var kate = Kate(sessions, owner);
         var pet = await LinkPet(provider, owner.Inventory[InventoryConstants.SlotMax]);
         PutItem(owner, 1, carried);
 
@@ -272,7 +331,7 @@ public class PetTests : GameTestBase
         using var provider = Provider();
         var sessions = provider.GetRequiredService<SessionManager>();
         var (owner, sent) = Player(sessions, 700);
-        var kate = Kate(sessions);
+        var kate = Kate(sessions, owner);
         var pet = await LinkPet(provider, owner.Inventory[InventoryConstants.SlotMax]);
         PutItem(owner, 1, LunarScroll);
 
@@ -291,7 +350,7 @@ public class PetTests : GameTestBase
         using var provider = Provider();
         var sessions = provider.GetRequiredService<SessionManager>();
         var (owner, sent) = Player(sessions, 700);
-        var kate = Kate(sessions);
+        var kate = Kate(sessions, owner);
         var familiar = owner.Inventory[InventoryConstants.SlotMax];
         await LinkPet(provider, familiar);
         familiar.ItemId = EtarothId;
@@ -596,6 +655,93 @@ public class PetTests : GameTestBase
         owner.Pet!.Items[0].IsEmpty.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task AFamiliarBagMoveIsStoredWithTheFamiliar()
+    {
+        using var provider = Provider();
+        var sessions = provider.GetRequiredService<SessionManager>();
+        var (owner, _) = Player(sessions, 700);
+        var pet = await EquipPet(provider, owner);
+        var pets = provider.GetRequiredService<IPetService>();
+        await pets.SummonAsync(owner);
+        Carry(owner, 0, AutomaticLooting);
+
+        (await pets.MoveItemAsync(owner, intoPet: true, AutomaticLooting, 0, 0)).Should().BeTrue();
+
+        var saved = await Repository(provider).GetById(pet.Id);
+        PetInventory.Load(saved!.Items)[0].ItemId.Should().Be(AutomaticLooting);
+    }
+
+    [Fact]
+    public async Task FeedingWaitsWhileATradeHoldsTheInventory()
+    {
+        using var provider = Provider();
+        var sessions = provider.GetRequiredService<SessionManager>();
+        var (owner, sent) = Player(sessions, 700);
+        await EquipPet(provider, owner);
+        var pets = provider.GetRequiredService<IPetService>();
+        await pets.SummonAsync(owner);
+        owner.Inventory[InventoryConstants.SlotMax + 3].ItemId = LeafId;
+        owner.Inventory[InventoryConstants.SlotMax + 3].Count = 2;
+        owner.Trade.ExchangeStarted = true;
+        sent.Clear();
+
+        await pets.FeedAsync(owner, 3, LeafId);
+
+        owner.Pet!.Record.Satisfaction.Should().Be(Pet.HatchedSatisfaction);
+        owner.Inventory[InventoryConstants.SlotMax + 3].Count.Should().Be(2);
+        var refused = sent.Single(p => Function(p) == PetFunction.Food);
+        refused.ResetOffset();
+        refused.ReadByte();
+        refused.ReadByte();
+        refused.ReadByte().Should().NotBe(PetPacketWriter.FoodSucceeded);
+    }
+
+    [Fact]
+    public async Task AFamiliarSkillCastAtNothingFails()
+    {
+        using var provider = Provider();
+        var sessions = provider.GetRequiredService<SessionManager>();
+        var (owner, sent) = Player(sessions, 700);
+        await EquipPet(provider, owner);
+        await provider.GetRequiredService<IPetService>().SummonAsync(owner);
+        owner.Pet!.Record.Level = SlapLevel;
+        var npc = owner.Pet.Npc!;
+        sent.Clear();
+
+        await provider.GetRequiredService<IPetSkillService>().UseAsync(owner,
+            Request(MagicProcessOpcode.Casting, Slap, npc.UniqueId, npc.UniqueId + 1000));
+
+        sent.Should().ContainSingle(p => MagicStage(p) == MagicProcessOpcode.Fail);
+        sent.Should().NotContain(p => MagicStage(p) == MagicProcessOpcode.Casting);
+    }
+
+    [Fact]
+    public async Task AFamiliarSkillCooldownRunsOnTheServerClock()
+    {
+        var clock = new ManualClock();
+        using var provider = Provider(clock);
+        var sessions = provider.GetRequiredService<SessionManager>();
+        var (owner, _) = Player(sessions, 700);
+        await EquipPet(provider, owner);
+        await provider.GetRequiredService<IPetService>().SummonAsync(owner);
+        owner.Pet!.Record.Level = SlapLevel;
+        owner.Pet.LastRegenTicks.Should().Be(clock.GetUtcNow().UtcTicks);
+        var npc = owner.Pet.Npc!;
+        npc.Attack1 = short.MaxValue;
+        var monster = Monster(sessions, npc.X + 1, npc.Z, SturdyMonsterHp);
+        var skills = provider.GetRequiredService<IPetSkillService>();
+
+        await skills.UseAsync(owner, Request(MagicProcessOpcode.Effecting, Slap, npc.UniqueId, monster.UniqueId));
+        var afterFirst = monster.Hp;
+        await skills.UseAsync(owner, Request(MagicProcessOpcode.Effecting, Slap, npc.UniqueId, monster.UniqueId));
+        monster.Hp.Should().Be(afterFirst);
+
+        clock.Advance(SlapCooldown);
+        await skills.UseAsync(owner, Request(MagicProcessOpcode.Effecting, Slap, npc.UniqueId, monster.UniqueId));
+        monster.Hp.Should().BeLessThan(afterFirst);
+    }
+
     private static void Carry(UserSession owner, int bagPosition, int itemId)
     {
         var slot = owner.Inventory[InventoryConstants.SlotMax + bagPosition];
@@ -803,7 +949,7 @@ public class PetTests : GameTestBase
         gameData.GetMagic(Slap).Returns(new MagicData
         {
             Id = Slap, Type1 = (byte)MagicSkillType.Melee, Moral = 7, SkillLevel = SlapLevel, Skill = PetSkills.SharedPageFirst,
-            Msp = SlapMana, ReCastTime = 40, Range = 1,
+            Msp = SlapMana, ReCastTime = SlapRecastTenths, Range = 1,
         });
         gameData.GetMagic(PetSkills.DesignatedAttack).Returns(new MagicData
         {
@@ -889,11 +1035,22 @@ public class PetTests : GameTestBase
         return packet;
     }
 
-    private static NpcInstance Kate(SessionManager sessions) =>
-        sessions.Regions.SpawnNpc(new NpcInstance
+    private static NpcInstance Kate(SessionManager sessions, UserSession talker)
+    {
+        var kate = sessions.Regions.SpawnNpc(new NpcInstance
         {
             NpcId = KateNpcId, NpcType = NpcData.TypeTalk, ZoneId = Zone, X = 102, Z = 101, Hp = 1, MaxHp = 1,
         });
+        TalkTo(talker, kate);
+        talker.Quest.QuestMap[PetService.FamiliarQuest] = (byte)QuestStatus.Completed;
+        return kate;
+    }
+
+    private static void TalkTo(UserSession talker, NpcInstance npc)
+    {
+        talker.Quest.EventNpcId = npc.NpcId;
+        talker.Quest.EventNpcUniqueId = npc.UniqueId;
+    }
 
     private static NpcInstance Monster(SessionManager sessions, float x, float z, int hp) =>
         sessions.Regions.SpawnNpc(new NpcInstance

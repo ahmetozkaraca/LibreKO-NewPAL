@@ -1,6 +1,7 @@
 ﻿using FluentAssertions;
 using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
+using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Common.Infrastructure.Persistence.Seed.Entities;
 using LibreKO.Game.Protocol;
@@ -322,6 +323,32 @@ public class NpcShopTests : EconomyTestBase
 
         Bag(player, 0).Durability.Should().Be(repaired ? SwordDuration : WornDurability);
         (player.Money < 100_000).Should().Be(repaired);
+    }
+
+    [Theory]
+    [InlineData(EntityNation.Karus, true)]
+    [InlineData(EntityNation.ElMorad, false)]
+    public async Task AnEnemyNationMerchantNeitherSellsNorRepairs(EntityNation merchantNation, bool serves)
+    {
+        using var provider = Shop();
+        var player = Player(provider, 5015, out var sent, money: 100_000);
+        player.ZoneId = (byte)ZoneId.ElMoradCamp1;
+        var npc = Npc(provider, NpcData.TypeTradeMerchant, Sundries, zone: (byte)ZoneId.ElMoradCamp1);
+        npc.Nation = merchantNation;
+        Give(player, 1, Sword, durability: WornDurability);
+
+        await Trade(provider, player, Buy(npc, Sundries, (Arrow, 0, 5, ArrowLine, ArrowIndex)));
+        var repair = new Packet(GameOpcodes.GS_ITEM_REPAIR);
+        repair.WriteByte(RepairInBag);
+        repair.WriteByte(1);
+        repair.WriteInt(npc.UniqueId);
+        repair.WriteInt(Sword);
+        await provider.GetRequiredService<IItemPacketCoordinator>().HandleRepairAsync(player.Client, repair);
+
+        Bag(player, 0).IsEmpty.Should().Be(!serves);
+        Bag(player, 1).Durability.Should().Be(serves ? SwordDuration : WornDurability);
+        Reply(sent).Result.Should().Be(serves ? TradeDone : TradeRefused);
+        Last(sent, GameOpcodes.GS_ITEM_REPAIR).Should().NotBeNull("a refused repair is still answered");
     }
 
     [Fact]

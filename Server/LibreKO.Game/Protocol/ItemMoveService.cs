@@ -163,8 +163,12 @@ public class ItemMoveService(
 
             var sourceItemIdBeforeMove = sourceItem.ItemId;
             var destinationItemIdBeforeMove = destinationItem.ItemId;
-            if (ItemStackRule.Merges(direction, sourceItem, destinationItem, itemData))
+            if (ItemStackRule.Pairs(direction, sourceItem, destinationItem, itemData))
+            {
+                if (!ItemStackRule.Merges(direction, sourceItem, destinationItem, itemData))
+                    return default;
                 ItemTransfer.Put(destinationItem, ItemTransfer.Take(sourceItem, sourceItem.Count));
+            }
             else if (destinationItem.IsEmpty)
                 ItemTransfer.Move(sourceItem, destinationItem);
             else

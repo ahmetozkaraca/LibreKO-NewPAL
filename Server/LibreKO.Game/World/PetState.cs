@@ -1,9 +1,9 @@
-using LibreKO.Common.Domain.Entities;
+﻿using LibreKO.Common.Domain.Entities;
 using LibreKO.Common.Domain.Entities.GameData;
 
 namespace LibreKO.Game.World;
 
-public sealed class PetState(Pet record, int itemId)
+public sealed class PetState(Pet record, int itemId, long nowTicks)
 {
     public const byte MaxLevel = 60;
     public const int NoTarget = -1;
@@ -14,9 +14,9 @@ public sealed class PetState(Pet record, int itemId)
     public NpcInstance? Npc { get; set; }
     public PetMode Mode { get; set; } = PetMode.Defence;
     public int TargetNpcId { get; set; } = NoTarget;
-    public long LastSatisfactionTicks { get; set; } = DateTime.UtcNow.Ticks;
+    public long LastSatisfactionTicks { get; set; } = nowTicks;
     public long LastAttackTicks { get; set; }
-    public long LastRegenTicks { get; set; } = DateTime.UtcNow.Ticks;
+    public long LastRegenTicks { get; set; } = nowTicks;
     public Dictionary<int, long> SkillReadyTicks { get; } = [];
 
     public bool IsSummoned => Npc is { IsAlive: true };

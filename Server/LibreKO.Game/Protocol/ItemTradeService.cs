@@ -55,7 +55,7 @@ public class ItemTradeService(
         var itemId = packet.ReadInt();
 
         var npc = sessionManager.Regions.GetNpc(npcId);
-        if (npc == null || !npc.IsAlive || !RepairsItems(npc)
+        if (npc == null || !npc.IsAlive || !RepairsItems(npc) || !NpcHostility.Serves(npc, session)
             || !Reach.CanInteract(session, npc) || ItemTransfer.IsInventoryLocked(session))
         {
             await SendRepairResponseAsync(session, ItemRepairResult.Failed);
@@ -74,7 +74,7 @@ public class ItemTradeService(
         }
 
         var itemData = gameDataService.GetItem(itemId);
-        if (itemData == null || itemData.Duration <= 1 || itemData.SellPrice == SaleTypeNoRepair)
+        if (itemData == null || itemData.Duration <= 1 || itemData.SellPrice == SaleTypeNoRepair || itemData.IsChargeItem)
         {
             await SendRepairResponseAsync(session, ItemRepairResult.Failed);
             return;
@@ -157,7 +157,7 @@ public class ItemTradeService(
         }
 
         var npc = sessionManager.Regions.GetNpc(npcId);
-        if (npc == null || !npc.IsAlive || !IsShopkeeper(npc, sellingGroup)
+        if (npc == null || !npc.IsAlive || !IsShopkeeper(npc, sellingGroup) || !NpcHostility.Serves(npc, session)
             || !Reach.CanInteract(session, npc) || ItemTransfer.IsInventoryLocked(session))
         {
             await SendItemTradeErrorAsync(session, ItemTradeRefusal.CannotTrade);

@@ -201,7 +201,8 @@ public partial class World
         if (abs < 0 || abs >= Inv.Length || abs >= GridStart + GridCount || Inv[abs].IsEmpty) return false;
         var def = ItemData.Get(Inv[abs].ItemId);
         int max = RepairMax(abs);
-        return def != null && max > 1 && def.SaleType != ItemData.SaleTypeLowNoRepair && Inv[abs].Durability < max;
+        return def != null && max > 1 && def.SaleType != ItemData.SaleTypeLowNoRepair && !def.IsChargeItem
+            && Inv[abs].Durability < max;
     }
 
     private int RepairMax(int abs) => ItemData.MaxDurability(ItemData.Get(Inv[abs].ItemId), ItemData.ExtFor(Inv[abs].ItemId));

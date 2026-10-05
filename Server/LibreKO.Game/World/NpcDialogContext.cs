@@ -9,7 +9,7 @@ public static class NpcDialogContext
             return null;
 
         var npc = sessionManager.Regions.GetNpc(npcUniqueId);
-        return npc is { IsAlive: true } && Reach.CanInteract(session, npc) ? npc : null;
+        return npc is { IsAlive: true } && Reach.CanInteract(session, npc) && NpcHostility.Serves(npc, session) ? npc : null;
     }
 
     public static bool IsTalkingTo(SessionManager sessionManager, UserSession session, byte npcType)

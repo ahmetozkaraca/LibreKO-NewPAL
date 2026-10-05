@@ -238,7 +238,8 @@ public class WarehousePacketCoordinator(
     private bool CanUseWarehouse(UserSession session, int npcId) =>
         !ItemTransfer.IsInventoryLocked(session)
         && sessionManager.Regions.GetNpc(npcId) is { IsAlive: true, NpcType: NpcData.TypeWarehouse } npc
-        && Reach.CanInteract(session, npc);
+        && Reach.CanInteract(session, npc)
+        && NpcHostility.Serves(npc, session);
 
     private static bool Storable(ItemData itemData) =>
         itemData.Race != NonStorableRace

@@ -30,7 +30,6 @@ public interface ICharacterStatePersister
 public class CharacterStatePersister(
     IServiceScopeFactory scopeFactory,
     IUserSessionCharacterMapper mapper,
-    IPetService petService,
     ILogger<CharacterStatePersister> logger) : ICharacterStatePersister
 {
     private const int MaxConcurrentRequestedSaves = 8;
@@ -99,7 +98,6 @@ public class CharacterStatePersister(
             return false;
 
         await db.SaveChangesAsync(cancellationToken);
-        await petService.SaveAsync(session);
         return true;
     }
 
@@ -125,6 +123,11 @@ public class CharacterStatePersister(
             mapper.ApplyToDailyOps(s, dailyOp);
             if (account != null)
                 mapper.ApplyToAccount(s, account);
+            if (s.Pet is { } pet)
+            {
+                pet.SaveItems();
+                db.Pets.Update(pet.Record);
+            }
         });
         return true;
     }

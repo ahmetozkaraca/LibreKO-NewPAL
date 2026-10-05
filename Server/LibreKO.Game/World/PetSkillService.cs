@@ -20,6 +20,7 @@ public sealed class PetSkillService(
     IPetService petService,
     IPetAiService petAi,
     IMagicStatusEffectService statusEffects,
+    TimeProvider time,
     ILogger<PetSkillService> logger) : IPetSkillService
 {
     public const float MeleeReach = PetAiService.StrikeReach + 1f;
@@ -44,7 +45,7 @@ public sealed class PetSkillService(
         switch ((MagicProcessOpcode)request.Stage)
         {
             case MagicProcessOpcode.Casting:
-                if (!Ready(state, pet, magic, DateTime.UtcNow.Ticks))
+                if (!Ready(state, pet, magic, time.GetUtcNow().UtcTicks) || !Aims(session, pet, magic, request.TargetId))
                 {
                     await FailAsync(session, pet, magic.Id);
                     return;
@@ -63,7 +64,7 @@ public sealed class PetSkillService(
 
     private async Task EffectAsync(UserSession owner, PetState state, NpcInstance pet, MagicData magic, PetSkillRequest request)
     {
-        var now = DateTime.UtcNow.Ticks;
+        var now = time.GetUtcNow().UtcTicks;
         if (!Ready(state, pet, magic, now))
         {
             await FailAsync(owner, pet, magic.Id);
@@ -155,6 +156,11 @@ public sealed class PetSkillService(
     private static bool Ready(PetState state, NpcInstance pet, MagicData magic, long now) =>
         pet.Mp >= magic.Msp
         && (!state.SkillReadyTicks.TryGetValue(magic.Id, out var readyAt) || readyAt <= now);
+
+    private bool Aims(UserSession owner, NpcInstance pet, MagicData magic, int targetId) =>
+        magic.Moral == PetSkills.OwnerMoral
+            ? targetId == owner.CharacterId
+            : HostileTarget(owner, pet, targetId) != null;
 
     private NpcInstance? HostileTarget(UserSession owner, NpcInstance pet, int targetId) =>
         sessionManager.Regions.GetNpc(targetId) is { IsAlive: true } target

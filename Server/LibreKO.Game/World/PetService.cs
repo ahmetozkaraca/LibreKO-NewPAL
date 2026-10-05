@@ -5,6 +5,7 @@ using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.Protocol.Writers;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -25,13 +26,14 @@ public interface IPetService
     Task ChangeSatisfactionAsync(UserSession session, short delta);
     Task<bool> MoveItemAsync(UserSession session, bool intoPet, int itemId, byte sourcePosition, byte destinationPosition);
     Task AwardKillAsync(NpcInstance monster);
-    Task SaveAsync(UserSession session);
 }
 
 public sealed class PetService(
     SessionManager sessionManager,
     IGameDataService gameData,
     IServiceScopeFactory scopeFactory,
+    ICharacterStatePersister characterStatePersister,
+    TimeProvider time,
     ILogger<PetService> logger) : IPetService
 {
     public const int HatchedPetItem = 610_001_000;
@@ -39,6 +41,7 @@ public sealed class PetService(
     public const int FamiliarChannelingSkill = 500_118;
     public const short HatchedModelId = 25_500;
     public const short HatchedSize = 100;
+    public const short FamiliarQuest = 78;
     public const short SatisfactionDecayPerMinute = 100;
     public const short ResummonSatisfaction = 500;
     public static readonly TimeSpan SatisfactionDecayInterval = TimeSpan.FromMinutes(1);
@@ -98,7 +101,7 @@ public sealed class PetService(
             return;
         }
 
-        if (!TrainerNearby(session, npcId) || bagSlot >= InventoryConstants.HaveMax)
+        if (!AtTamer(session, npcId) || bagSlot >= InventoryConstants.HaveMax)
         {
             await session.Client.SendPacket(PetPacketWriter.HatchRefused(HatchRefusal.Failed));
             return;
@@ -131,25 +134,34 @@ public sealed class PetService(
                 return;
             }
 
-            pet = await repository.CreateAsync(new Pet
+            try
             {
-                Name = name,
-                Level = Pet.StartLevel,
-                Hp = level.MaxHp,
-                Mp = level.MaxMp,
-                Satisfaction = Pet.HatchedSatisfaction,
-                ModelId = HatchedModelId,
-                Size = HatchedSize,
-                Class = (byte)hatched.Damage,
-                Items = PetInventory.Save(PetInventory.Load(null)),
-            });
+                pet = await repository.CreateAsync(new Pet
+                {
+                    Name = name,
+                    Level = Pet.StartLevel,
+                    Hp = level.MaxHp,
+                    Mp = level.MaxMp,
+                    Satisfaction = Pet.HatchedSatisfaction,
+                    ModelId = HatchedModelId,
+                    Size = HatchedSize,
+                    Class = (byte)hatched.Damage,
+                    Items = PetInventory.Save(PetInventory.Load(null)),
+                });
+            }
+            catch (DbUpdateException ex)
+            {
+                logger.LogWarning(ex, "Familiar {PetName} for {Name} could not be stored", name, session.Name);
+                await session.Client.SendPacket(PetPacketWriter.HatchNameTaken());
+                return;
+            }
         }
 
         _pets[pet.Id] = pet;
         var placed = session.WithLock(s =>
         {
             var current = s.Inventory[InventoryConstants.SlotMax + bagSlot];
-            if (current.ItemId != eggItemId)
+            if (ItemTransfer.IsInventoryLocked(s) || current.ItemId != eggItemId || current.IsLinked)
                 return false;
 
             current.Clear();
@@ -176,7 +188,7 @@ public sealed class PetService(
     {
         var material = materials.FirstOrDefault(m => m.ItemId != 0);
         if (session.Trade.IsTrading || session.Trade.IsMerchanting || session.IsGathering || session.Hp <= 0
-            || !TrainerNearby(session, npcId) || petSlot >= InventoryConstants.HaveMax
+            || !AtTamer(session, npcId) || petSlot >= InventoryConstants.HaveMax
             || material.ItemId == 0 || material.BagSlot >= InventoryConstants.HaveMax || material.BagSlot == petSlot)
         {
             await session.Client.SendPacket(PetPacketWriter.TransformRefused(HatchRefusal.Failed));
@@ -207,19 +219,46 @@ public sealed class PetService(
         }
 
         var result = gameData.GetItem(choice.Result)!;
-        var applied = session.WithLock(s =>
+        var applied = await characterStatePersister.RunAsync(session, false, async unit =>
         {
-            var current = s.Inventory[InventoryConstants.SlotMax + petSlot];
-            var spent = s.Inventory[InventoryConstants.SlotMax + material.BagSlot];
-            if (current.ItemId != petItemId || current.UniqueId != pet.Id || spent.ItemId != scrollItemId || spent.Count == 0)
+            var before = session.WithLock(s =>
+            {
+                var current = s.Inventory[InventoryConstants.SlotMax + petSlot];
+                var spent = s.Inventory[InventoryConstants.SlotMax + material.BagSlot];
+                if (ItemTransfer.IsInventoryLocked(s) || current.ItemId != petItemId || current.UniqueId != pet.Id
+                    || spent.ItemId != scrollItemId || spent.Count == 0)
+                    return ((ItemStack Pet, ItemStack Scroll)?)null;
+
+                var taken = (ItemStack.Of(current), ItemStack.Of(spent));
+                ItemTransfer.Take(spent, ItemTransfer.SingleItem);
+                current.ItemId = choice.Result;
+                current.Durability = result.Duration;
+                return taken;
+            });
+            if (before is not { } held)
                 return false;
 
-            spent.Count--;
-            if (spent.Count == 0)
-                spent.Clear();
-            current.ItemId = choice.Result;
-            current.Durability = result.Duration;
-            return true;
+            var form = (pet.ModelId, pet.Size, pet.Class);
+            pet.ModelId = choice.ModelId;
+            pet.Size = choice.Size;
+            pet.Class = (byte)result.Damage;
+            unit.Db.Pets.Update(pet);
+            try
+            {
+                await unit.CommitAsync();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Transforming familiar #{PetId} for {Name} could not be stored", pet.Id, session.Name);
+                (pet.ModelId, pet.Size, pet.Class) = form;
+                session.WithLock(s =>
+                {
+                    held.Pet.WriteTo(s.Inventory[InventoryConstants.SlotMax + petSlot]);
+                    held.Scroll.WriteTo(s.Inventory[InventoryConstants.SlotMax + material.BagSlot]);
+                });
+                return false;
+            }
         });
 
         if (!applied)
@@ -227,11 +266,6 @@ public sealed class PetService(
             await session.Client.SendPacket(PetPacketWriter.TransformRefused(HatchRefusal.Failed));
             return;
         }
-
-        pet.ModelId = choice.ModelId;
-        pet.Size = choice.Size;
-        pet.Class = (byte)result.Damage;
-        await SaveRecordAsync(pet);
 
         logger.LogInformation("{Name} transformed familiar {PetName} (#{PetId}) into {ItemId} with {Scroll}",
             session.Name, pet.Name, pet.Id, choice.Result, scrollItemId);
@@ -265,7 +299,7 @@ public sealed class PetService(
         pet.Hp = level.MaxHp;
         pet.Mp = level.MaxMp;
 
-        var state = new PetState(pet, slot.ItemId);
+        var state = new PetState(pet, slot.ItemId, time.GetUtcNow().UtcTicks);
         var npc = BuildNpc(session, state, level);
         state.Npc = npc;
         session.Pet = state;
@@ -325,15 +359,13 @@ public sealed class PetService(
         var eaten = food?.Kind == (byte)ItemKind.PetFood && session.WithLock(s =>
         {
             var slot = s.Inventory[abs];
-            if (slot.ItemId != itemId || slot.Count == 0 || slot.State is ItemFlag.Duplicate)
+            if (ItemTransfer.IsInventoryLocked(s) || slot.ItemId != itemId || slot.Count == 0 || slot.State is ItemFlag.Duplicate)
                 return false;
 
             var before = state.Record.Satisfaction;
             state.Record.Satisfaction = (short)Math.Min(Pet.MaxSatisfaction, before + Math.Max(0, (int)food.Damage));
             increase = (short)(state.Record.Satisfaction - before);
-            slot.Count--;
-            if (slot.Count == 0)
-                slot.Clear();
+            ItemTransfer.Take(slot, ItemTransfer.SingleItem);
             countLeft = (short)slot.Count;
             return true;
         });
@@ -394,30 +426,43 @@ public sealed class PetService(
         if (bagPosition >= InventoryConstants.HaveMax || petPosition >= Pet.InventorySize)
             return false;
 
-        var moved = session.WithLock(s =>
+        return await characterStatePersister.RunAsync(session, false, async unit =>
         {
-            if (ItemTransfer.IsInventoryLocked(s))
-                return false;
-
-            var bagSlot = s.Inventory[InventoryConstants.SlotMax + bagPosition];
+            var bagSlot = session.Inventory[InventoryConstants.SlotMax + bagPosition];
             var petSlot = state.Items[petPosition];
-            if ((intoPet ? bagSlot : petSlot).ItemId != itemId)
-                return false;
-            if (!bagSlot.IsEmpty
-                && (bagSlot.IsLinked || gameData.GetItem(bagSlot.ItemId) is not { } incoming
-                    || !PetBag.Fits(state.Items, petPosition, incoming, gameData.GetItem)))
+            var moved = session.WithLock(s =>
+            {
+                if (ItemTransfer.IsInventoryLocked(s) || (intoPet ? bagSlot : petSlot).ItemId != itemId)
+                    return false;
+                if (!bagSlot.IsEmpty
+                    && (bagSlot.IsLinked || gameData.GetItem(bagSlot.ItemId) is not { } incoming
+                        || !PetBag.Fits(state.Items, petPosition, incoming, gameData.GetItem)))
+                    return false;
+
+                ItemTransfer.Swap(bagSlot, petSlot);
+                state.SaveItems();
+                return true;
+            });
+            if (!moved)
                 return false;
 
-            ItemTransfer.Swap(bagSlot, petSlot);
-            return true;
+            unit.Db.Pets.Update(state.Record);
+            try
+            {
+                await unit.CommitAsync();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Familiar bag move for {Name} could not be stored", session.Name);
+                session.WithLock(_ =>
+                {
+                    ItemTransfer.Swap(bagSlot, petSlot);
+                    state.SaveItems();
+                });
+                return false;
+            }
         });
-
-        if (!moved)
-            return false;
-
-        state.SaveItems();
-        await PersistAsync(state);
-        return true;
     }
 
     private async Task RegenerateAsync(UserSession session, PetState state, long nowTicks)
@@ -426,9 +471,8 @@ public sealed class PetService(
             return;
 
         state.LastRegenTicks = nowTicks;
-        if (npc.Hp < npc.MaxHp)
+        if (npc.Heal(Regen(npc.MaxHp)) > 0)
         {
-            npc.Hp = Math.Min(npc.MaxHp, npc.Hp + Regen(npc.MaxHp));
             state.Record.Hp = (short)npc.Hp;
             await session.Client.SendPacket(PetPacketWriter.HpChanged((short)npc.MaxHp, (short)npc.Hp, npc.UniqueId));
         }
@@ -462,12 +506,6 @@ public sealed class PetService(
         monster.PetDamage.Clear();
     }
 
-    public async Task SaveAsync(UserSession session)
-    {
-        if (session.Pet is { } state)
-            await PersistAsync(state);
-    }
-
     private async Task GainExpAsync(UserSession owner, PetState state, long gained)
     {
         if (gained <= 0)
@@ -493,9 +531,10 @@ public sealed class PetService(
 
         if (leveled && state.Npc is { } npc)
         {
-            pet.Hp = level.MaxHp;
             pet.Mp = level.MaxMp;
             ApplyLevel(npc, pet, level);
+            npc.Heal(npc.MaxHp);
+            pet.Hp = (short)npc.Hp;
             await sessionManager.Regions.BroadcastFromNpc(npc, PetPacketWriter.LevelUp(npc.UniqueId));
             await owner.Client.SendPacket(PetPacketWriter.Summoned(PetPacketWriter.InfoOf(state, level)));
         }
@@ -556,6 +595,7 @@ public sealed class PetService(
             EvadeRate = PetAiService.HitRate,
             Direction = 0,
         };
+        npc.Hp = Math.Max(1, (int)state.Record.Hp);
         ApplyLevel(npc, state.Record, level);
         return npc;
     }
@@ -564,7 +604,6 @@ public sealed class PetService(
     {
         npc.Level = pet.Level;
         npc.MaxHp = level.MaxHp;
-        npc.Hp = Math.Max(1, (int)pet.Hp);
         npc.MaxMp = level.MaxMp;
         npc.Mp = pet.Mp;
         npc.Attack1 = level.Attack;
@@ -574,16 +613,10 @@ public sealed class PetService(
     private PetLevelData? LevelOf(byte level) =>
         gameData.PetLevelTable.TryGetValue(level, out var data) ? data : null;
 
-    private bool TrainerNearby(UserSession session, int npcId) =>
-        sessionManager.Regions.GetNearbyNpcs(session)
-            .Any(npc => npc.NpcId == npcId && npc.IsAlive && npc.ZoneId == session.ZoneId && IsInRange(session, npc));
-
-    private static bool IsInRange(UserSession session, NpcInstance npc)
-    {
-        var dx = session.X - npc.X;
-        var dz = session.Z - npc.Z;
-        return dx * dx + dz * dz <= GameConstants.MaxNpcInteractionRangeSq;
-    }
+    private bool AtTamer(UserSession session, int npcId) =>
+        npcId == NpcData.FamiliarTamer
+        && NpcDialogContext.ActiveNpc(sessionManager, session)?.NpcId == npcId
+        && session.Quest.IsCompleted(FamiliarQuest);
 
     public static bool IsValidName(string name) =>
         name.Length is > 0 and <= Pet.NameMaxLength

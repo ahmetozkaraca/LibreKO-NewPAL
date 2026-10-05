@@ -1,5 +1,6 @@
 ﻿using FluentAssertions;
 using LibreKO.Common.Domain.Entities.GameData;
+using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Protocol;
 using LibreKO.Game.World;
@@ -39,7 +40,19 @@ public class WarehouseMoveTests : GameTestBase
         session.Warehouse[0].ItemId.Should().Be(ItemId);
     }
 
-    private async Task<UserSession> Move(byte srcPage, byte srcCell, byte dstCell, byte? dstPage, bool occupyDestination = false)
+    [Theory]
+    [InlineData(EntityNation.Karus, true)]
+    [InlineData(EntityNation.ElMorad, false)]
+    public async Task AnEnemyNationKeeperDoesNotOpenTheWarehouse(EntityNation keeperNation, bool moved)
+    {
+        var session = await Move(srcPage: 0, srcCell: 0, dstCell: 3, dstPage: 0,
+            zone: (byte)ZoneId.ElMoradCamp1, keeperNation: keeperNation);
+        session.Warehouse[3].ItemId.Should().Be(moved ? ItemId : 0);
+        session.Warehouse[0].ItemId.Should().Be(moved ? 0 : ItemId);
+    }
+
+    private async Task<UserSession> Move(byte srcPage, byte srcCell, byte dstCell, byte? dstPage, bool occupyDestination = false,
+        byte zone = Moradon, EntityNation keeperNation = EntityNation.All)
     {
         using var provider = CreateProvider(_ => { }, gameData =>
             gameData.GetItem(ItemId).Returns(new ItemData { Num = ItemId, Countable = 0, Duration = 50 }));
@@ -50,12 +63,14 @@ public class WarehouseMoveTests : GameTestBase
 
         var sessions = provider.GetRequiredService<SessionManager>();
         var session = sessions.CreateSession(client, characterId: 73, accountId: 83);
-        session.ZoneId = Moradon;
+        session.ZoneId = zone;
+        session.Nation = AccountNation.Karus;
         session.X = Stand;
         session.Z = Stand;
         var keeper = sessions.Regions.SpawnNpc(new NpcInstance
         {
-            NpcId = 1000, NpcType = NpcData.TypeWarehouse, ZoneId = Moradon, X = Stand, Z = Stand, MaxHp = 1, Hp = 1,
+            NpcId = 1000, NpcType = NpcData.TypeWarehouse, ZoneId = zone, X = Stand, Z = Stand, MaxHp = 1, Hp = 1,
+            Nation = keeperNation,
         });
         int source = srcPage * PageSize + srcCell;
         session.Warehouse[source].ItemId = ItemId;

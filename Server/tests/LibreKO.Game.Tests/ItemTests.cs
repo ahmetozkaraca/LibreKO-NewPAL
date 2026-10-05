@@ -863,6 +863,47 @@ public class ItemTests : GameTestBase
         session.Inventory[InventoryConstants.InventoryStart].IsEmpty.Should().Be(carriedAfter == 0);
     }
 
+    [Fact]
+    public async Task ItemPacketCoordinator_HandleMoveAsync_RefusesToStackATimedStackOntoALastingOne()
+    {
+        const int bagItemId = 700011;
+        const int potionId = 389010000;
+        const long expiresAt = 1_900_000_000;
+
+        using var provider = CreateProvider(
+            _ => { },
+            gameData =>
+            {
+                gameData.GetCoefficient(101).Returns(CreateBasicCoefficient(101));
+                gameData.GetItem(bagItemId).Returns(new ItemData { Num = bagItemId, Slot = 25, Kind = 11, Duration = 10 });
+                gameData.GetItem(potionId).Returns(new ItemData { Num = potionId, Slot = 15, Kind = 255, Countable = 1 });
+            });
+
+        var client = Substitute.For<IClient>();
+        client.Id.Returns(Guid.NewGuid());
+        var sent = new List<Packet>();
+        client.SendPacket(Arg.Do<Packet>(sent.Add), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        var session = provider.GetRequiredService<SessionManager>().CreateSession(client, characterId: 463, accountId: 473);
+        session.Class = 101;
+        session.Inventory[InventoryConstants.BagSlotFor(0)].ItemId = bagItemId;
+        session.Inventory[InventoryConstants.BagSlotFor(0)].Count = 1;
+        session.Inventory[InventoryConstants.MagicBagStart].ItemId = potionId;
+        session.Inventory[InventoryConstants.MagicBagStart].Count = 7;
+        session.Inventory[InventoryConstants.InventoryStart].ItemId = potionId;
+        session.Inventory[InventoryConstants.InventoryStart].Count = 3;
+        session.Inventory[InventoryConstants.InventoryStart].ExpiresAt = expiresAt;
+
+        await provider.GetRequiredService<IItemPacketCoordinator>().HandleMoveAsync(client, BuildMagicBagMove(potionId, 0));
+
+        session.Inventory[InventoryConstants.MagicBagStart].Count.Should().Be(7);
+        session.Inventory[InventoryConstants.MagicBagStart].ExpiresAt.Should().Be(0);
+        session.Inventory[InventoryConstants.InventoryStart].Count.Should().Be(3);
+        session.Inventory[InventoryConstants.InventoryStart].ExpiresAt.Should().Be(expiresAt);
+        var reply = sent.Single(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_ITEM_MOVE).GetData();
+        reply[1].Should().Be(0, "the client rolls its predicted merge back on a refusal");
+    }
+
     private static Packet BuildMagicBagMove(int itemId, byte destinationPosition)
     {
         var packet = new Packet(GameOpcodes.GS_ITEM_MOVE);
