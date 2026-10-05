@@ -16,7 +16,8 @@ public static class Perf
         BuildScene, BuildGraft, BuildGear, BuildRest,
         EntMove, EntFacing, EntCollider, EntLod, EntAudio, EntPlates, EntStep, EntWings,
         StepSample, StepPose, StepSeek,
-        BuildInstance, BuildMeta, BuildShare, BuildEnter, Count,
+        BuildInstance, BuildMeta, BuildShare, BuildEnter,
+        CrowdTiers, CrowdSubmit, EntBlockers, FxFrame, PlateFrame, AudioFrame, Count,
     }
 
     public static double FxMs => Ms(Section.FxRoot) + Ms(Section.FxBoard) + Ms(Section.FxMesh)
@@ -34,6 +35,8 @@ public static class Perf
     private static readonly int[] _totals = new int[(int)Counter.Count];
     private static readonly long[] _frameTicks = new long[(int)Section.Count];
     private static readonly int[] _frameCalls = new int[(int)Section.Count];
+    private static readonly long[] _totalTicks = new long[(int)Section.Count];
+    private static readonly long[] _totalCalls = new long[(int)Section.Count];
     private static readonly int[] _perSecond = new int[(int)Counter.Count];
     private static ulong _lastFrame;
     private static int _lastGc0;
@@ -50,6 +53,7 @@ public static class Perf
             _start = Stopwatch.GetTimestamp();
             _calls[(int)section]++;
             _frameCalls[(int)section]++;
+            _totalCalls[(int)section]++;
         }
 
         public void Dispose()
@@ -57,10 +61,15 @@ public static class Perf
             long elapsed = Stopwatch.GetTimestamp() - _start;
             _ticks[(int)_section] += elapsed;
             _frameTicks[(int)_section] += elapsed;
+            _totalTicks[(int)_section] += elapsed;
         }
     }
 
     public static Scope Measure(Section section) => new(section);
+
+    public static ReadOnlySpan<long> TotalTicks => _totalTicks;
+
+    public static ReadOnlySpan<long> TotalCalls => _totalCalls;
 
     public static void Tally(Counter counter)
     {

@@ -114,4 +114,21 @@ public class BenchTests
 
         Assert.Equal(new[] { "skills mixed", "rate 1", "sync on" }, plan.CrowdSetup);
     }
+
+    [Fact]
+    public void SectionAveragesCoverOnlyTheRecordingWindow()
+    {
+        const double ticksPerMs = 1000.0;
+        var window = new SectionWindow(3);
+        window.Begin([500, 0, 70], [5, 0, 7], 100);
+
+        var averages = window.End([2500, 0, 4070], [25, 0, 27], 110, ticksPerMs);
+
+        Assert.Equal(2, averages.Count);
+        Assert.Equal(2, averages[0].Section);
+        Assert.Equal(0.4, averages[0].MsPerFrame, 6);
+        Assert.Equal(2.0, averages[0].CallsPerFrame, 6);
+        Assert.Equal(0, averages[1].Section);
+        Assert.Equal(0.2, averages[1].MsPerFrame, 6);
+    }
 }

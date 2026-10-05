@@ -7,6 +7,7 @@ public sealed class ResolutionGovernor
     public const float MinScale = 0.5f;
     public const float Step = 0.05f;
     public const double WindowSeconds = 1.0;
+    public const double SampleSeconds = 0.1;
     public const double CooldownSeconds = 2.0;
     public const double OverBudget = 1.0;
     public const double UnderBudget = 0.72;
@@ -21,6 +22,7 @@ public sealed class ResolutionGovernor
     private int _count;
     private double _lastChange = double.NegativeInfinity;
     private int _calmWindows;
+    private double _nextSampleAt = double.NegativeInfinity;
 
     public float Scale { get; private set; } = 1f;
 
@@ -42,6 +44,13 @@ public sealed class ResolutionGovernor
         _count = 0;
         _calmWindows = 0;
         _lastChange = now;
+    }
+
+    public bool SampleDue(double now)
+    {
+        if (now < _nextSampleAt) return false;
+        _nextSampleAt = now + SampleSeconds;
+        return true;
     }
 
     public bool Sample(double gpuMs, double budgetMs, double now)
