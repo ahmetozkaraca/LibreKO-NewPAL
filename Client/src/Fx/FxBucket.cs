@@ -25,6 +25,7 @@ internal sealed class FxBucket
         _instance = RenderingServer.InstanceCreate2(_multimesh, key.Scenario);
         RenderingServer.InstanceGeometrySetMaterialOverride(_instance, key.Material.GetRid());
         RenderingServer.InstanceGeometrySetCastShadowsSetting(_instance, RenderingServer.ShadowCastingSetting.Off);
+        RenderingServer.InstanceSetLayerMask(_instance, FxShading.LayerBit);
         RenderingServer.InstanceSetVisible(_instance, false);
     }
 

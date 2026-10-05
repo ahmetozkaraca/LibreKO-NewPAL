@@ -20,11 +20,14 @@ public class LootPacketCoordinator(
     IGameDataService gameDataService,
     IUserNotificationService userNotificationService,
     ICollectionRaceService collectionRaceService,
+    IKingEventState kingEventState,
     ILogger<LootPacketCoordinator> logger) : ILootPacketCoordinator
 {
     private const int DropRequestBytes = sizeof(byte) + sizeof(int) + sizeof(ushort);
     private const int OpenRequestBytes = sizeof(int);
     private const int GetRequestBytes = sizeof(int) + sizeof(int) + sizeof(ushort);
+    private const int PercentBase = 100;
+    private const float PartyCoinRange = 50f;
 
     public async Task HandleItemDropAsync(IClient client, Packet packet)
     {
@@ -126,13 +129,27 @@ public class LootPacketCoordinator(
 
         if (itemId == InventoryConstants.ItemGold)
         {
+            var party = session.IsInParty ? sessionManager.Parties.GetParty(session.PartyIndex) : null;
+            if (party != null)
+            {
+                if (!bundle.TryClaimSlot(slotId, itemId, out var shared) || shared == null)
+                {
+                    await SendItemGetErrorAsync(session);
+                    return;
+                }
+
+                ForgetIfEmpty(bundle);
+                await ShareCoinsAsync(party, bundle, session.ZoneId, itemId, shared.Count);
+                return;
+            }
+
             var looted = session.WithLock(s =>
             {
-                if (!bundle.TryClaimSlot(slotId, itemId, item => Coins.CanCredit(s.Money, item.Count), out var claimed)
+                if (!bundle.TryClaimSlot(slotId, itemId, item => Coins.CanCredit(s.Money, BoostedCoins(s, item.Count)), out var claimed)
                     || claimed == null)
                     return ((ushort Count, int Money)?)null;
 
-                s.Money = Coins.Credit(s.Money, claimed.Count);
+                s.Money = Coins.Credit(s.Money, BoostedCoins(s, claimed.Count));
                 return (claimed.Count, s.Money);
             });
 
@@ -166,17 +183,19 @@ public class LootPacketCoordinator(
                     roomless = destination == ItemTransfer.NoSlot;
                     return !roomless;
                 }, out var claimed) || claimed == null)
-                return Pickup.Refused(roomless ? ItemGetPacketWriter.ResultNoSlot : ItemGetPacketWriter.ResultError);
+                return Pickup.Refused(roomless);
 
             var landed = s.Inventory[destination];
             ItemTransfer.Put(landed, claimed.Landed(itemData.Duration));
             s.RecalculateStatsWithBuffs(gameDataService);
-            return new Pickup(ItemGetPacketWriter.ResultSuccess, destination, landed.Count, s.Money);
+            return new Pickup(true, false, destination, landed.Count, s.Money);
         });
 
-        if (picked.Result != ItemGetPacketWriter.ResultSuccess)
+        if (!picked.Picked)
         {
-            await session.Client.SendPacket(ItemGetPacketWriter.Failed(picked.Result));
+            await session.Client.SendPacket(picked.Roomless
+                ? ItemGetPacketWriter.NoRoom()
+                : ItemGetPacketWriter.Failed(ItemGetPacketWriter.ResultError));
             return;
         }
 
@@ -202,14 +221,60 @@ public class LootPacketCoordinator(
             sessionManager.Regions.RemoveBundle(bundle.BundleId);
     }
 
+    private async Task ShareCoinsAsync(PartyGroup party, LootBundle bundle, byte zoneId, int itemId, int coins)
+    {
+        var members = new List<UserSession>();
+        var levelSum = 0;
+        for (var index = 0; index < PartyGroup.MaxMembers; index++)
+        {
+            if (party.MemberIds[index] < 0)
+                continue;
+            var member = sessionManager.GetByCharacterId(party.MemberIds[index]);
+            if (member == null)
+                continue;
+            levelSum += member.Level;
+            members.Add(member);
+        }
+
+        if (levelSum <= 0)
+            return;
+
+        foreach (var member in members)
+        {
+            if (member.Hp <= 0 || member.ZoneId != zoneId
+                || !Reach.Within(member, bundle.X, bundle.Z, PartyCoinRange))
+                continue;
+
+            var share = (long)coins * member.Level / levelSum;
+            var newMoney = member.WithLock(s => s.Money = Coins.Credit(s.Money, BoostedCoins(s, share)));
+            await member.Client.SendPacket(ItemGetPacketWriter.PartyCoins(bundle.BundleId, itemId, newMoney));
+        }
+    }
+
+    private long BoostedCoins(UserSession session, long coins)
+    {
+        var premiumPercent = gameDataService.GetPremiumProperty(session.PremiumType, PremiumPropertyType.Noah);
+        if (premiumPercent > 0)
+            coins = coins * (PercentBase + premiumPercent) / PercentBase;
+
+        var kingPercent = kingEventState.GetNoahBonus(session.Nation);
+        if (kingPercent > 0)
+            coins = coins * (PercentBase + kingPercent) / PercentBase;
+
+        if (session.Stats.ItemCoinBonusPercent > 0)
+            coins = coins * (PercentBase + session.Stats.ItemCoinBonusPercent) / PercentBase;
+
+        return coins;
+    }
+
     private static async Task SendItemGetErrorAsync(UserSession session)
     {
         var result = ItemGetPacketWriter.Failed(ItemGetPacketWriter.ResultError);
         await session.Client.SendPacket(result);
     }
 
-    private readonly record struct Pickup(byte Result, int Index, ushort Count, int Money)
+    private readonly record struct Pickup(bool Picked, bool Roomless, int Index, ushort Count, int Money)
     {
-        public static Pickup Refused(byte result) => new(result, ItemTransfer.NoSlot, 0, 0);
+        public static Pickup Refused(bool roomless) => new(false, roomless, ItemTransfer.NoSlot, 0, 0);
     }
 }

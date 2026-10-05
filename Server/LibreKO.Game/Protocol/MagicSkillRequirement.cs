@@ -25,6 +25,15 @@ public static class MagicSkillRequirement
     private const int BeginnerTier = 0;
     private const int NoviceTier = 1;
     private const int MasterTier = 2;
+    private const int CommandTreeDigit = 9;
+    private const int NationBuffBand = 1000;
+    private const int FirstNationBuffLine = 1;
+    private const int LastNationBuffLine = 5;
+
+    public const int NoNationRole = 0;
+    public const int NationRoleFirstBand = 1;
+
+    private static readonly HashSet<int> CommandForms = [20007, 20008, 31501, 31502, 31503, 31504, 31505, 31506, 31507];
 
     public static int MasteryTreeOf(int skillTree)
     {
@@ -60,6 +69,24 @@ public static class MagicSkillRequirement
     }
 
     public static short OwnerClassOf(MagicData magic) => (short)(magic.Id / SkillIdsPerClass);
+
+    public static bool IsGranted(MagicData magic, int transformId, int nationRole = NoNationRole, int nationLine = 0)
+    {
+        var tree = magic.Skill;
+        if (tree is >= NationBuffFirstTree and < NationBuffEndTree)
+        {
+            if (nationRole == NoNationRole)
+                return false;
+            if (nationRole == NationRoleFirstBand)
+                return tree < NationBuffFirstTree + NationBuffBand;
+            if (nationLine is < FirstNationBuffLine or > LastNationBuffLine)
+                return true;
+            var band = NationBuffFirstTree + nationLine * NationBuffBand;
+            return tree >= band && tree < band + NationBuffBand;
+        }
+
+        return tree % 10 != CommandTreeDigit || CommandForms.Contains(transformId);
+    }
 
     public static string Describe(MagicData magic)
     {

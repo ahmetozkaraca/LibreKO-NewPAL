@@ -8,6 +8,7 @@ namespace LibreKO.Game.Configuration;
 public class GameServerSettings : IConnectionLimitsOwner
 {
     public const string SectionName = "GameServer";
+    public const int DefaultBotSimControlPort = 15990;
 
     public string BindHost { get; set; } = "*";
 
@@ -21,6 +22,7 @@ public class GameServerSettings : IConnectionLimitsOwner
     public string MapDirectory { get; set; } = "Map";
     public string QuestsDirectory { get; set; } = "Quests";
     public string? QuestManifest { get; set; }
+    public int BotSimControlPort { get; set; } = DefaultBotSimControlPort;
     public WelcomeSettings Welcome { get; set; } = new();
     [ValidateObjectMembers]
     public PlayerSettings Player { get; set; } = new();
@@ -201,7 +203,5 @@ public class EventSettings
 
     public int[] ChaosStartHours { get; set; } = [];
 
-    public int[] BorderDefenseWarStartHours { get; set; } = [];
-
-    public int[] JuraidMountainStartHours { get; set; } = [];
+    public bool UseLocalTimeForSchedules { get; set; } = false;
 }

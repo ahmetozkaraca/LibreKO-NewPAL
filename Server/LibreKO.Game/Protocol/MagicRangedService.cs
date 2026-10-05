@@ -31,7 +31,7 @@ public class MagicRangedService(
                 return;
             }
 
-            var damage = CalculateRangedDamage(
+            var damage = target.BlockPhysical ? 0 : CalculateRangedDamage(
                 caster,
                 type2Data,
                 target.Stats.TotalAc,
@@ -45,6 +45,7 @@ public class MagicRangedService(
             finalDamage = outcome.Dealt;
             if (outcome.Dealt > 0)
             {
+                target.MarkCombat();
                 await combatLifecycleService.SendHpChangeAsync(target);
                 await combatLifecycleService.SendPlayerTargetHpAsync(caster, target, outcome.Dealt);
             }
@@ -77,7 +78,7 @@ public class MagicRangedService(
             var damage = CalculateRangedDamage(
                 caster,
                 type2Data,
-                npcTarget.Ac,
+                npcTarget.TotalAc,
                 Math.Max(1f, npcTarget.EvadeRate),
                 isPlayerTarget: false);
             var outcome = npcTarget.ApplyDamage(

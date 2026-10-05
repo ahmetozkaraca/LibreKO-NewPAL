@@ -31,6 +31,32 @@ public class ItemTransferRuleTests : EconomyTestBase
     private const ushort Held = 7;
     private const ushort ArrivedMeanwhile = 3;
     private const int HomeSlots = 4;
+    private const int FamiliarLink = 42;
+
+    [Fact]
+    public void MovingAndSwappingKeepTheFamiliarLink()
+    {
+        var linked = new ItemSlot { ItemId = Sword, Count = 1, Durability = SwordDuration, UniqueId = FamiliarLink };
+        var empty = new ItemSlot();
+        var other = new ItemSlot { ItemId = Arrow, Count = Held };
+
+        ItemTransfer.Move(linked, empty);
+        ItemTransfer.Swap(empty, other);
+
+        other.UniqueId.Should().Be(FamiliarLink);
+        empty.UniqueId.Should().Be(ItemStack.Unlinked);
+        empty.ItemId.Should().Be(Arrow);
+    }
+
+    [Fact]
+    public void AFamiliarLinkedItemNeverLeavesItsOwnerOrEntersTheVault()
+    {
+        var linked = new ItemSlot { ItemId = Sword, Count = 1, UniqueId = FamiliarLink };
+        var data = new ItemData { Num = Sword };
+
+        ItemTransfer.CanLeaveOwner(linked, data).Should().BeFalse();
+        ItemTransfer.CanEnterAccountVault(linked, data).Should().BeFalse();
+    }
 
     [Fact]
     public async Task ARentedItemCannotBeSealedIntoAPermanentOne()

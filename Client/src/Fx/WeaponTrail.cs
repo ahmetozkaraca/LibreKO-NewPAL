@@ -1,5 +1,6 @@
 ﻿using Godot;
 using System.Collections.Generic;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -19,7 +20,9 @@ public partial class WeaponTrail : Node3D, IFxCapped
 
     private static readonly List<WeaponTrail> Live = new();
     private static readonly FxCapList Cap = new();
-    private static StandardMaterial3D? _material;
+    private const int TrailRenderFlags = FxPartDef.RfAlphaBlending | FxPartDef.RfDoubleSided | FxPartDef.RfNotZWrite;
+    private const int TrailLayers = 1;
+    private static ShaderMaterial? _material;
 
     private Node3D _body = null!;
     private Skeleton3D _skel = null!;
@@ -80,6 +83,7 @@ public partial class WeaponTrail : Node3D, IFxCapped
         {
             Mesh = t._mesh,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Layers = FxShading.LayerBit,
             CustomAabb = new Aabb(-Vector3.One * BoundsReach, Vector3.One * BoundsReach * 2f),
         };
         t.AddChild(t._mi);
@@ -135,6 +139,7 @@ public partial class WeaponTrail : Node3D, IFxCapped
         Live.Remove(this);
         Cap.Remove(this);
         _active = false;
+        SetShown(false);
     }
 
     public override void _Notification(int what)
@@ -204,6 +209,7 @@ public partial class WeaponTrail : Node3D, IFxCapped
         if (_shown == shown) return;
         _shown = shown;
         Visible = shown;
+        FxLayer.Users += shown ? 1 : -1;
     }
 
     private void Push(double at, Vector3 a, Vector3 b)
@@ -253,20 +259,12 @@ public partial class WeaponTrail : Node3D, IFxCapped
         FxMeshUpload.Positions(_mesh, _verts, ref _bytes);
     }
 
-    private static StandardMaterial3D? SharedMaterial()
+    private static ShaderMaterial? SharedMaterial()
     {
         if (_material != null) return _material;
         if (!ResourceLoader.Exists(TexturePath)) return null;
-        return _material = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            BlendMode = BaseMaterial3D.BlendModeEnum.Add,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-            VertexColorUseAsAlbedo = true,
-            AlbedoTexture = ResourceLoader.Load<Texture2D>(TexturePath),
-            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
-            DisableReceiveShadows = true,
-        };
+        return _material = FxShading.SurfaceMaterial(TrailRenderFlags,
+            FxBlendMath.Pack(FxBlendMath.SrcAlpha, FxBlendMath.One, true, TrailLayers),
+            ResourceLoader.Load<Texture2D>(TexturePath));
     }
 }

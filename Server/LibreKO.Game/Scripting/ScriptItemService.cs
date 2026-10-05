@@ -19,6 +19,7 @@ public class ScriptItemService(
     QuestScriptContext context)
 {
     private const ushort MaxItemCount = 9999;
+    public const string InventoryFullReason = "Your inventory is full.";
 
     public bool HasCoins(int _uid, int amount) => session.Money >= amount;
 
@@ -125,7 +126,7 @@ public class ScriptItemService(
         var slotIndex = session.FindSlotForItem(itemId, gameData, (ushort)Math.Min(count, ushort.MaxValue));
         if (slotIndex < 0)
         {
-            context.FailAction("You need a free inventory slot for the reward.");
+            context.FailAction(InventoryFullReason);
             return false;
         }
 
@@ -144,9 +145,6 @@ public class ScriptItemService(
         slot.Count = (ushort)Math.Min(MaxItemCount, slot.Count + count);
         slot.Durability = itemData.Duration;
         slot.ExpireInHours(rentalHours, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-
-        if (itemData.Kind == 255)
-            slot.Count = (ushort)Math.Min(MaxItemCount, itemData.Duration);
 
         QueueStackChange((byte)slotIndex, slot.ItemId, slot.Count, slot.Durability, isNewItem);
         QueueWeightChange();
@@ -174,7 +172,7 @@ public class ScriptItemService(
         {
             if (session.Money < count)
             {
-                context.FailAction("You do not have enough coins.");
+                context.FailAction("You do not have enough gold.");
                 return false;
             }
 
@@ -193,12 +191,13 @@ public class ScriptItemService(
             if (slot.ItemId != itemId)
                 continue;
 
-            if (itemData.Kind == 255 && slot.Durability > 0)
+            if (itemData.IsChargeItem && slot.Durability > 0)
             {
                 var taken = Math.Min(slot.Durability, remaining);
                 slot.Durability -= (short)taken;
-                slot.Count = (ushort)Math.Max(0, (int)slot.Durability);
                 remaining -= taken;
+                if (slot.Durability <= 0)
+                    slot.Count = 0;
             }
             else
             {
@@ -247,7 +246,7 @@ public class ScriptItemService(
 
         if (amount > session.Money)
         {
-            context.FailAction("You do not have enough coins.");
+            context.FailAction("You do not have enough gold.");
             return;
         }
 
@@ -335,7 +334,7 @@ public class ScriptItemService(
                 InventoryConstants.ItemQuestCount or InventoryConstants.ItemLadderPoint => session.Loyalty,
                 _ => session.Inventory.Skip(InventoryConstants.InventoryStart)
                     .Where(slot => slot.ItemId == group.Key)
-                    .Sum(slot => gameData.GetItem(group.Key)?.Kind == 255 && slot.Durability > 0
+                    .Sum(slot => gameData.GetItem(group.Key) is { IsChargeItem: true } && slot.Durability > 0
                         ? (long)slot.Durability : slot.Count)
             };
             if (available < total || (group.Key is not (InventoryConstants.ItemGold
@@ -399,9 +398,7 @@ public class ScriptItemService(
         if (itemId <= 0 || hours <= 0 || !CheckExistItem(0, itemId, 1) || !RobItem(0, itemId, 1))
             return false;
 
-        var now = DateTime.UtcNow;
-        var standing = session.GenieExpiry > now ? session.GenieExpiry!.Value : now;
-        session.GenieExpiry = standing.AddHours(hours);
+        session.GenieTime.AddSeconds(hours * 3600.0);
         return true;
     }
 
@@ -774,7 +771,11 @@ public class ScriptItemService(
         foreach (var (itemId, count) in rewards)
         {
             if (TryInsertItem(snapshot, itemId, count, applyChanges: true) < 0)
+            {
+                if (count > 0 && gameData.GetItem(itemId) is not null)
+                    context.FailAction(InventoryFullReason);
                 return false;
+            }
         }
 
         return true;
@@ -839,12 +840,8 @@ public class ScriptItemService(
 
     private void QueueStackChange(byte position, int itemId, ushort count, short durability, bool isNewItem = false)
     {
-        var normalizedPos = position >= InventoryConstants.InventoryStart
-            ? (byte)(position - InventoryConstants.InventoryStart)
-            : position;
-
         var packet = new ItemCountChangePacketWriter()
-            .Add(normalizedPos, itemId, count, durability, isNewItem)
+            .Add(position, itemId, count, durability, isNewItem)
             .Build();
         queuedPackets.Add(packet);
     }

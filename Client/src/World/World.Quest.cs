@@ -97,7 +97,7 @@ public partial class World
     private void OnQuestRewardRefused(QuestRewardRefusal reason) => CombatNotice(reason switch
     {
         QuestRewardRefusal.WeightExceeded => "You are carrying too much to take the reward.",
-        QuestRewardRefusal.CoinsExceeded => "You are carrying too many coins to take the reward.",
+        QuestRewardRefusal.CoinsExceeded => "You are carrying too much gold to take the reward.",
         _ => "Your inventory is full.",
     });
 
@@ -518,9 +518,12 @@ public partial class World
             _questObjectiveBox.AddChild(QuestObjectiveRow(
                 $"{ItemData.DisplayName(want.ItemId)} {Mathf.Min(Inv.CountOf(want.ItemId), want.Count)}/{want.Count}"));
         if (_questObjectiveBox.GetChildCount() == 0)
-            _questObjectiveBox.AddChild(QuestObjectiveRow(state == QuestStateReadyToTurnIn
-                ? "Ready to turn in"
-                : QuestTalkToLine(questId, state)));
+            _questObjectiveBox.AddChild(QuestObjectiveRow(state switch
+            {
+                QuestStateReadyToTurnIn => "Ready to turn in",
+                QuestStateCompleted => "You have finished this quest.",
+                _ => QuestTalkToLine(questId, state),
+            }));
 
         foreach (var c in _questRewardBox.Kids()) { _questRewardBox.RemoveChild(c); c.QueueFree(); }
         foreach (var reward in QuestRewards(questId))
@@ -541,7 +544,7 @@ public partial class World
         var npcs = _questViews.TryGetValue(questId, out var view)
             ? new[] { view.NpcId } : QuestData.NpcsForState(questId, state);
         if (npcs.Length == 0) return "See the quest text";
-        string who = GameData.I != null ? GameData.I.NpcName(npcs[0], true) : $"#{npcs[0]}";
+        string who = NpcDisplayName(npcs[0]);
         return state == 0 ? $"Ask {who} for this quest" : $"Report to {who}";
     }
 
@@ -600,6 +603,7 @@ public partial class World
     {
         _trackerLayer = new CanvasLayer { Layer = 65 };
         AddChild(_trackerLayer);
+        PluginHudSeam(_trackerLayer, LibreKO.Plugins.HudPart.QuestTracker);
         _trackerPanel = new PanelContainer
         {
             Visible = false,
@@ -620,12 +624,8 @@ public partial class World
         RefreshTracker();
     }
 
-    private void RefreshTracker()
+    private List<QuestEntry> TrackedQuests()
     {
-        if (_trackerBox == null) return;
-        foreach (var c in _trackerBox.Kids()) c.QueueFree();
-        string selfName = Net.I.LastEnter.Name ?? "";
-
         var active = new List<QuestEntry>();
         foreach (var q in _quests)
         {
@@ -634,6 +634,31 @@ public partial class World
             if (_questTracked.Count > 0 && !_questTracked.Contains(q.QuestId)) continue;
             active.Add(q);
         }
+        return active;
+    }
+
+    private List<LibreKO.Plugins.GameQuestTrack> TrackedQuestsForPlugins()
+    {
+        string selfName = Net.I.LastEnter.Name ?? "";
+        var list = new List<LibreKO.Plugins.GameQuestTrack>();
+        foreach (var q in TrackedQuests())
+        {
+            bool done = q.State == QuestStateReadyToTurnIn;
+            var lines = done ? new List<string> { "Ready to turn in" } : KillProgressLines(q.QuestId);
+            if (lines.Count == 0) lines.Add(ShortObjective(q.QuestId, selfName));
+            list.Add(new LibreKO.Plugins.GameQuestTrack(q.QuestId, QuestName(q.QuestId, selfName), done, lines));
+        }
+        return list;
+    }
+
+    private void RefreshTracker()
+    {
+        PluginNotifyQuests();
+        if (_trackerBox == null) return;
+        foreach (var c in _trackerBox.Kids()) c.QueueFree();
+        string selfName = Net.I.LastEnter.Name ?? "";
+
+        var active = TrackedQuests();
 
         ReportQuestProgress();
 
@@ -720,7 +745,7 @@ public partial class World
     }
 
     private static string NpcDisplayName(int npcId) =>
-        GameData.I != null ? GameData.I.NpcName(npcId, true) : $"#{npcId}";
+        GameData.I != null ? GameData.I.TalkNpcName(npcId) : $"#{npcId}";
 
     private static string Clip(string text)
     {

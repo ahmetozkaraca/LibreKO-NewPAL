@@ -79,7 +79,7 @@ public partial class World
 
     private void BuildMerchantMenu()
     {
-        _merchantMenu = new HudWindow("merchantmenu", "Merchant", new Vector2(260, 150)) { Visible = false };
+        _merchantMenu = new HudWindow("merchantmenu", "Merchant") { Visible = false };
         _merchantMenu.Closed += CloseMerchantMenu;
         _mctLayer.AddChild(_merchantMenu);
 
@@ -104,7 +104,7 @@ public partial class World
 
     private void BuildSellStallPanel()
     {
-        _sellStallPanel = new HudWindow("sellstall", "Selling Merchant", new Vector2(120, 70)) { Visible = false };
+        _sellStallPanel = new HudWindow("sellstall", "Selling Merchant") { Visible = false };
         _sellStallPanel.Closed += CloseSellStall;
         _mctLayer.AddChild(_sellStallPanel);
 
@@ -160,7 +160,7 @@ public partial class World
 
     private void BuildShopPanel()
     {
-        _shopPanel = new HudWindow("shop", "Shop", new Vector2(420, 110)) { Visible = false };
+        _shopPanel = new HudWindow("shop", "Shop") { Visible = false };
         _shopPanel.Closed += CloseShop;
         _mctLayer.AddChild(_shopPanel);
 
@@ -168,7 +168,7 @@ public partial class World
         root.AddThemeConstantOverride("separation", 8);
 
         root.AddChild(UiTheme.SectionTitle("For sale"));
-        _shopCells = BuildMerchantGrid(root, StallSlots, StallColumns, null,
+        _shopCells = BuildMerchantGrid(root, StallSlots, StallColumns, BuyFromStall,
             dragKey: "shopFrom");
 
         var money = UiTheme.Section();
@@ -263,6 +263,9 @@ public partial class World
         foreach (var slot in _myStall) if (!slot.IsEmpty) staged++;
         if (staged == 0) { SetSellStatus("Put at least one item on the stall.", true); return; }
 
+        _sellStallShown = false;
+        _sellStallPanel.Visible = false;
+        HideItemTooltip();
         Net.I.SendMerchantBeginSell(_sellAdvert.Text.Trim());
     }
 
@@ -354,6 +357,8 @@ public partial class World
         if (!ok)
         {
             SetSellStatus("The shop could not be opened.", true);
+            _sellStallShown = true;
+            _sellStallPanel.Visible = true;
             return;
         }
 
@@ -379,23 +384,35 @@ public partial class World
         _merchantAdverts.Remove(charId);
         RemoveStall(charId);
         if (_shopShown && _shopTargetId == charId) CloseShop();
-        if (charId == _myId) SetMerchantLock(false);
+        if (charId == _myId)
+        {
+            SetMerchantLock(false);
+            if (_sellStallShown)
+            {
+                _sellStallShown = false;
+                _sellStallPanel.Visible = false;
+                HideItemTooltip();
+            }
+            for (int i = 0; i < _myStall.Length; i++) { _myStall[i] = default; _myStallSrc[i] = -1; }
+        }
+    }
+
+    private bool HasNearbyMerchantStall()
+    {
+        if (!_worldReady || _self == null || _selfDead || _stalls.Count == 0) return false;
+        foreach (var (id, ent) in _ents)
+        {
+            if (id == _myId || ent.IsNpc || ent.Dead) continue;
+            if (!_stalls.ContainsKey(id)) continue;
+            if (FlatDistance(_self.Position, ent.Pos) <= TradeRange)
+                return true;
+        }
+        return false;
     }
 
     private bool TryBrowseNearestMerchant()
     {
-        int bestId = -1;
-        float bestDistance = TradeRange;
-        foreach (var (id, ent) in _ents)
-        {
-            if (ent.IsNpc || ent.Dead || id == _myId) continue;
-            if (!_stalls.ContainsKey(id)) continue;
-            float distance = ent.Pos.DistanceTo(_self.Position);
-            if (distance >= bestDistance) continue;
-            bestDistance = distance;
-            bestId = id;
-        }
-        if (bestId < 0) return false;
+        if (!TryFindInteractionPlayer(true, out int bestId, out _)) return false;
 
         if (_stalls[bestId].IsBuying) Net.I.SendBuyMerchantList(bestId);
         else Net.I.SendMerchantList(bestId);
@@ -458,7 +475,12 @@ public partial class World
         var def = ItemData.Get(item.ItemId);
         bool countable = def != null && def.Countable != 0 && most > 1;
 
-        AskTrade(StallSlot(item), "Buy from this shop", item.Price, most, countable,
+        string itemName = ItemData.DisplayName(item.ItemId);
+        string hint = countable
+            ? $"Buy {itemName} for {Money(item.Price)} each?"
+            : $"Buy {itemName} for {Money(item.Price)}?";
+
+        AskTrade(StallSlot(item), hint, item.Price, most, countable,
             (count, _) =>
             {
                 int buyerSlot = Inv.FirstFreeGridSlot();

@@ -33,6 +33,9 @@ public class ItemExpiryService(
     {
         foreach (var session in sessionManager.GetAll())
         {
+            if (session.IsBot)
+                continue;
+
             var cleared = session.WithLock(s =>
             {
                 ItemExpiry.Sweep(s.Warehouse, nowUnixSeconds);

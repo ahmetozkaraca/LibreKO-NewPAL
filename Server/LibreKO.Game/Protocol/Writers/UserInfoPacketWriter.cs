@@ -1,5 +1,6 @@
-using LibreKO.Common.Domain.Entities.GameData;
+﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.World;
 
 namespace LibreKO.Game.Protocol.Writers;
 
@@ -19,7 +20,6 @@ public sealed class UserInfoPacketWriter
     public const short NoMarkVersion = -1;
     public const byte AuthorityPlayer = 1;
     public const byte AuthorityGameMaster = 0;
-    public const byte NoKnightsRank = 0xFF;
     public const int NoTransform = 0;
 
     public readonly record struct ClanState(
@@ -27,6 +27,7 @@ public sealed class UserInfoPacketWriter
         string Name,
         byte Grade,
         byte Ranking,
+        short MarkVersion,
         short CapeId,
         byte CapeR,
         byte CapeG,
@@ -54,12 +55,13 @@ public sealed class UserInfoPacketWriter
         bool NeedParty,
         bool IsGameMaster,
         bool IsPartyLeader,
-        bool IsInvisible,
+        byte Invisibility,
         short Direction,
         ushort ZoneId,
         bool IsHidingHelmet,
         short DisplayTitleId,
-        IReadOnlyList<VisualItem> Visuals);
+        IReadOnlyList<VisualItem> Visuals,
+        NationRanks? Ranks = null);
 
     public static void WriteRecord(Packet packet, UserState user)
     {
@@ -77,7 +79,7 @@ public sealed class UserInfoPacketWriter
             packet.WriteSByteString(clan.Name);
             packet.WriteByte(clan.Grade);
             packet.WriteByte(clan.Ranking);
-            packet.WriteShort(NoMarkVersion);
+            packet.WriteShort(clan.MarkVersion);
             packet.WriteShort(clan.CapeId);
             packet.WriteByte(clan.CapeR);
             packet.WriteByte(clan.CapeG);
@@ -109,7 +111,7 @@ public sealed class UserInfoPacketWriter
         packet.WriteByte(user.NeedParty ? (byte)1 : (byte)0);
         packet.WriteByte(user.IsGameMaster ? AuthorityGameMaster : AuthorityPlayer);
         packet.WriteByte(user.IsPartyLeader ? (byte)1 : (byte)0);
-        packet.WriteByte(user.IsInvisible ? (byte)1 : (byte)0);
+        packet.WriteByte(user.Invisibility);
         packet.WriteByte(0);
         packet.WriteByte(0);
         packet.WriteByte(0);
@@ -117,8 +119,9 @@ public sealed class UserInfoPacketWriter
         packet.WriteByte(0);
         packet.WriteByte(0);
         packet.WriteShort(0);
-        packet.WriteByte(NoKnightsRank);
-        packet.WriteByte(NoKnightsRank);
+        var ranks = (user.Ranks ?? NationRanks.None).Shown;
+        packet.WriteByte(ranks.Knights);
+        packet.WriteByte(ranks.Personal);
 
         foreach (var visual in user.Visuals)
         {

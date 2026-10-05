@@ -13,6 +13,8 @@ public class GameDataService(IServiceScopeFactory scopeFactory, ILogger<GameData
     private readonly SemaphoreSlim _loadLock = new(1, 1);
 
     public IReadOnlyDictionary<byte, long> LevelUpTable { get; private set; } = new Dictionary<byte, long>();
+    public IReadOnlyDictionary<byte, PetLevelData> PetLevelTable { get; private set; } = new Dictionary<byte, PetLevelData>();
+    public ILookup<int, PetTransformData> PetTransformsByMaterial { get; private set; } = Enumerable.Empty<PetTransformData>().ToLookup(x => x.Material);
     public IReadOnlyDictionary<short, CoefficientData> CoefficientTable { get; private set; } = new Dictionary<short, CoefficientData>();
     public IReadOnlyDictionary<short, StartPositionData> StartPositionTable { get; private set; } = new Dictionary<short, StartPositionData>();
     public IReadOnlyDictionary<int, ItemData> ItemTable { get; private set; } = new Dictionary<int, ItemData>();
@@ -62,6 +64,8 @@ public class GameDataService(IServiceScopeFactory scopeFactory, ILogger<GameData
     public ILookup<int, RewardQuestItemData> RewardQuestItemsByQuest { get; private set; } = Enumerable.Empty<RewardQuestItemData>().ToLookup(x => x.QuestId);
     public ILookup<int, RewardQuestRewardData> RewardQuestRewardsByQuest { get; private set; } = Enumerable.Empty<RewardQuestRewardData>().ToLookup(x => x.QuestId);
     public ILookup<PrizePool, RewardPrizeData> RewardPrizesByPool { get; private set; } = Enumerable.Empty<RewardPrizeData>().ToLookup(x => x.Pool);
+    public IReadOnlyList<TempleEventScheduleData> TempleEventSchedules { get; private set; } = [];
+    public IReadOnlyList<TempleEventRewardData> TempleEventRewards { get; private set; } = [];
     public ILookup<int, ItemOpData> ItemOpsByItemId { get; private set; } = Enumerable.Empty<ItemOpData>().ToLookup(x => x.ItemId);
     public IReadOnlyDictionary<int, string> ServerResourceTable { get; private set; } = new Dictionary<int, string>();
     public IReadOnlyDictionary<byte, PremiumItemData> PremiumItemTable { get; private set; } = new Dictionary<byte, PremiumItemData>();
@@ -251,6 +255,9 @@ public class GameDataService(IServiceScopeFactory scopeFactory, ILogger<GameData
 
             LevelUpTable = await LoadDictionaryAsync(db.LevelUp, x => x.Level, x => x.Exp, "level-up entries", cancellationToken);
             WarnOnIncompleteLevelTable();
+            PetLevelTable = await LoadDictionaryAsync(db.PetLevels, x => x.Level, "pet level entries", cancellationToken);
+            var petTransforms = await LoadListAsync(db.PetTransforms, "pet transform entries", cancellationToken);
+            PetTransformsByMaterial = petTransforms.ToLookup(x => x.Material);
             CoefficientTable = await LoadDictionaryAsync(db.Coefficients, x => x.ClassId, "coefficient entries", cancellationToken);
             StartPositionTable = await LoadDictionaryAsync(db.StartPositions, x => x.ZoneId, "start position entries", cancellationToken);
             ItemTable = await LoadDictionaryAsync(db.Items, x => x.Num, "item entries", cancellationToken);
@@ -338,6 +345,8 @@ public class GameDataService(IServiceScopeFactory scopeFactory, ILogger<GameData
             RewardQuestItemsByQuest = await LoadLookupAsync(db.RewardQuestItems, x => x.QuestId, "reward quest item requirements", cancellationToken);
             RewardQuestRewardsByQuest = await LoadLookupAsync(db.RewardQuestRewards, x => x.QuestId, "reward quest rewards", cancellationToken);
             RewardPrizesByPool = await LoadLookupAsync(db.RewardPrizes, x => x.Pool, "reward prizes", cancellationToken);
+            TempleEventSchedules = await LoadListAsync(db.TempleEventSchedules.OrderBy(x => x.Id), "temple event schedules", cancellationToken);
+            TempleEventRewards = await LoadListAsync(db.TempleEventRewards.OrderBy(x => x.Id), "temple event rewards", cancellationToken);
             SiegeWarfare = await db.SiegeWarfare.AsNoTracking().OrderBy(x => x.CastleIndex).FirstOrDefaultAsync(cancellationToken);
             if (SiegeWarfare != null)
                 logger.LogInformation("Loaded siege warfare data (castle owner: clan {ClanId})", SiegeWarfare.MasterKnights);

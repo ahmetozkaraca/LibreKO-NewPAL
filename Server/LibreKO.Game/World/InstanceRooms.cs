@@ -7,14 +7,26 @@ using Microsoft.Extensions.Logging;
 
 namespace LibreKO.Game.World;
 
-public sealed class InstanceRoom(ushort id, byte zoneId, short set, DateTime expiresAt)
+public sealed class InstanceRoom(ushort id, byte zoneId, short set, DateTime expiresAt, bool endsOnBossKill = false)
 {
     public ushort Id { get; } = id;
     public byte ZoneId { get; } = zoneId;
     public short Set { get; } = set;
-    public DateTime ExpiresAt { get; } = expiresAt;
+    public DateTime ExpiresAt { get; private set; } = expiresAt;
+    public bool EndsOnBossKill { get; } = endsOnBossKill;
+    public bool Finishing { get; private set; }
     public ConcurrentDictionary<int, byte> Members { get; } = new();
     public List<NpcInstance> Npcs { get; } = [];
+
+    public bool Finish(DateTime closesAt)
+    {
+        if (Finishing || closesAt >= ExpiresAt)
+            return false;
+
+        Finishing = true;
+        ExpiresAt = closesAt;
+        return true;
+    }
 }
 
 public sealed class InstanceRoomRegistry(SessionManager sessionManager, ILogger<InstanceRoomRegistry> logger)
@@ -24,7 +36,7 @@ public sealed class InstanceRoomRegistry(SessionManager sessionManager, ILogger<
 
     public IEnumerable<InstanceRoom> Rooms => _rooms.Values;
 
-    public InstanceRoom Open(byte zoneId, short set, TimeSpan duration)
+    public InstanceRoom Open(byte zoneId, short set, TimeSpan duration, bool endsOnBossKill = false)
     {
         ushort id;
         do
@@ -32,7 +44,7 @@ public sealed class InstanceRoomRegistry(SessionManager sessionManager, ILogger<
             id = (ushort)(Interlocked.Increment(ref _nextRoom) & 0xFFFF);
         } while (id == 0 || _rooms.ContainsKey(id));
 
-        var room = new InstanceRoom(id, zoneId, set, DateTime.UtcNow + duration);
+        var room = new InstanceRoom(id, zoneId, set, DateTime.UtcNow + duration, endsOnBossKill);
         _rooms[id] = room;
         return room;
     }
@@ -95,6 +107,9 @@ public sealed class InstanceRoomRegistry(SessionManager sessionManager, ILogger<
 public interface IInstanceEntryService
 {
     Task EnterAsync(UserSession session, byte zoneId, short set, float x, float z);
+    Task EnterClanAsync(UserSession session, byte zoneId, short set, float x, float z);
+    Task EnterAloneAsync(UserSession session, byte zoneId, short set, float x, float z, bool endsOnBossKill);
+    void Populate(InstanceRoom room);
 }
 
 public sealed class InstanceEntryService(
@@ -105,17 +120,39 @@ public sealed class InstanceEntryService(
     InstanceRoomRegistry rooms,
     ILogger<InstanceEntryService> logger) : IInstanceEntryService
 {
-    public async Task EnterAsync(UserSession session, byte zoneId, short set, float x, float z)
+    public Task EnterAsync(UserSession session, byte zoneId, short set, float x, float z)
+    {
+        (byte ZoneId, float X, float Z)? returnPoint = (session.ZoneId, session.X, session.Z);
+        return OpenAsync(session, Participants(session), zoneId, set, x, z, _ => returnPoint, endsOnBossKill: false);
+    }
+
+    public Task EnterAloneAsync(UserSession session, byte zoneId, short set, float x, float z, bool endsOnBossKill) =>
+        OpenAsync(session, [session], zoneId, set, x, z, _ => null, endsOnBossKill);
+
+    public Task EnterClanAsync(UserSession session, byte zoneId, short set, float x, float z)
+    {
+        if (session.KnightsId <= 0)
+        {
+            logger.LogInformation("{Name} is in no clan, so no clan room of zone {Zone} opens", session.Name, zoneId);
+            return Task.CompletedTask;
+        }
+
+        return OpenAsync(session, ClanMembers(session), zoneId, set, x, z,
+            member => (member.ZoneId, member.X, member.Z), endsOnBossKill: false);
+    }
+
+    private async Task OpenAsync(
+        UserSession session, IEnumerable<UserSession> members, byte zoneId, short set, float x, float z,
+        Func<UserSession, (byte ZoneId, float X, float Z)?> returnPoint, bool endsOnBossKill)
     {
         var duration = TimeSpan.FromMinutes(GameConstants.InstanceRoomMinutes);
-        var room = rooms.Open(zoneId, set, duration);
+        var room = rooms.Open(zoneId, set, duration, endsOnBossKill);
         Populate(room);
 
-        var returnPoint = (session.ZoneId, session.X, session.Z);
-        foreach (var member in Participants(session))
+        foreach (var member in members.ToList())
         {
             rooms.Join(room, member);
-            member.InstanceReturn = member.ZoneId == zoneId ? member.InstanceReturn : returnPoint;
+            member.InstanceReturn = member.ZoneId == zoneId ? member.InstanceReturn : returnPoint(member);
             await zoneTransition.ChangeZoneAsync(member, zoneId, x, z);
             await member.Client.SendPacket(ChatPacketWriter.SystemNotice((byte)member.Nation,
                 $"The dungeon closes in {GameConstants.InstanceRoomMinutes} minutes."));
@@ -123,6 +160,19 @@ public sealed class InstanceEntryService(
 
         logger.LogInformation("Instance room {Room}: zone {Zone} set {Set} opened by {Name} with {Count} monsters",
             room.Id, zoneId, set, session.Name, room.Npcs.Count);
+    }
+
+    private IEnumerable<UserSession> ClanMembers(UserSession session)
+    {
+        yield return session;
+        foreach (var member in sessionManager.GetAll())
+        {
+            if (member.CharacterId == session.CharacterId || member.KnightsId != session.KnightsId)
+                continue;
+            if (member.Room != 0 || member.IsWarping || ZoneRules.IsTempleEvent(member.ZoneId))
+                continue;
+            yield return member;
+        }
     }
 
     private IEnumerable<UserSession> Participants(UserSession session)
@@ -146,8 +196,9 @@ public sealed class InstanceEntryService(
         }
     }
 
-    private void Populate(InstanceRoom room)
+    public void Populate(InstanceRoom room)
     {
+        var nestLevel = MonsterStoneRules.FamilyLevel(room.ZoneId, room.Set);
         foreach (var pos in gameData.NpcPositions)
         {
             if (pos.ZoneId != room.ZoneId || pos.Room != room.Set)
@@ -166,6 +217,9 @@ public sealed class InstanceEntryService(
                 var npc = NpcInstance.FromData(npcData, pos, 0);
                 npc.Room = room.Id;
                 npc.RespawnType = NpcRespawnType.Never;
+                if (!npc.IsMonster && npc.IsNationOwned)
+                    npc.Nation = EntityNation.None;
+                NestBalance.Apply(npc, nestLevel, npcData.IsBoss);
                 aggression.Apply(npc);
                 var height = sessionManager.Maps?.GetHeight(npc.ZoneId, npc.X, npc.Z) ?? 0f;
                 npc.Y = height;

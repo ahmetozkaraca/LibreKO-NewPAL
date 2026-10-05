@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Protocol.Writers;
@@ -13,7 +13,7 @@ public class VisibilityWireTests
     private static NpcSpawnPacketWriter.NpcState Npc(short direction) => new(
         UniqueId: 9001, NpcId: 30200, IsMonster: false, ModelId: 30200, SellingGroup: 0,
         NpcType: 11, Size: 100, WeaponRight: 0, WeaponLeft: 0, Nation: 1, Level: 20,
-        X: 5430, Z: 3770, Y: 120, GateOpen: false, ObjectType: 0, Direction: direction);
+        X: 5430, Z: 3770, Y: 120, GateOpen: 0, ObjectType: 0, Direction: direction);
 
     private static Packet Record(short direction)
     {
@@ -62,7 +62,7 @@ public class VisibilityWireTests
             NoClanNationCode: 93, Level: 62, Race: 1, Class: 105,
             X: 5430, Z: 3770, Y: 120, Face: 2, Hair: 7,
             Pose: (byte)UserPoseState.Standing,
-            NeedParty: false, IsGameMaster: false, IsPartyLeader: false, IsInvisible: false,
+            NeedParty: false, IsGameMaster: false, IsPartyLeader: false, Invisibility: 0,
             Direction: 90, ZoneId: 21, IsHidingHelmet: false, DisplayTitleId: 0, Visuals: visuals));
 
         packet.ResetOffset();

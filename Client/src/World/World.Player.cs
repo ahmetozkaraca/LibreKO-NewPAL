@@ -36,6 +36,7 @@ public partial class World
 
     private float _myKoX, _myKoZ, _myKoY;
     private double _sendAccum;
+    private bool _moveSent;
     private float _lastSentHeading = float.NaN;
     private bool _running = true;
     private bool _isGm;
@@ -48,11 +49,12 @@ public partial class World
     private void HandleInput(double delta)
     {
         _movePressedEdge = false;
+        _walkPressedEdge = false;
         _walkKeyHeld = false;
 
-        if (_selfDead) { _selfMoving = false; return; }
+        if (_selfDead) { _selfMoving = false; _moveSent = false; return; }
         bool typing = GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit or SpinBox;
-        if (typing && !WhisperInputHasFocus()) { _selfMoving = false; return; }
+        if (typing && !WhisperInputHasFocus()) { _selfMoving = false; SendMoveStop(); return; }
 
         if (_selfSitting)
         {
@@ -61,6 +63,7 @@ public partial class World
                 _selfMoving = false;
                 _moveWish = Vector3.Zero;
                 if (_selfBody != null) _selfBody.Velocity = Vector3.Zero;
+                SendMoveStop();
                 return;
             }
             StandUp();
@@ -72,11 +75,15 @@ public partial class World
         _selfMoving = wish != Vector3.Zero;
         if (_selfMoving) CloseInteractionDialogs();
         if (wish == Vector3.Zero && !_turning)
+        {
+            SendMoveStop();
             return;
+        }
 
         wish = _moveWish;
         bool rooted = IsRootedByCast();
-        float speed = MotorRules.Speed(_selfMovingBackward, _running, MoveSpeedMultiplier(), GmSpeedHeld, rooted);
+        float speed = MotorRules.Speed(_selfMovingBackward, _running, MoveSpeedMultiplier(), GmSpeedHeld,
+                                       rooted || IsStunned());
 
         var wasAt = _self.Position;
         bool slid = false;
@@ -90,11 +97,13 @@ public partial class World
         var (koX, koZ) = WorldToKo(resolved);
         var grounded = GroundPos(koX, koZ, resolved.Y - _selfLift, _selfLift);
         float objY = ObjectFloorY(grounded, resolved.Y - _selfLift);
-        bool onObject = objY > grounded.Y;
+        bool onObject = objY > grounded.Y || (_zone == JuraidZone && objY > float.NegativeInfinity / 2f);
         if (onObject) grounded.Y = objY + _selfLift;
 
         bool mayOverlap = slid || onObject || MayHaveObjectFloor(koX, koZ);
-        var final = mayOverlap && CapsuleOverlaps(grounded) ? _lastFreePos : grounded;
+        var final = grounded;
+        if (mayOverlap && CapsuleOverlaps(grounded))
+            final = StepOffLedge(grounded, resolved.Y, out var ledge) ? ledge : _lastFreePos;
         _lastFreePos = final;
         if (_selfBody == null || final != resolved) _self.Position = final;
 
@@ -117,13 +126,38 @@ public partial class World
             _terrainMoveHeld = false;
         }
 
+        bool travelling = _selfMoving && speed > 0f;
         _sendAccum += delta;
-        if (_sendAccum >= 1.0 / SendHz)
+        if (!travelling && _moveSent)
         {
-            _sendAccum = 0;
-            Net.I.SendMove(koX, koZ, _myKoY, _selfMovingBackward ? -speed : speed);
+            SendMoveStop();
             SendHeadingIfChanged(koX, koZ);
         }
+        else if (_sendAccum >= 1.0 / SendHz)
+        {
+            _sendAccum = 0;
+            if (travelling)
+            {
+                Net.I.SendMove(koX, koZ, _myKoY, _selfMovingBackward ? -speed : speed,
+                               _moveSent ? Net.MoveEchoMove : Net.MoveEchoStart);
+                _moveSent = true;
+            }
+            SendHeadingIfChanged(koX, koZ);
+        }
+    }
+
+    private void SendMoveStop()
+    {
+        if (!_moveSent) return;
+        _moveSent = false;
+        _sendAccum = 0;
+        Net.I.SendMove(_myKoX, _myKoZ, _myKoY, 0f, Net.MoveEchoFinish);
+    }
+
+    private bool StepOffLedge(Vector3 below, float edgeY, out Vector3 ledge)
+    {
+        ledge = new Vector3(below.X, edgeY, below.Z);
+        return edgeY > below.Y + StepUp && !CapsuleOverlaps(ledge);
     }
 
     private void SendHeadingIfChanged(float koX, float koZ)
@@ -143,9 +177,16 @@ public partial class World
     {
         if (_self == null) return;
         var pos = GroundPos(koX, koZ, _self.Position.Y - _selfLift, _selfLift);
+        float objY = ObjectFloorY(pos, pos.Y - _selfLift);
+        if (objY > pos.Y || (_zone == JuraidZone && objY > float.NegativeInfinity / 2f)) pos.Y = objY + _selfLift;
         _self.Position = pos;
         _lastFreePos = pos;
         _myKoX = koX; _myKoZ = koZ; _myKoY = pos.Y - _selfLift;
+        if (Now() < _blinkWarpUntil)
+        {
+            _blinkWarpUntil = 0;
+            return;
+        }
         Fx.Spawn(Net.I.LastEnter.Nation == Nations.Karus ? "warp_ka" : "warp_el", _self, Vector3.Zero,
             oneShot: true);
         Audio.Play(Sfx.WarpZone, pos);

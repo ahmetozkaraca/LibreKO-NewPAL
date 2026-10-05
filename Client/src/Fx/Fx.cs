@@ -29,6 +29,10 @@ public static class Fx
 
     public static float AuthoredCentreY(string name) => FxLibrary.Definition(name)?.CentreY ?? 0f;
 
+    public static bool LoopsForever(string name) => FxLibrary.Definition(name)?.LoopsForever ?? false;
+
+    public static bool Has(string name) => FxLibrary.Definition(name) != null;
+
     public static string? NameForId(int fxId) => FxLibrary.NameForId(fxId);
 
     public static Node3D? Spawn(string name, Node parent, Vector3 pos, bool oneShot = false,
@@ -56,6 +60,18 @@ public static class Fx
             grade, sizeScale, forceAdditive: false, audience);
         root.PlaceDetached(scenario, world);
         return root;
+    }
+
+    public static void SetShown(Node node, bool shown)
+    {
+        if (node is Node3D visual) visual.Visible = shown;
+    }
+
+    public static void Free(Node? node)
+    {
+        if (node == null || !GodotObject.IsInstanceValid(node)) return;
+        if (node is Node3D fx) Recycle(fx);
+        else node.QueueFree();
     }
 
     public static void Recycle(Node3D node)
@@ -110,7 +126,7 @@ public static class Fx
 
     private static FxDefinition? Prepare(string name, FxGrade grade)
     {
-        if (ShuttingDown || grade == FxGrade.Skip) return null;
+        if (ShuttingDown || Perf.SkipFx || grade == FxGrade.Skip) return null;
         var def = FxLibrary.Definition(name);
         if (def == null)
         {

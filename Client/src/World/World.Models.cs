@@ -14,7 +14,12 @@ public partial class World
     internal static void AttachCharacterFxPlugs(Node3D body, string modelStem)
     {
         if (string.IsNullOrEmpty(modelStem)) return;
-        var plugs = FxPlugsOf(modelStem);
+        AttachFxPlugs(body, FxPlugRoot + modelStem + FxPlugExtension);
+    }
+
+    internal static void AttachFxPlugs(Node3D body, string path)
+    {
+        var plugs = FxPlugsAt(path);
         if (plugs.Length == 0) return;
 
         var skeleton = body.FindFirst<Skeleton3D>();
@@ -30,13 +35,12 @@ public partial class World
         }
     }
 
-    private static FxPlugDef[] FxPlugsOf(string modelStem)
+    private static FxPlugDef[] FxPlugsAt(string path)
     {
-        if (FxPlugCache.TryGetValue(modelStem, out var cached)) return cached;
-        string path = FxPlugRoot + modelStem + FxPlugExtension;
+        if (FxPlugCache.TryGetValue(path, out var cached)) return cached;
         using var file = Godot.FileAccess.FileExists(path) ? Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read) : null;
         var plugs = file == null ? System.Array.Empty<FxPlugDef>() : FxDefinitionParser.ParsePlugs(file.GetAsText());
-        FxPlugCache[modelStem] = plugs;
+        FxPlugCache[path] = plugs;
         return plugs;
     }
 
@@ -140,8 +144,9 @@ public partial class World
     {
         if (info.ObjectType == NpcTypes.ObjectType.MapObject) return System.Array.Empty<string>();
         _lookPaths.Clear();
-        if (BodyScenePath(info.IsNpc, info.IsNpc ? info.ModelId : info.Race) is { } body) _lookPaths.Add(body);
-        CollectLookPaths(_lookPaths, info.IsNpc, info.Race, info.Face, info.Hair, info.Gear, info.HelmetHidden,
+        bool npcLook = info.IsNpc && !IsStatue(info);
+        if (BodyScenePath(npcLook, npcLook ? info.ModelId : info.Race) is { } body) _lookPaths.Add(body);
+        CollectLookPaths(_lookPaths, npcLook, info.Race, info.Face, info.Hair, info.Gear, info.HelmetHidden,
                          info.NpcType, info.NpcId, info.ClanGrade);
         return _lookPaths.ToArray();
     }

@@ -1,4 +1,5 @@
 ﻿using Godot;
+using LibreKO.Domain;
 using Xunit;
 
 namespace LibreKO.Tests;
@@ -47,7 +48,6 @@ public class FxDefinitionTests
     {
         var p = Parsed().Parts[0];
 
-        Assert.True(p.Additive);
         Assert.Equal(2, p.DestBlend);
         Assert.Equal(new[] { "spark" }, p.Textures);
         Assert.Equal(10, p.NumParticles);
@@ -85,8 +85,8 @@ public class FxDefinitionTests
         Assert.Equal(3, b.FrameCount);
         Assert.True(b.FrameWrap);
         Assert.Equal(0.2f, b.BillboardSpin);
-        Assert.Equal(FxPartDef.MaxAdditiveBoost, b.AddBoost(additive: true));
-        Assert.Equal(1f, b.AddBoost(additive: false));
+        Assert.Equal(FxBlendMath.Pack(FxBlendMath.SrcAlpha, FxBlendMath.One, true, b.Num), b.BlendWord(true, b.BoardLayers));
+        Assert.Equal(FxBlendMath.Pack(b.SrcBlend, b.DestBlend, true, b.Num), b.BlendWord(false, b.BoardLayers));
         Assert.True(b.NoDepthTest);
         Assert.True(b.DoubleSided);
         var basis = b.KoMatrixBasis;
@@ -99,7 +99,7 @@ public class FxDefinitionTests
     {
         var g = Parsed().Parts[2];
 
-        Assert.False(g.Additive);
+        Assert.Equal(FxBlendMath.Pack(FxPartDef.DefaultSrcBlend, FxPartDef.DefaultDestBlend, true, 1), g.BlendWord(false, g.BoardLayers));
         Assert.Equal(Mathf.DegToRad(FxPartDef.AutoSpinDegrees), g.BillboardSpin, 5);
         Assert.True(g.MirroredQuarterUv);
         Assert.Equal(0.05f, g.Gap);
@@ -108,6 +108,45 @@ public class FxDefinitionTests
         Assert.Equal(2, g.AtlasRows);
         Assert.Equal(8, g.AtlasFrames);
         Assert.True(g.LiteSkips);
+    }
+
+    [Fact]
+    public void AnEndlessPartLoopsTheEffect()
+    {
+        var finite = FxDefinitionParser.Parse("""{"parts":[{"type":"BillBoard","tex":["a"],"life":0.5}]}""")!;
+
+        Assert.True(Parsed().LoopsForever);
+        Assert.False(finite.LoopsForever);
+    }
+
+    [Fact]
+    public void ParticleOrbitTurnsAgainstTheDescriptorRotation()
+    {
+        var def = FxDefinitionParser.Parse("""{"parts":[{"type":"Particles","tex":["x"],"ptRotVel":2.5}]}""")!;
+
+        Assert.Equal(-2.5f, def.Parts[0].OrbitRate);
+    }
+
+    [Fact]
+    public void MeshesWithoutRenderFlagsWriteDepth()
+    {
+        var def = FxDefinitionParser.Parse("""
+            {"parts":[{"type":"Mesh","meshRef":"a"},{"type":"Mesh","meshRef":"b","renderFlags":256}]}
+            """)!;
+
+        Assert.False(def.Parts[0].HasRenderFlags);
+        Assert.True(def.Parts[0].MeshWritesDepth);
+        Assert.True(def.Parts[1].HasRenderFlags);
+        Assert.False(def.Parts[1].MeshWritesDepth);
+    }
+
+    [Fact]
+    public void DefaultRenderFlagsBlend()
+    {
+        var def = FxDefinitionParser.Parse("""{"parts":[{"type":"Particles","tex":["x"]}]}""")!;
+
+        Assert.True(def.Parts[0].Blended);
+        Assert.False(def.Parts[0].WritesDepth);
     }
 
     [Fact]

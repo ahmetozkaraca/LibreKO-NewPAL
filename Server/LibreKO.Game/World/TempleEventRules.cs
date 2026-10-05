@@ -2,20 +2,17 @@
 
 namespace LibreKO.Game.World;
 
-public enum TempleEvent : byte
-{
-    None = 0,
-    Chaos = 1,
-    BorderDefenseWar = 2,
-    JuraidMountain = 3,
-}
-
 public static class TempleEventRules
 {
     public const int JoinWindowSeconds = 600;
+    public const byte DefaultCountdownMinutes = 10;
     public const int ChaosDurationSeconds = 1200;
     public const int BorderDefenseWarDurationSeconds = 1800;
     public const int JuraidMountainDurationSeconds = 2700;
+    public const byte JuraidMountainDefaultMinLevel = 40;
+    public const byte JuraidMountainDefaultMaxLevel = 83;
+    public const byte BorderDefenseWarDefaultMinLevel = 20;
+    public const byte BorderDefenseWarDefaultMaxLevel = 83;
 
     public const int ChaosPlayersPerRoom = 18;
     public const int StartMinuteOfHour = 0;

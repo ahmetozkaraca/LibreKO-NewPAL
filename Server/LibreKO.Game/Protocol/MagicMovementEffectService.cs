@@ -37,7 +37,8 @@ public class MagicMovementEffectService(
         {
             MagicWarpType.BindPoint => await WarpToBindPointAsync(caster, magic, charge),
             MagicWarpType.SummonInZone => await SummonToCasterAsync(caster, magic, targetId, charge),
-            MagicWarpType.MoveToTarget => await MoveToTargetAsync(caster, magic, targetId, charge),
+            MagicWarpType.MoveToTarget => await MoveToTargetAsync(caster, magic, type8Data, targetId, charge),
+            MagicWarpType.Blink => await BlinkAsync(caster, type8Data, data, charge),
             _ => await UnhandledAsync(warpType, skillId, caster, charge),
         };
 
@@ -116,6 +117,7 @@ public class MagicMovementEffectService(
             || target.ZoneId != caster.ZoneId
             || target.Nation != caster.Nation
             || !target.CanTeleport
+            || target.ActiveBuffs.Values.Any(b => b.BuffType == BuffType.FragmentOfManes && !b.IsExpired)
             || !IsSummonable(caster, magic, target)
             || !await charge.TryPayAsync())
             return false;
@@ -132,7 +134,8 @@ public class MagicMovementEffectService(
             _ => false,
         };
 
-    private async Task<bool> MoveToTargetAsync(UserSession caster, MagicData magic, int targetId, MagicCharge charge)
+    private async Task<bool> MoveToTargetAsync(
+        UserSession caster, MagicData magic, MagicType8Data type8Data, int targetId, MagicCharge charge)
     {
         var target = sessionManager.GetByCharacterId(targetId);
         if (target == null
@@ -141,6 +144,7 @@ public class MagicMovementEffectService(
             || target.Hp <= 0
             || target.ZoneId != caster.ZoneId
             || !MayMoveTo(caster, magic, target)
+            || !WithinWarpReach(caster, target.X, target.Z, type8Data)
             || !await charge.TryPayAsync())
             return false;
 
@@ -155,6 +159,41 @@ public class MagicMovementEffectService(
             SkillMoral.Enemy => PvpRules.CanAttackPlayer(caster, target) && stealthService.CanTarget(caster, target),
             _ => target.Nation == caster.Nation && !PvpRules.IsEnemy(caster, target),
         };
+
+    private static bool WithinWarpReach(UserSession caster, float x, float z, MagicType8Data type8Data)
+    {
+        if (type8Data.Radius <= 0)
+            return true;
+
+        float dx = x - caster.X, dz = z - caster.Z;
+        float reach = type8Data.Radius + BlinkReachSlack;
+        return dx * dx + dz * dz <= reach * reach;
+    }
+
+    private async Task<bool> BlinkAsync(UserSession caster, MagicType8Data type8Data, int[] data, MagicCharge charge)
+    {
+        if (data.Length <= BlinkZSlot || !caster.CanTeleport)
+            return false;
+
+        var tenthsX = unchecked((ushort)data[BlinkXSlot]);
+        var tenthsZ = unchecked((ushort)data[BlinkZSlot]);
+        float x = tenthsX / TenthsPerMetre, z = tenthsZ / TenthsPerMetre;
+        float dx = x - caster.X, dz = z - caster.Z;
+        float reach = type8Data.Radius + BlinkReachSlack;
+        if (dx * dx + dz * dz > reach * reach)
+            return false;
+
+        if (sessionManager.Maps?.IsValidPosition(caster.ZoneId, x, z) == false || !await charge.TryPayAsync())
+            return false;
+
+        await worldMovementService.WarpAsync(caster, tenthsX, tenthsZ);
+        return true;
+    }
+
+    private const int BlinkXSlot = 0;
+    private const int BlinkZSlot = 2;
+    private const float BlinkReachSlack = 2f;
+    private const float TenthsPerMetre = 10f;
 
     private const byte ObjectEventAlive = 1;
 

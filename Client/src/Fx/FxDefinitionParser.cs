@@ -7,7 +7,7 @@ namespace LibreKO;
 public static class FxDefinitionParser
 {
     private const int GatherEmitType = 2;
-    private const string AdditiveBlend = "add";
+    private const string RenderFlagsKey = "renderFlags";
     private const float MinPlugScale = 0.0001f;
     private const int NoBone = -1;
 
@@ -160,10 +160,10 @@ public static class FxDefinitionParser
                 "Mesh" => FxPartKind.Mesh,
                 _ => FxPartKind.Unknown,
             },
-            Additive = Str(p, "blend") == AdditiveBlend,
             SrcBlend = Int(p, "srcBlend", FxPartDef.DefaultSrcBlend),
             DestBlend = Int(p, "destBlend", FxPartDef.DefaultDestBlend),
-            RenderFlags = Int(p, "renderFlags", FxPartDef.DefaultRenderFlags),
+            RenderFlags = Int(p, RenderFlagsKey, FxPartDef.DefaultRenderFlags),
+            HasRenderFlags = p.TryGetProperty(RenderFlagsKey, out var flags) && flags.ValueKind == JsonValueKind.Number,
             Textures = Strings(p, "tex"),
             FrameCount = Mathf.Max(1, Int(p, "frameCount", 1)),
             TexFps = Real(p, "texFPS"),
@@ -190,6 +190,7 @@ public static class FxDefinitionParser
             Spread = Real(p, "spread"),
             Speed = Real(p, "speed"),
             RollRate = Real(p, "rollRate"),
+            OrbitRate = -Real(p, "ptRotVel"),
             Gather = Int(p, "emitType", 0) == GatherEmitType,
             GatherPoint = Vec3(p, "gatherPoint", Vector3.Zero),
             EmitBoxCentre = Vec3(p, "emitBoxCentre", Vector3.Zero),

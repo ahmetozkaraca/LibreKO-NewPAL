@@ -37,6 +37,7 @@ public class CombatLifecycleService(
     IStealthService stealthService,
     IEnumerable<INpcKillObserver> npcKillObservers,
     WorldEventFanout worldEvents,
+    IPetService petService,
     ILogger<CombatLifecycleService> logger) : ICombatLifecycleService
 {
     private readonly INpcKillObserver[] _npcKillObservers = npcKillObservers.ToArray();
@@ -244,12 +245,17 @@ public class CombatLifecycleService(
                     observer.GetType().Name, npc.NpcId, npc.UniqueId);
             }
         }
+
+        await petService.AwardKillAsync(npc);
     }
 
     public async Task HandlePlayerDeathAsync(UserSession victim, UserSession? killer)
     {
         if (!victim.TryBeginDeath())
             return;
+
+        if (killer?.CharacterId == victim.CharacterId)
+            killer = null;
 
         if (victim.Trade.IsTrading)
             await exchangePacketCoordinator.CancelAsync(victim, isOnDeath: true);

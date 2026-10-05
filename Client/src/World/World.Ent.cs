@@ -10,6 +10,10 @@ public partial class World
     {
         public int Id;
         public Node3D Body = null!;
+        public bool Infiltrating;
+        public bool StealthUndetected;
+        public float ActionTimeScale = 1f;
+        public StaticBody3D? GateBlocker;
         public EntityVisual Visual;
         public Node3D? Rig;
         public PooledRig? Pooled;
@@ -25,6 +29,7 @@ public partial class World
         public string? Clip;
         public AnimationPlayer?[]? WingAnims;
         public string?[] WingClips = new string?[WingSlotCount];
+        public HoverClips? Hover;
         public double ActionUntil;
         public int ActionRank;
         public int ActionAnim = NoActionAnim;
@@ -45,21 +50,28 @@ public partial class World
         public float Lift;
         public float KoX, KoZ, KoY;
         public bool IsNpc, IsMonster;
+        public bool Statue;
         public bool Attackable;
         public float TargetYaw;
         public bool Backwards;
         public bool Sitting;
+        public float OriginalTagY;
         public Aabb? HitFxBox;
         public float Radius = DefaultFootprint;
         public float BoundRadius = DefaultBound;
         public string Name = "";
+        public int GateOpen;
+        public Node3D? BridgeVisual;
+        public StaticBody3D? BridgeFloor;
+        public int ObjectType;
         public int Level;
         public int Hp, MaxHp;
         public int ModelId, Size, Nation, NpcId, NpcType;
         public int Race, Face, Hair;
-        public int CapeId, CapeR, CapeG, CapeB, KnightsId, ClanGrade;
+        public int CapeId, CapeR, CapeG, CapeB, KnightsId, ClanGrade, ClanRanking;
         public bool IsGm;
         public bool HelmetHidden;
+        public int PersonalRank = NationRankAura.Unranked;
         public int[] Gear = System.Array.Empty<int>();
         public Dictionary<int, (Mesh? Mesh, Skin? Skin)> DefaultParts = new();
         public float SpawnX, SpawnZ, SpawnY, SpawnDir;

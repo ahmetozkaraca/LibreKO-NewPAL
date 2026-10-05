@@ -1,4 +1,5 @@
 ﻿using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -25,6 +26,16 @@ public sealed class FxDefinition
                 end = Mathf.Max(end, part.OneShotEnd);
         float life = Life > FxPartDef.Epsilon ? Mathf.Min(Life, end) : end;
         return Mathf.Max(MinOneShotLife, life);
+    }
+
+    public bool LoopsForever
+    {
+        get
+        {
+            foreach (var part in Parts)
+                if (part.End <= FxPartDef.Epsilon) return true;
+            return false;
+        }
     }
 
     public FxPartDef? CorePart
@@ -96,16 +107,14 @@ public sealed class FxDefinition
 
 public sealed class FxPartDef
 {
+    public const int RfAlphaBlending = 0x001;
     public const int RfDoubleSided = 0x004;
     public const int RfNotZWrite = 0x100;
     public const int RfNotZBuffer = 0x400;
-    public const int DefaultRenderFlags = RfNotZWrite | RfDoubleSided;
-    public const int DefaultSrcBlend = 5;
-    public const int DefaultDestBlend = 6;
-    public const int SrcBlendSrcColor = 3;
-    public const int DestBlendInvSrcColor = 4;
+    public const int DefaultRenderFlags = RfAlphaBlending | RfNotZWrite | RfDoubleSided;
+    public const int DefaultSrcBlend = FxBlendMath.SrcAlpha;
+    public const int DefaultDestBlend = FxBlendMath.InvSrcAlpha;
     public const int DefaultParticlePool = 16;
-    public const int MaxAdditiveBoost = 4;
     public const float Epsilon = 0.001f;
     public const float SilentFrameSeconds = 0.05f;
     public const float AutoSpinDegrees = 50f;
@@ -119,10 +128,10 @@ public sealed class FxPartDef
 
     public int Index;
     public FxPartKind Kind;
-    public bool Additive;
     public int SrcBlend = DefaultSrcBlend;
     public int DestBlend = DefaultDestBlend;
     public int RenderFlags = DefaultRenderFlags;
+    public bool HasRenderFlags;
     public string[] Textures = System.Array.Empty<string>();
     public int FrameCount = 1;
     public float TexFps;
@@ -154,6 +163,7 @@ public sealed class FxPartDef
     public float Spread;
     public float Speed;
     public float RollRate;
+    public float OrbitRate;
     public bool Gather;
     public Vector3 GatherPoint;
     public Vector3 EmitBoxCentre;
@@ -191,15 +201,18 @@ public sealed class FxPartDef
     public Vector2 TextureMove;
 
     public bool WritesDepth => (RenderFlags & RfNotZWrite) == 0;
+    public bool MeshWritesDepth => !HasRenderFlags || WritesDepth;
     public bool DoubleSided => (RenderFlags & RfDoubleSided) != 0;
     public bool NoDepthTest => (RenderFlags & RfNotZBuffer) != 0;
-    public bool SrcColorOverInv => IsSrcColorOverInv(SrcBlend, DestBlend);
+    public bool Blended => (RenderFlags & RfAlphaBlending) != 0;
+    public int BoardLayers => Mathf.Clamp(Num, 1, FxBlendMath.MaxLayers);
     public bool LiteSkips => Kind is FxPartKind.Mesh or FxPartKind.Ground;
     public bool HasColorRamp => ColorLut is { Length: > 0 };
     public bool Blinks => HideTime > Epsilon && ShowTime > Epsilon;
 
-    public static bool IsSrcColorOverInv(int srcBlend, int destBlend) =>
-        srcBlend == SrcBlendSrcColor && destBlend == DestBlendInvSrcColor;
+    public int BlendWord(bool forceAdditive, int layers) => forceAdditive
+        ? FxBlendMath.Pack(FxBlendMath.SrcAlpha, FxBlendMath.One, true, layers)
+        : FxBlendMath.Pack(SrcBlend, DestBlend, Blended, layers);
 
     public float ParticleLife =>
         Mathf.Max(MinParticleLife, LifeMax) + (HasColorRamp ? 0f : FadeIn + FadeOut);
@@ -271,8 +284,6 @@ public sealed class FxPartDef
             return spin;
         }
     }
-
-    public float AddBoost(bool additive) => additive ? Mathf.Min(Num, MaxAdditiveBoost) : 1f;
 
     public Basis KoMatrixBasis
     {

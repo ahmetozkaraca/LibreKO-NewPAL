@@ -9,6 +9,7 @@ public partial class World : Node3D
     private void InventoryContext(int absSlot)
     {
         if (absSlot < 0 || absSlot >= Inv.Length || Inv[absSlot].IsEmpty) return;
+        if (_bagCompanion != null && _bagCompanion.Take(absSlot)) return;
         var def = ItemData.Get(Inv[absSlot].ItemId);
         if (def == null) return;
 
@@ -20,6 +21,11 @@ public partial class World : Node3D
             InventoryActivate(absSlot);
             return;
         }
+        if (IsVipVaultKey(Inv[absSlot].ItemId))
+        {
+            Net.I.SendVipVaultUseKey(Inv[absSlot].ItemId);
+            return;
+        }
         if (def.Effect1 != 0 && SkillData.IsSkill(def.Effect1))
             AddToHotbar(Inv[absSlot].ItemId);
     }
@@ -28,6 +34,7 @@ public partial class World : Node3D
     {
         if (_moveReply.Waiting || _moveQueue.Count > 0 || _selfDead) return;
         if (absSlot >= Inv.Length || Inv[absSlot].IsEmpty) return;
+        if (RefuseItemInUse(absSlot)) return;
         var def = ItemData.Get(Inv[absSlot].ItemId);
         if (def == null) return;
 
@@ -65,6 +72,7 @@ public partial class World : Node3D
 
         int eq = Inv.ResolveEquipDest(def.Slot, ItemData.EquipSlotFor(def));
         if (eq < 0) return;
+        if (!CanEquipOrNotice(Inv[absSlot].ItemId, def)) return;
 
         var preClear = Inv.HandsToClear(eq, def.Slot, IsTwoHanded);
         var free2 = Inv.FreeGridSlots();
@@ -80,6 +88,35 @@ public partial class World : Node3D
     }
 
     private const int ItemSlotCodeBag = 25;
+    private const int TextEquipRace = 3018;
+    private const int TextEquipClass = 3028;
+    private const int TextEquipLevelTooLow = 3022;
+    private const int TextEquipLevelTooHigh = 3032;
+    private const int TextEquipStrength = 3023;
+    private const int TextEquipStamina = 3025;
+    private const int TextEquipDexterity = 3020;
+    private const int TextEquipIntelligence = 3021;
+    private const int TextEquipCharisma = 3019;
+
+    private bool CanEquipOrNotice(int itemId, ItemData.Item def)
+    {
+        var who = new EquipStats(_selfClass, _selfRace, Sheet.Level, Sheet.Str, Sheet.Sta, Sheet.Dex, Sheet.Intel, Sheet.Mag);
+        var refusal = EquipRules.Check(who, def, ItemData.ExtFor(itemId));
+        if (refusal == EquipRefusal.None) return true;
+        CombatNotice(refusal switch
+        {
+            EquipRefusal.Race => SystemText(TextEquipRace, "You cannot equip this item.  This item is designed for a different race."),
+            EquipRefusal.Class => SystemText(TextEquipClass, "You cannot equip this item.  This item is not designed for your character's specialty."),
+            EquipRefusal.LevelTooLow => SystemText(TextEquipLevelTooLow, "You cannot equip this item because your level is too low"),
+            EquipRefusal.LevelTooHigh => SystemText(TextEquipLevelTooHigh, "Cannot equip because of your high level"),
+            EquipRefusal.Strength => SystemText(TextEquipStrength, "You cannot equip this item because you don't have enough Strength stat points."),
+            EquipRefusal.Stamina => SystemText(TextEquipStamina, "You cannot equip this item because you don't have enough Health stat points."),
+            EquipRefusal.Dexterity => SystemText(TextEquipDexterity, "You cannot equip this item because you don't have enough Dexterity stat point"),
+            EquipRefusal.Intelligence => SystemText(TextEquipIntelligence, "You cannot equip this item because you don't have enough Intelligence stat point"),
+            _ => SystemText(TextEquipCharisma, "You cannot equip this item because you don't have enough Magic Power stat point"),
+        });
+        return false;
+    }
     private const string BagStillHoldsItems = "Empty the bag before taking it off.";
     private const int CospreCodeBase = 100;
 
@@ -129,6 +166,7 @@ public partial class World : Node3D
         if (_moveReply.Waiting || _moveQueue.Count > 0 || _selfDead) return;
         if (from == to || from < 0 || to < 0 || from >= Inv.Length || to >= Inv.Length) return;
         if (Inv[from].IsEmpty) return;
+        if (RefuseItemInUse(from, to)) return;
 
         var fromRegion = ItemMove.RegionOf(from);
         var toRegion = ItemMove.RegionOf(to);
@@ -144,6 +182,7 @@ public partial class World : Node3D
         {
             var def = ItemData.Get(Inv[from].ItemId);
             if (def == null) return;
+            if (!CanEquipOrNotice(Inv[from].ItemId, def)) return;
             var preClear = Inv.HandsToClear(to, def.Slot, IsTwoHanded);
             var free = Inv.FreeGridSlots();
             free.Remove(from);
@@ -164,7 +203,15 @@ public partial class World : Node3D
 
     private void Enqueue(byte dir, int itemId, byte src, byte dst, int from, int to)
     {
-        _moveQueue.Enqueue(new MoveStep { Dir = dir, ItemId = itemId, Src = src, Dst = dst, From = from, To = to });
+        _moveQueue.Enqueue(new MoveStep { Dir = dir, ItemId = itemId, Src = src, Dst = dst, From = from, To = to, PetPos = NoPetSlot });
+        PumpMoves();
+    }
+
+    private const int NoPetSlot = -1;
+
+    private void EnqueuePetMove(byte dir, int itemId, byte src, byte dst, int bagAbs, int petPos)
+    {
+        _moveQueue.Enqueue(new MoveStep { Dir = dir, ItemId = itemId, Src = src, Dst = dst, From = bagAbs, To = bagAbs, PetPos = petPos });
         PumpMoves();
     }
 
@@ -194,7 +241,24 @@ public partial class World : Node3D
             return;
         }
 
-        Inv.Swap(_moveCur.From, _moveCur.To);
+        if (_moveCur.PetPos != NoPetSlot)
+        {
+            if (Net.I.Pet is { } pet && _moveCur.PetPos < pet.Items.Length)
+                (Inv[_moveCur.From], pet.Items[_moveCur.PetPos]) = (pet.Items[_moveCur.PetPos], Inv[_moveCur.From]);
+            PumpMoves();
+            RefreshInventoryUI();
+            RefreshPetUI();
+            return;
+        }
+
+        var moved = Inv[_moveCur.From];
+        if (ItemMove.Merges(_moveCur.Dir, moved, Inv[_moveCur.To], ItemData.Get(moved.ItemId)?.Countable ?? 0))
+        {
+            Inv.Stack(_moveCur.To, moved.Count);
+            Inv.Consume(_moveCur.From, moved.Count);
+        }
+        else
+            Inv.Swap(_moveCur.From, _moveCur.To);
         if (IsVisualSlot(_moveCur.From) || IsVisualSlot(_moveCur.To)) RerenderSelfEquipment();
         AudioItemMove(_moveCur.ItemId, _moveCur.From, _moveCur.To);
         PumpMoves();

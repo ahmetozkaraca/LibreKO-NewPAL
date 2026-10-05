@@ -72,7 +72,7 @@ public partial class World
         _exLayer = new CanvasLayer { Layer = 75 };
         AddChild(_exLayer);
 
-        _exPanel = new HudWindow("exchange", "Trade", new Vector2(220, 90)) { Visible = false };
+        _exPanel = new HudWindow("exchange", "Trade") { Visible = false };
         _exPanel.Closed += () => { if (_exShown) AbortExchange(local: true); };
         _exLayer.AddChild(_exPanel);
 
@@ -387,7 +387,7 @@ public partial class World
             var slot = Inv[abs];
             int absSlot = abs;
             var def = ItemData.Get(slot.ItemId);
-            string sub = def != null && def.Weight > 0 ? $"{def.Weight * slot.Count} wt" : "";
+            string sub = def != null && def.Weight > 0 ? $"{def.Weight * ItemData.CarriedUnits(def, slot)} wt" : "";
             _exBagList.AddChild(BuildTradeRow(
                 slot.ItemId, sub, "Offer",
                 () => OfferSlot(absSlot), () => OfferSlot(absSlot), absSlot, slot, slot.Count));

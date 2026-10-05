@@ -13,7 +13,7 @@ public interface IMagicStatusEffectService
 {
     Task ExecuteAsync(
         UserSession caster, MagicData magic, MagicSkillType skillType, int skillId, int targetId,
-        int[] data, MagicCharge charge);
+        int[] data, MagicCharge charge, bool isPrimary = true);
     Task CancelAsync(UserSession session, int skillId);
 }
 
@@ -21,25 +21,29 @@ public class MagicStatusEffectService(
     SessionManager sessionManager,
     IGameDataService gameDataService,
     IMagicItemUsageService magicItemUsageService,
-    ICombatLifecycleService combatLifecycleService,
     ICombatNotificationService combatNotificationService,
     IUserNotificationService userNotificationService,
     IPlayerProgressionService playerProgressionService,
     IStealthService stealthService,
     WorldEventFanout worldEvents,
+    INpcSummonService npcSummonService,
+    INpcLifecycleService npcLifecycleService,
+    IPetService petService,
     ILogger<MagicStatusEffectService> logger) : IMagicStatusEffectService
 {
     private const int SkillSucceeded = 1;
     private const int PercentRoll = 100;
     private const int CurseReflectChance = 25;
     private const int NoStones = 0;
+    private const int PetEffectNoDuration = -1;
+    private const byte DamageOverTimeCured = 200;
 
     public Task ExecuteAsync(
         UserSession caster, MagicData magic, MagicSkillType skillType, int skillId, int targetId,
-        int[] data, MagicCharge charge) =>
+        int[] data, MagicCharge charge, bool isPrimary = true) =>
         skillType switch
         {
-            MagicSkillType.Buff => ExecuteBuffAsync(caster, magic, skillId, targetId, data, charge),
+            MagicSkillType.Buff => ExecuteBuffAsync(caster, magic, skillId, targetId, data, charge, isPrimary),
             MagicSkillType.Special => ExecuteSpecialAsync(caster, magic, skillId, targetId, charge),
             MagicSkillType.Transform => ExecuteTransformAsync(caster, magic, skillId, targetId, charge),
             MagicSkillType.Stealth => ExecuteStealthAsync(caster, magic, skillId, targetId, data, charge),
@@ -48,6 +52,12 @@ public class MagicStatusEffectService(
 
     public async Task CancelAsync(UserSession session, int skillId)
     {
+        if (session.Pet is { IsSummoned: true } && SummonsPet(skillId))
+        {
+            await petService.DismissAsync(session);
+            return;
+        }
+
         var magicRow = gameDataService.GetMagic(skillId);
         var cancelled = session.WithLock<(ActiveBuff? Buff, bool EndsTransformation)>(s =>
         {
@@ -68,12 +78,15 @@ public class MagicStatusEffectService(
 
         await userNotificationService.SendStatUpdateAsync(session);
 
-        if (magicRow?.PrimaryType == MagicSkillType.Stealth
+        if (magicRow?.HasType(MagicSkillType.Stealth) == true
             && MagicTypeLookup.TryResolve(
                 gameDataService.MagicType9Table, magicRow, skillId, out var expiredType9))
         {
+            if ((MagicStealthType)expiredType9.StateChange == MagicStealthType.GuardSummon)
+                await DismissGuardAsync(session);
             await stealthService.EndAsync(session, (MagicStealthType)expiredType9.StateChange);
-            return;
+            if (magicRow.PrimaryType == MagicSkillType.Stealth)
+                return;
         }
 
         var removedBuff = cancelled.Buff;
@@ -118,8 +131,18 @@ public class MagicStatusEffectService(
 
     private const int NotTransformed = 0;
 
+    private enum BuffOutcome
+    {
+        Applied,
+        Refused,
+        Skipped,
+    }
+
+    private const float NpcDebuffReachSlack = 3f;
+
     private async Task ExecuteBuffAsync(
-        UserSession caster, MagicData magic, int skillId, int targetId, int[] data, MagicCharge charge)
+        UserSession caster, MagicData magic, int skillId, int targetId, int[] data, MagicCharge charge,
+        bool isPrimary)
     {
         if (!MagicTypeLookup.TryResolve(gameDataService.MagicType4Table, magic, skillId, out var type4Data))
         {
@@ -127,9 +150,24 @@ public class MagicStatusEffectService(
             return;
         }
 
+        var isDebuff = !MagicBuffClassifier.IsBuff(type4Data);
+
+        if (targetId == MagicTargetingService.AreaTargetId && (SkillMoral)magic.Moral != SkillMoral.Self)
+        {
+            await ExecuteAreaBuffAsync(caster, magic, skillId, type4Data, isDebuff, data, charge, isPrimary);
+            return;
+        }
+
+        if (isDebuff
+            && sessionManager.GetByCharacterId(targetId) == null
+            && sessionManager.Regions.GetNpc(targetId) is { } npcTarget)
+        {
+            await ExecuteNpcDebuffAsync(caster, magic, skillId, npcTarget, type4Data, data, charge, isPrimary);
+            return;
+        }
+
         var target = ResolveBuffTarget(caster, magic, targetId);
         var buffType = (BuffType)type4Data.BuffType;
-        var isDebuff = !MagicBuffClassifier.IsBuff(type4Data);
         var cursesAnother = isDebuff && target != null && target.CharacterId != caster.CharacterId;
 
         if (target == null
@@ -137,26 +175,133 @@ public class MagicStatusEffectService(
             || (!isDebuff && HoldsBuffOfType(target, buffType))
             || !await charge.TryPayAsync())
         {
-            await SendMagicFailAsync(caster, skillId);
+            if (isPrimary)
+                await SendMagicFailAsync(caster, skillId);
             return;
         }
 
-        if (cursesAnother)
+        var (outcome, affected) = await ApplyBuffToPlayerAsync(caster, target, magic, skillId, type4Data, isDebuff, isPrimary);
+        if (outcome != BuffOutcome.Applied)
         {
-            if (target.BlockCurses)
-            {
+            if (outcome == BuffOutcome.Refused && isPrimary)
                 await SendMagicFailAsync(caster, skillId);
-                return;
-            }
+            return;
+        }
 
-            if (target.ReflectCurses && Random.Shared.Next(PercentRoll) < CurseReflectChance)
-                target = caster;
+        AnnounceBuff(caster, affected.CharacterId, skillId, type4Data, data);
+    }
 
-            if (magic.SuccessRate > 0 && magic.SuccessRate < PercentRoll && Random.Shared.Next(PercentRoll) >= magic.SuccessRate)
-            {
+    private async Task ExecuteAreaBuffAsync(
+        UserSession caster, MagicData magic, int skillId, MagicType4Data type4Data, bool isDebuff,
+        int[] data, MagicCharge charge, bool isPrimary)
+    {
+        if (!await charge.TryPayAsync())
+        {
+            if (isPrimary)
                 await SendMagicFailAsync(caster, skillId);
-                return;
+            return;
+        }
+
+        var moral = (SkillMoral)magic.Moral;
+        var centreX = AreaCoordinate(data[0], caster.X);
+        var centreZ = AreaCoordinate(data[2], caster.Z);
+        var applied = false;
+
+        foreach (var player in AreaPlayers(caster, moral, type4Data.Radius, centreX, centreZ).ToList())
+        {
+            var (outcome, affected) = await ApplyBuffToPlayerAsync(caster, player, magic, skillId, type4Data, isDebuff, isPrimary);
+            if (outcome != BuffOutcome.Applied)
+                continue;
+
+            applied = true;
+            AnnounceBuff(caster, affected.CharacterId, skillId, type4Data, data);
+        }
+
+        if (isDebuff && IsHostileMoral(moral))
+        {
+            foreach (var npc in AreaNpcs(caster, type4Data.Radius + NpcDebuffReachSlack, centreX, centreZ).ToList())
+            {
+                if (!TryDebuffNpc(caster, magic, npc, skillId, type4Data))
+                    continue;
+
+                applied = true;
+                AnnounceBuff(caster, npc.UniqueId, skillId, type4Data, data);
             }
+        }
+
+        if (isPrimary && (!applied || moral >= SkillMoral.All))
+        {
+            worldEvents.Magic(
+                caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, MagicTargetingService.AreaTargetId, data);
+        }
+    }
+
+    private async Task ExecuteNpcDebuffAsync(
+        UserSession caster, MagicData magic, int skillId, NpcInstance npc, MagicType4Data type4Data,
+        int[] data, MagicCharge charge, bool isPrimary)
+    {
+        if (!IsHostileMoral((SkillMoral)magic.Moral)
+            || !NpcDebuffs.Affects((BuffType)type4Data.BuffType)
+            || !IsDebuffableNpc(npc, caster)
+            || !await charge.TryPayAsync()
+            || !TryDebuffNpc(caster, magic, npc, skillId, type4Data))
+        {
+            if (isPrimary)
+                await SendMagicFailAsync(caster, skillId);
+            return;
+        }
+
+        AnnounceBuff(caster, npc.UniqueId, skillId, type4Data, data);
+    }
+
+    private static bool TryDebuffNpc(
+        UserSession caster, MagicData magic, NpcInstance npc, int skillId, MagicType4Data type4Data)
+    {
+        if (!IsDebuffableNpc(npc, caster) || !LandsDebuff(magic))
+            return false;
+
+        return npc.Debuffs.TryApply(skillId, type4Data, DateTime.UtcNow.Ticks);
+    }
+
+    private async Task<(BuffOutcome Outcome, UserSession Target)> ApplyBuffToPlayerAsync(
+        UserSession caster, UserSession target, MagicData magic, int skillId, MagicType4Data type4Data,
+        bool isDebuff, bool isPrimary)
+    {
+        var buffType = (BuffType)type4Data.BuffType;
+
+        if (isDebuff)
+        {
+            if (target.CharacterId == caster.CharacterId)
+            {
+                if (IsHostileMoral((SkillMoral)magic.Moral))
+                    return (BuffOutcome.Skipped, target);
+            }
+            else
+            {
+                if (target.BlockCurses)
+                    return (BuffOutcome.Refused, target);
+
+                if (target.ReflectCurses && Random.Shared.Next(PercentRoll) < CurseReflectChance)
+                    target = caster;
+
+                if (!LandsOnPlayer(caster, target, magic, buffType, isPrimary))
+                    return (BuffOutcome.Refused, target);
+            }
+        }
+
+        if ((buffType == BuffType.Speed || type4Data.Speed > 100)
+            && (target.ActiveBuffs.Values.Any(b => b.BuffType == BuffType.FragmentOfManes && !b.IsExpired)
+                || caster.ActiveBuffs.Values.Any(b => b.BuffType == BuffType.FragmentOfManes && !b.IsExpired)))
+            return (BuffOutcome.Refused, target);
+
+        if (buffType == BuffType.FragmentOfManes)
+        {
+            var activeSpeedBuffs = target.ActiveBuffs
+                .Where(kvp => (kvp.Value.BuffType == BuffType.Speed || kvp.Value.BuffType == BuffType.Speed2 || kvp.Value.BonusSpeed > 100) && !kvp.Value.IsExpired)
+                .Select(kvp => kvp.Key)
+                .ToList();
+            foreach (var speedSkillId in activeSpeedBuffs)
+                await CancelAsync(target, speedSkillId);
         }
 
         var buff = new ActiveBuff
@@ -214,10 +359,7 @@ public class MagicStatusEffectService(
         });
 
         if (!applied)
-        {
-            await SendMagicFailAsync(caster, skillId);
-            return;
-        }
+            return (BuffOutcome.Refused, target);
 
         logger.LogDebug("Buff {SkillId} applied to {Name} type={BuffType} duration={Duration}s",
             skillId, target.Name, buffType, type4Data.Duration);
@@ -228,18 +370,92 @@ public class MagicStatusEffectService(
         if (statusType > 0 && isDebuff)
             await combatNotificationService.SendPartyStatusUpdateAsync(target, statusType, applied: true);
 
-        worldEvents.Magic(
-            caster,
-            MagicProcessOpcode.Effecting,
-            skillId,
-            caster.CharacterId,
-            target.CharacterId,
-            [data[0], SkillSucceeded, data[2], type4Data.Duration, data[4], type4Data.Speed, data[6]]);
+        return (BuffOutcome.Applied, target);
     }
 
     private static bool HoldsBuffOfType(UserSession session, BuffType buffType) =>
         buffType != BuffType.None
         && session.ActiveBuffs.Any(entry => entry.Value.BuffType == buffType && !entry.Value.IsExpired);
+
+    private static bool LandsDebuff(MagicData magic) =>
+        magic.SuccessRate is 0 or >= PercentRoll || Random.Shared.Next(PercentRoll) < magic.SuccessRate;
+
+    private static bool LandsOnPlayer(
+        UserSession caster, UserSession target, MagicData magic, BuffType buffType, bool isPrimary)
+    {
+        if (!StatusEffectChance.LocksMovement(buffType) || magic.PrimaryType == MagicSkillType.Melee)
+            return LandsDebuff(magic);
+
+        return IsExtendedRow(magic, isPrimary)
+            || StatusEffectChance.Lands(caster, target, buffType, StatusEffectChance.StatusChance);
+    }
+
+    private static bool IsExtendedRow(MagicData magic, bool isPrimary) =>
+        !isPrimary && magic.PrimaryType == MagicSkillType.Buff;
+
+    private void AnnounceBuff(
+        UserSession caster, int targetId, int skillId, MagicType4Data type4Data, int[] data) =>
+        worldEvents.Magic(
+            caster,
+            MagicProcessOpcode.Effecting,
+            skillId,
+            caster.CharacterId,
+            targetId,
+            [data[0], SkillSucceeded, data[2], type4Data.Duration, data[4], type4Data.Speed, data[6]]);
+
+    private IEnumerable<UserSession> AreaPlayers(
+        UserSession caster, SkillMoral moral, float radius, float centreX, float centreZ)
+    {
+        foreach (var player in sessionManager.Regions.GetNearbyUsers(caster).Prepend(caster))
+        {
+            if (player.Hp <= 0 || player.ZoneId != caster.ZoneId || !AcceptsAreaPlayer(caster, player, moral))
+                continue;
+
+            if (WithinRadius(player.X, player.Z, centreX, centreZ, radius))
+                yield return player;
+        }
+    }
+
+    private IEnumerable<NpcInstance> AreaNpcs(UserSession caster, float radius, float centreX, float centreZ)
+    {
+        foreach (var npc in sessionManager.Regions.GetNearbyNpcs(caster))
+        {
+            if (IsDebuffableNpc(npc, caster) && WithinRadius(npc.X, npc.Z, centreX, centreZ, radius))
+                yield return npc;
+        }
+    }
+
+    private static bool AcceptsAreaPlayer(UserSession caster, UserSession player, SkillMoral moral)
+    {
+        var isCaster = player.CharacterId == caster.CharacterId;
+        return moral switch
+        {
+            SkillMoral.Party or SkillMoral.PartyAll => isCaster
+                || (caster.IsInParty && player.PartyIndex == caster.PartyIndex),
+            SkillMoral.AreaFriend or SkillMoral.SelfArea or SkillMoral.FriendWithMe or SkillMoral.FriendExceptMe
+                => isCaster || !PvpRules.IsEnemy(caster, player),
+            SkillMoral.AreaAll => isCaster || PvpRules.CanAttackPlayer(caster, player),
+            _ => !isCaster && PvpRules.CanAttackPlayer(caster, player),
+        };
+    }
+
+    private static bool IsHostileMoral(SkillMoral moral) =>
+        moral is SkillMoral.Enemy or SkillMoral.AreaEnemy or SkillMoral.Npc;
+
+    private static bool IsDebuffableNpc(NpcInstance npc, UserSession caster) =>
+        npc.IsAlive && npc.ZoneId == caster.ZoneId && NpcHostility.IsAttackableBy(npc, caster);
+
+    private static bool WithinRadius(float x, float z, float centreX, float centreZ, float radius)
+    {
+        if (radius <= 0)
+            return true;
+
+        var dx = x - centreX;
+        var dz = z - centreZ;
+        return dx * dx + dz * dz <= radius * radius;
+    }
+
+    private static float AreaCoordinate(int value, float fallback) => value == 0 ? fallback : value;
 
     private UserSession? ResolveBuffTarget(UserSession caster, MagicData magic, int targetId)
     {
@@ -259,6 +475,24 @@ public class MagicStatusEffectService(
         }
 
         var special = (SpecialMagicType)type5Data.Type;
+
+        if (targetId == MagicTargetingService.AreaTargetId && IsCleanse(special))
+        {
+            if (!await charge.TryPayAsync())
+            {
+                await SendMagicFailAsync(caster, skillId);
+                return;
+            }
+
+            foreach (var member in AreaPlayers(caster, (SkillMoral)magic.Moral, 0, caster.X, caster.Z).ToList())
+            {
+                await CleanseAsync(member, special);
+                worldEvents.Magic(
+                    caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, member.CharacterId, [0, SkillSucceeded]);
+            }
+            return;
+        }
+
         var target = special is SpecialMagicType.ResurrectionSelf or SpecialMagicType.LifeCrystal
             ? caster
             : sessionManager.GetByCharacterId(targetId);
@@ -282,39 +516,11 @@ public class MagicStatusEffectService(
 
         switch (special)
         {
-            case SpecialMagicType.RemoveDot: // clear harmful DOTs (negative tick = damage)
-            {
-                var harmful = target.ActiveOverTimeEffects
-                    .Where(kv => kv.Value.TickAmount < 0)
-                    .ToList();
-                if (harmful.Count == 0) break;
-
-                // Capture distinct status codes BEFORE removing so we can clear each
-                // icon flavor that was actually present (poison + disease + generic).
-                var clearedCodes = harmful
-                    .Select(kv => kv.Value.PartyStatusCode)
-                    .Where(c => c > 0)
-                    .Distinct()
-                    .ToList();
-
-                foreach (var (id, _) in harmful)
-                    target.ActiveOverTimeEffects.TryRemove(id, out _);
-
-                await target.Client.SendPacket(MagicProcessPacketWriter.CreateDurationExpired(200));
-
-                // Drop one status-clear per distinct flavor that was active.
-                foreach (var code in clearedCodes)
-                    await combatNotificationService.SendPartyStatusUpdateAsync(target, code, applied: false);
+            case SpecialMagicType.RemoveDot:
+            case SpecialMagicType.RemoveBuff:
+            case SpecialMagicType.RemoveBless:
+                await CleanseAsync(target, special);
                 break;
-            }
-
-            case SpecialMagicType.RemoveBuff: // clear all type-4 debuffs cast by others
-            case SpecialMagicType.RemoveBless: // same shape (single buff dispel)
-            {
-                if (await ClearDebuffsAsync(target))
-                    await userNotificationService.SendStatUpdateAsync(target);
-                break;
-            }
         }
 
         worldEvents.Magic(caster, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, targetId, [0, 1]);
@@ -363,10 +569,9 @@ public class MagicStatusEffectService(
         if (recovered > 0)
             await playerProgressionService.ChangeExperienceAsync(target, recovered);
 
-        await combatLifecycleService.SendHpChangeAsync(target);
+        await combatNotificationService.SendHpChangeAsync(target);
         await combatNotificationService.SendMspChangeAsync(target);
 
-        // Broadcast resurrection to region so other players see the player stand up.
         worldEvents.Magic(
             target, MagicProcessOpcode.Effecting, skillId, caster.CharacterId, target.CharacterId, [0, 1], changesState: true);
     }
@@ -387,11 +592,42 @@ public class MagicStatusEffectService(
     private bool CanRevive(UserSession corpse, int stoneItem, int stones) =>
         corpse.Hp <= 0 && (stones <= NoStones || magicItemUsageService.CanUseItem(corpse, stoneItem, stones));
 
+    private static bool IsCleanse(SpecialMagicType special) =>
+        special is SpecialMagicType.RemoveDot or SpecialMagicType.RemoveBuff or SpecialMagicType.RemoveBless;
+
+    private async Task CleanseAsync(UserSession target, SpecialMagicType special)
+    {
+        if (special == SpecialMagicType.RemoveDot)
+        {
+            var harmful = target.ActiveOverTimeEffects
+                .Where(kv => kv.Value.TickAmount < 0)
+                .ToList();
+            if (harmful.Count == 0) return;
+
+            var clearedCodes = harmful
+                .Select(kv => kv.Value.PartyStatusCode)
+                .Where(c => c > 0)
+                .Distinct()
+                .ToList();
+
+            foreach (var (id, _) in harmful)
+                target.ActiveOverTimeEffects.TryRemove(id, out _);
+
+            await target.Client.SendPacket(MagicProcessPacketWriter.CreateDurationExpired(DamageOverTimeCured));
+
+            foreach (var code in clearedCodes)
+                await combatNotificationService.SendPartyStatusUpdateAsync(target, code, applied: false);
+            return;
+        }
+
+        if (await ClearDebuffsAsync(target))
+            await userNotificationService.SendStatUpdateAsync(target);
+    }
+
     private async Task<bool> ClearDebuffsAsync(UserSession target)
     {
         var removed = target.WithLock(session =>
         {
-            // A debuff is any type-4 buff cast by someone other than the target itself.
             var debuffIds = session.ActiveBuffs
                 .Where(kv => kv.Value.CasterId != session.CharacterId && kv.Value.BuffType != BuffType.None)
                 .Select(kv => kv.Key)
@@ -416,7 +652,6 @@ public class MagicStatusEffectService(
             await target.Client.SendPacket(
                 MagicProcessPacketWriter.CreateDurationExpired((byte)buff.BuffType));
 
-            // Drop the party-panel status icon for cured debuffs.
             var statusType = GetPartyStatusCode(buff.BuffType);
             if (statusType > 0)
                 await combatNotificationService.SendPartyStatusUpdateAsync(target, statusType, applied: false);
@@ -527,6 +762,8 @@ public class MagicStatusEffectService(
                 await HideAsync(caster, target, stealthType, skillId, type9Data, charge),
             MagicStealthType.SeeInvisible or MagicStealthType.SeeInvisibleParty =>
                 await GrantSightAsync(caster, stealthType, skillId, type9Data, data, charge),
+            MagicStealthType.GuardSummon => await SummonGuardAsync(caster, skillId, type9Data, data, charge),
+            MagicStealthType.PetSummon => await CallPetAsync(caster, skillId, data, charge),
             _ => UnhandledStealth(caster, stealthType, skillId),
         };
 
@@ -550,7 +787,7 @@ public class MagicStatusEffectService(
         if (target.StealthProhibited || target.IsInvisible || !await charge.TryPayAsync())
             return false;
 
-        await stealthService.HideAsync(target, (InvisibilityType)stealthType);
+        await stealthService.HideAsync(target, StealthRules.InvisibilityOf(gameDataService, skillId, stealthType));
         AddStealthBuff(target, caster, skillId, type9Data);
         return true;
     }
@@ -594,6 +831,74 @@ public class MagicStatusEffectService(
         }
 
         return true;
+    }
+
+    private const int GuardCount = 1;
+
+    private async Task<bool> SummonGuardAsync(
+        UserSession caster, int skillId, MagicType9Data type9Data, int[] data, MagicCharge charge)
+    {
+        if (type9Data.MonsterNum <= 0 || !await charge.TryPayAsync())
+            return false;
+
+        await DismissGuardAsync(caster);
+        var guards = await npcSummonService.SummonAsync(
+            type9Data.MonsterNum, caster.ZoneId, caster.Room, (int)caster.X, (int)caster.Z, GuardCount, caster.Y,
+            configure: guard =>
+            {
+                guard.NpcType = NpcData.TypeGuardSummon;
+                guard.Nation = (EntityNation)caster.Nation;
+                guard.OwnerCharId = caster.CharacterId;
+                guard.IsAggressive = false;
+            });
+        if (guards.Count == 0)
+            return false;
+
+        caster.SummonedGuard = guards[0];
+
+        AddStealthBuff(caster, caster, skillId, type9Data);
+        await AnnounceStealthAsync(caster, caster, skillId, type9Data, data);
+        return true;
+    }
+
+    private async Task<bool> CallPetAsync(UserSession caster, int skillId, int[] data, MagicCharge charge)
+    {
+        if (skillId == PetService.FamiliarChannelingSkill)
+        {
+            logger.LogDebug("Familiar channeling from {Name} is not implemented", caster.Name);
+            return false;
+        }
+
+        if (!await petService.SummonAsync(caster) || caster.Pet?.Npc is not { } pet)
+            return false;
+
+        if (!await charge.TryPayAsync())
+        {
+            await petService.DismissAsync(caster);
+            return false;
+        }
+
+        await caster.Client.SendPacket(MagicProcessPacketWriter.Create(
+            MagicProcessOpcode.Effecting,
+            skillId,
+            (short)caster.CharacterId,
+            (short)caster.CharacterId,
+            [data[0], SkillSucceeded, data[2], PetEffectNoDuration, pet.UniqueId, data[5], data[6]]));
+        return true;
+    }
+
+    private bool SummonsPet(int skillId) =>
+        gameDataService.GetMagic(skillId) is { } magic
+        && MagicTypeLookup.TryResolve(gameDataService.MagicType9Table, magic, skillId, out var type9)
+        && (MagicStealthType)type9.StateChange == MagicStealthType.PetSummon;
+
+    public async Task DismissGuardAsync(UserSession session)
+    {
+        if (session.SummonedGuard is not { } guard)
+            return;
+
+        session.SummonedGuard = null;
+        await npcLifecycleService.DespawnAsync(guard);
     }
 
     private bool UnhandledStealth(UserSession caster, MagicStealthType stealthType, int skillId)

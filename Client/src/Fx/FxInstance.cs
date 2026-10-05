@@ -43,6 +43,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
     private double _lastTick;
     private double _heldAt;
     private bool _held;
+    private bool _asleep;
     private float _nextEnd = float.PositiveInfinity;
     private bool _visibleInTree = true;
     private bool _anchorVisible = true;
@@ -80,6 +81,18 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
     internal bool Shown => _slot >= 0 && FxRenderer.Slots.Shown[_slot];
 
     internal bool Detached => _detached;
+
+    public bool Asleep
+    {
+        get => _asleep;
+        set
+        {
+            if (_asleep == value) return;
+            _asleep = value;
+            if (value) Hold();
+            else if (CanProcess()) Resume();
+        }
+    }
 
     private bool Pinned => _pinNode != null;
 
@@ -133,6 +146,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
         _scatter = null;
         _fade = 1f;
         _held = false;
+        _asleep = false;
         _near = true;
         _nextDetail = 0;
         _capAllowed = true;
@@ -304,7 +318,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
                 Hold();
                 break;
             case (int)NotificationUnpaused or (int)NotificationEnabled:
-                Resume();
+                if (!_asleep) Resume();
                 break;
             case (int)NotificationPredelete:
                 FxRegistry.Untrack(this);
@@ -432,7 +446,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
         foreach (var part in def.Parts)
         {
             if (!def.Shows(part, _grade)) continue;
-            bool additive = part.Additive || _forceAdditive;
+            bool additive = _forceAdditive;
             switch (part.Kind)
             {
                 case FxPartKind.Billboard or FxPartKind.Ground:
@@ -441,6 +455,7 @@ public partial class FxInstance : Node3D, IFxTickSlot, IFxCapped
                             part.VisibleEnd);
                     break;
                 case FxPartKind.Particles:
+                    if (Perf.SkipEmitters) break;
                     int drawn = FxGrades.Drawn(part.ParticleAmount, _grade);
                     if (FxMaterials.Particles(part, additive, drawn) is { } particles)
                         AddRecord(particles, FxMeshes.Particles(drawn), part.VisibleEnd);

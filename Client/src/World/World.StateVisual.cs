@@ -52,7 +52,7 @@ public partial class World
                 break;
             case StateChange.Abnormal: ApplyTransformState(charId, value); break;
             case StateChange.Transformation: ApplyTransformState(charId, value); break;
-            case StateChange.Stealth: ApplyStealthState(charId, value != 0); break;
+            case StateChange.Stealth: ApplyStealthState(charId, value); break;
             case StateChange.CombatStance: ApplyCombatStanceState(charId, value != StateChange.StanceRelaxed); break;
         }
     }
@@ -142,12 +142,22 @@ public partial class World
         if (e.Sitting == sitting) return;
         e.Sitting = sitting;
         e.Clip = null;
+        if (sitting) e.Hover = ResolveHoverClips(e.Body, e.Anim);
 
-        var clips = sitting ? SitDownClips : StandUpClips;
-        if ((e.Anim != null && Pick(e.Anim, clips) != null)
-            || (CrowdDeckOf(e, Now()) is { } deck && Pick(deck, clips) != null))
+        if (e.NameTag != null && GodotObject.IsInstanceValid(e.NameTag))
         {
-            PlayEntityAction(e, clips, ActionRankPosture);
+            var tagPos = e.NameTag.Position;
+            tagPos.Y = sitting && e.Hover == null
+                ? SittingNameTagHeight
+                : (e.OriginalTagY > 0 ? e.OriginalTagY : StandingNameTagHeight);
+            e.NameTag.Position = tagPos;
+        }
+
+        var posture = sitting ? e.Hover?.Start ?? SitDownClips : e.Hover?.End ?? StandUpClips;
+        if ((e.Anim != null && Pick(e.Anim, posture) != null)
+            || (CrowdDeckOf(e, Now()) is { } deck && Pick(deck, posture) != null))
+        {
+            PlayEntityAction(e, posture, ActionRankPosture);
             return;
         }
 
@@ -158,6 +168,21 @@ public partial class World
 
     private void ApplySelfSitVisual(bool sitting)
     {
+        if (_selfNameTag == null || !GodotObject.IsInstanceValid(_selfNameTag))
+        {
+            _selfNameTagFound = true;
+            _selfNameTag = _self != null ? FindFirst<Label3D>(_self) : null;
+        }
+
+        if (sitting && _selfSitVisual != sitting) _selfHover = ResolveHoverClips(_self, _selfAnim);
+
+        if (_selfNameTag != null && GodotObject.IsInstanceValid(_selfNameTag))
+        {
+            var tagPos = _selfNameTag.Position;
+            tagPos.Y = sitting && _selfHover == null ? SittingNameTagHeight : StandingSelfNameTagHeight;
+            _selfNameTag.Position = tagPos;
+        }
+
         if (!GodotObject.IsInstanceValid(_selfVisual)) return;
         if (_selfSitVisual == sitting) return;
         _selfSitVisual = sitting;
@@ -167,7 +192,7 @@ public partial class World
         {
             if (_selfAnim != null)
             {
-                double len = PlayActionOn(_selfAnim, StandUpClips);
+                double len = PlayActionOn(_selfAnim, _selfHover?.End ?? StandUpClips);
                 if (len > 0)
                 {
                     BeginSelfAction(len, ActionRankPosture, Now());
@@ -176,9 +201,10 @@ public partial class World
             return;
         }
 
-        if (_selfAnim != null && Pick(_selfAnim, SitDownClips) != null)
+        var sitDown = _selfHover?.Start ?? SitDownClips;
+        if (_selfAnim != null && Pick(_selfAnim, sitDown) != null)
         {
-            double len = PlayActionOn(_selfAnim, SitDownClips);
+            double len = PlayActionOn(_selfAnim, sitDown);
             BeginSelfAction(len, ActionRankPosture, Now());
             return;
         }
@@ -273,6 +299,7 @@ public partial class World
         if (host.GetNodeOrNull<Node3D>(TransformNodeName) is not { } worn)
             return;
 
+        host.RemoveChild(worn);
         worn.QueueFree();
 
         if (charId == _myId)
@@ -308,9 +335,12 @@ public partial class World
         }
     }
 
-    private void ApplyStealthState(int charId, bool stealth)
+    private void ApplyStealthState(int charId, int value)
     {
+        bool stealth = value != 0;
         if (stealth ? !_stealthedIds.Add(charId) : !_stealthedIds.Remove(charId))
+            return;
+        if (value == Net.InvisibilityInfiltration)
             return;
 
         if (charId == _myId)

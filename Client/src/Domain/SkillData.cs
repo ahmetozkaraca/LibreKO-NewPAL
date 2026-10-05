@@ -16,6 +16,35 @@ public static class SkillData
     public static int ConsumedItemFor(int level, int useItem) =>
         IsMasterScrollSkill(level, useItem) ? useItem - MasterScrollToStoneOffset : useItem;
 
+    public static bool FlyingStageFor(int type1, bool hasFlyingFx, bool hasCastPhase) =>
+        type1 == MagicType.Ranged || (hasFlyingFx && hasCastPhase && type1 != MagicType.Melee);
+
+    public static bool FlightHomesFor(int type1, int hitType) => type1 != MagicType.Ranged || hitType != 0;
+
+    public static bool HasSecondaryBuffFor(int type1, int type2, int buff2Type) =>
+        type2 == MagicType.Buff && type1 != MagicType.Buff && buff2Type != 0;
+
+    public const int NoNationRole = 0;
+    private const int NationRoleFirstBand = 1;
+    private const int NationBuffBand = 1000;
+    private const int FirstNationBuffLine = 1;
+    private const int LastNationBuffLine = 5;
+    private const int CommandTreeDigit = 9;
+    private static readonly HashSet<int> CommandForms = new() { 20007, 20008, 31501, 31502, 31503, 31504, 31505, 31506, 31507 };
+
+    public static bool IsGranted(int tree, int transformId, int nationRole = NoNationRole, int nationLine = 0)
+    {
+        if (tree >= SkillPage.NationBuffFirstTree && tree < SkillPage.NationBuffEndTree)
+        {
+            if (nationRole == NoNationRole) return false;
+            if (nationRole == NationRoleFirstBand) return tree < SkillPage.NationBuffFirstTree + NationBuffBand;
+            if (nationLine < FirstNationBuffLine || nationLine > LastNationBuffLine) return true;
+            int band = SkillPage.NationBuffFirstTree + nationLine * NationBuffBand;
+            return tree >= band && tree < band + NationBuffBand;
+        }
+        return tree % 10 != CommandTreeDigit || CommandForms.Contains(transformId);
+    }
+
     public sealed class Skill
     {
         public int Id;
@@ -48,6 +77,7 @@ public static class SkillData
         public int NeedArrow;
         public int DirectType, FirstDamage, EndDamage, TimeDamage, Duration, Attribute, Radius, Angle;
         public int BuffType;
+        public int Buff2Type, Buff2Duration;
         public int NeedWeapon, NeedItem;
         public int CooldownGroup;
         private const int PotionItemGroup = 9;
@@ -58,19 +88,30 @@ public static class SkillData
         public bool IsDeadFriend => SkillTarget.IsDeadFriend(Moral);
         public bool NeedsFlying => Type1 == MagicType.Ranged;
 
+        public bool HasFlyingStage => FlyingStageFor(Type1, FlyingFx != null, HasCastPhase);
+
+        public bool FlightHomes => FlightHomesFor(Type1, HitType);
+
         public bool IsAreaMoral => SkillTarget.IsGroundArea(Moral);
 
         public bool IsCasterAreaMoral => SkillTarget.IsCasterArea(Moral);
 
-        public bool IsArea => Radius > 0 && Type1 is MagicType.DotHeal or MagicType.Aoe or MagicType.Melee;
+        public bool IsArea => Radius > 0 && Type1 is MagicType.DotHeal or MagicType.Aoe or MagicType.Melee or MagicType.Buff;
 
         public bool IsGroundArea => IsArea && IsAreaMoral && HasCastPhase;
 
-        public bool IsCasterArea => IsArea && (IsCasterAreaMoral || (IsAreaMoral && !HasCastPhase));
+        public bool IsCasterArea => (IsArea && (IsCasterAreaMoral || (IsAreaMoral && !HasCastPhase)))
+            || (IsCasterAreaMoral && Type1 is MagicType.Buff or MagicType.Special);
+
+        public bool IsAreaCast => IsGroundArea || IsCasterArea;
+
+        public bool IsMeleeArea => IsArea && Type1 == MagicType.Melee && IsAreaMoral;
 
         public bool IsMelee => Type1 == MagicType.Melee || Type2 == MagicType.Melee;
 
         public bool IsRanged => Type1 == MagicType.Ranged || Type2 == MagicType.Ranged;
+
+        public bool HasSecondaryBuff => HasSecondaryBuffFor(Type1, Type2, Buff2Type);
 
         public bool IsNonAction => SelfAnim1 < 0;
 
@@ -107,6 +148,9 @@ public static class SkillData
 
         public bool IsResurrect => SpecialKind == SpecialMagic.Resurrect;
 
+        public bool IsBlink =>
+            Type1 == MagicType.Warp && Effect.TryGetValue("WarpType", out var v) && (int)v == WarpType.Blink;
+
         public float CastSeconds => Cast / 10f;
         public float RecastSeconds => Recast / 10f;
     }
@@ -125,7 +169,7 @@ public static class SkillData
     public static bool IsSkill(int id) => _skills.ContainsKey(id);
     public static IEnumerable<Skill> All => _skills.Values;
 
-    private static readonly Dictionary<int, Texture2D?> _iconCache = new();
+    private static readonly Dictionary<int, Texture2D?> _iconCache = Shutdown.Track(new Dictionary<int, Texture2D?>());
     private static Texture2D? _enigma;
     private static bool _enigmaTried;
 
@@ -196,12 +240,13 @@ public static class SkillData
 
     public readonly record struct Page(int Category, string Label, List<Skill> Skills);
 
-    public static List<Page> Pages(int classCode)
+    public static List<Page> Pages(int classCode, int transformId = 0)
     {
         var byPage = new Dictionary<int, List<Skill>>();
         foreach (var s in ForClass(classCode))
         {
             if (s.Id >= SkillPage.UsableItemFirstId) continue;
+            if (!IsGranted(s.Tree, transformId)) continue;
             int page = PageOf(s.Tree);
             if (page == SkillPage.Hidden) continue;
             if (!byPage.TryGetValue(page, out var l)) byPage[page] = l = new List<Skill>();
@@ -290,6 +335,8 @@ public static class SkillData
                 Radius = Int(o, "radius"),
                 Angle = Int(o, "angle"),
                 BuffType = Int(o, "buffType"),
+                Buff2Type = Int(o, "buff2Type"),
+                Buff2Duration = Int(o, "buff2Duration"),
                 NeedWeapon = Int(o, "needWeapon"),
                 NeedItem = Int(o, "needItem"),
                 CooldownGroup = Int(o, "cooldownGroup"),

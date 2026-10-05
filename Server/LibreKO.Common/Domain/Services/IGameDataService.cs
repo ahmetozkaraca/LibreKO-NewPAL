@@ -6,6 +6,8 @@ namespace LibreKO.Common.Domain.Services;
 public interface IGameDataService
 {
     IReadOnlyDictionary<byte, long> LevelUpTable { get; }
+    IReadOnlyDictionary<byte, PetLevelData> PetLevelTable { get; }
+    ILookup<int, PetTransformData> PetTransformsByMaterial { get; }
     IReadOnlyDictionary<short, CoefficientData> CoefficientTable { get; }
     IReadOnlyDictionary<short, StartPositionData> StartPositionTable { get; }
     IReadOnlyDictionary<int, ItemData> ItemTable { get; }
@@ -57,6 +59,8 @@ public interface IGameDataService
     ILookup<int, RewardQuestItemData> RewardQuestItemsByQuest { get; }
     ILookup<int, RewardQuestRewardData> RewardQuestRewardsByQuest { get; }
     ILookup<PrizePool, RewardPrizeData> RewardPrizesByPool { get; }
+    IReadOnlyList<TempleEventScheduleData> TempleEventSchedules { get; }
+    IReadOnlyList<TempleEventRewardData> TempleEventRewards { get; }
     SiegeWarfareData? SiegeWarfare { get; }
     bool IsLoaded { get; }
 

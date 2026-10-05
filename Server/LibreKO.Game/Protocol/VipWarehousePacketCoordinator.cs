@@ -149,7 +149,7 @@ public class VipWarehousePacketCoordinator(
         {
             var source = s.Inventory[absSrc];
             var destination = s.VipWarehouse[realDst];
-            if (!ItemTransfer.Holds(source, itemId, itemData, count) || !ItemTransfer.CanEnterAccountVault(source, itemData))
+            if (!ItemTransfer.Holds(source, itemId, itemData, count) || !ItemTransfer.CanEnterAccountVault(source, itemData) || source.IsLinked)
                 return null;
 
             var change = new VaultChange().Touch(source, ItemTransfer.Bag(s.Inventory)).Touch(destination, s.VipWarehouse);

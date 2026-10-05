@@ -16,6 +16,7 @@ internal static class ModelBuilderExtensions
         Configure<Mail>(modelBuilder, "Mails");
         Configure<MailAttachment>(modelBuilder, "MailAttachments");
         Configure<UserDailyOp>(modelBuilder, "UserDailyOps");
+        Configure<Pet>(modelBuilder, "Pets");
         Configure<Warehouse>(modelBuilder, "Warehouses");
         Configure<CharacterRewardQuest>(modelBuilder, "CharacterRewardQuests");
         Configure<EventCoinWallet>(modelBuilder, "EventCoinWallets");
@@ -34,6 +35,8 @@ internal static class ModelBuilderExtensions
 
         Configure<CoefficientData>(modelBuilder, "Coefficients");
         Configure<LevelUpData>(modelBuilder, "LevelUp");
+        Configure<PetLevelData>(modelBuilder, "PetLevels");
+        Configure<PetTransformData>(modelBuilder, "PetTransforms");
         Configure<HomeData>(modelBuilder, "Homes");
 
         Configure<ItemData>(modelBuilder, "Items");
@@ -85,6 +88,10 @@ internal static class ModelBuilderExtensions
         Configure<RewardQuestItemData>(modelBuilder, "RewardQuestItems");
         Configure<RewardQuestRewardData>(modelBuilder, "RewardQuestRewards");
         Configure<RewardPrizeData>(modelBuilder, "RewardPrizes");
+        Configure<TempleEventScheduleData>(modelBuilder, "TempleEventSchedules");
+        Configure<TempleEventRewardData>(modelBuilder, "TempleEventRewards");
+        Configure<BotMerchantData>(modelBuilder, "BotMerchants");
+        Configure<UserBotData>(modelBuilder, "UserBots");
 
         Configure<Patch>(modelBuilder, "Patches");
         Configure<SeedState>(modelBuilder, "SeedStates");

@@ -28,11 +28,12 @@ public sealed class EntityPicker
     private readonly List<Candidate> _candidates = new();
 
     public PickHit Pick(in ScreenProjector view, Vector2 mouse, float radius,
-        IReadOnlyList<PickBody> bodies, Func<int, Aabb> localBox, float padPx, float minPx)
+        IReadOnlyList<PickBody> bodies, Func<int, Aabb> localBox, float padPx, float minPx, float boxDistance)
     {
         int bestId = -1;
         float pixels = radius;
         float margin = Mathf.Max(padPx, minPx * 0.5f) + ProjectionSlackPx;
+        float boxDistanceSq = boxDistance * boxDistance;
         _candidates.Clear();
         for (int i = 0; i < bodies.Count; i++)
         {
@@ -43,7 +44,7 @@ public sealed class EntityPicker
             float d = view.Project(head).DistanceTo(mouse);
             if (d < pixels) { pixels = d; bestId = body.Id; }
 
-            if (view.MayCover(body.ReachCentre, body.Reach, mouse, margin))
+            if (view.Eye.DistanceSquaredTo(head) <= boxDistanceSq && view.MayCover(body.ReachCentre, body.Reach, mouse, margin))
                 _candidates.Add(new Candidate(view.Eye.DistanceSquaredTo(body.Origin), i));
         }
         _candidates.Sort(NearestFirst);

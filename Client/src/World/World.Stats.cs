@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 
 namespace LibreKO;
 
@@ -38,7 +38,6 @@ public partial class World : Node3D
         Net.I.ClassEligibilityEvent += OnClassEligibility;
         Net.I.JobChangeResultEvent += OnJobChangeResult;
         Net.I.ClassPromotedEvent += OnClassPromoted;
-        Net.I.RebStatChangeEvent += OnRebirthResult;
     }
 
     private void StatsDispose()
@@ -54,7 +53,6 @@ public partial class World : Node3D
         Net.I.ClassEligibilityEvent -= OnClassEligibility;
         Net.I.JobChangeResultEvent -= OnJobChangeResult;
         Net.I.ClassPromotedEvent -= OnClassPromoted;
-        Net.I.RebStatChangeEvent -= OnRebirthResult;
     }
 
     private void OnStatReset(bool ok, int money, int[] stats, int maxHp, int maxMp, int ap, int statPoints)
@@ -96,10 +94,7 @@ public partial class World : Node3D
         });
     }
 
-    private void OnRebirthResult(int sub, int code) =>
-        Chat.Info(code == 1 ? "Rebirth successful!" : "Rebirth failed.");
-
-    private const int StatsPanelWidth = 560;
+    private const int CharacterPageWidth = 560;
     private const int StatsCombatColumn = 132;
     private const int StatsResistColumn = 172;
     private const int StatsIconSize = 22;
@@ -140,7 +135,7 @@ public partial class World : Node3D
 
     private void BuildStatsPanel()
     {
-        var root = new VBoxContainer { CustomMinimumSize = new Vector2(StatsPanelWidth, 0) };
+        var root = new VBoxContainer { CustomMinimumSize = new Vector2(CharacterPageWidth, 0) };
         root.AddThemeConstantOverride("separation", 8);
         _statsContent = root;
         root.VisibilityChanged += RefreshStatsWhenShown;
@@ -434,7 +429,7 @@ public partial class World : Node3D
     private void RefreshStatsWindow()
     {
         var info = Net.I.LastEnter;
-        _stHeaderName.Text = $"{info.Name}    Lv {Sheet.Level}";
+        _stHeaderName.Text = $"{info.Name}    Lv {Sheet.LevelLabel}";
         _stHeaderSub.Text = $"{ClassName(info.Class)}   •   {Nations.Name(info.Nation)}";
         RefreshTitleButton();
 
@@ -493,7 +488,7 @@ public partial class World : Node3D
         if (gained > 0)
         {
             Floaters?.Gold(gained);
-            CombatLogAdd($"You picked up {gained:n0} coins.", CombatLogKind.Resource);
+            CombatLogAdd($"You picked up {gained:n0} gold.", CombatLogKind.Resource);
         }
         RefreshStatsUI();
     }

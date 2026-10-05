@@ -91,6 +91,7 @@ public partial class World
 
     private void ResetRig(PooledRig rig)
     {
+        CharacterMerge.Remove(rig.Visual);
         FxSystem.ReleasePinnedTo(rig.Visual);
         if (rig.Skeleton != null)
         {

@@ -74,7 +74,6 @@ public partial class World : Node3D
         Bound(KeyAction.Quests, () => ToggleMainWindow("Quests"));
         Bound(KeyAction.Party, () => ToggleParty());
         Bound(KeyAction.Friends, () => OpenCharacterPage(CharacterPage.Friends));
-        Bound(KeyAction.Clan, () => ToggleClan());
         Bound(KeyAction.Messenger, () => ToggleMessenger());
         Bound(KeyAction.MiniMap, () => ToggleMiniMap());
         Bound(KeyAction.ZoneMap, () => ToggleFullMap());
@@ -84,7 +83,6 @@ public partial class World : Node3D
         Bound(KeyAction.MyShop, () => ToggleMerchantMenu());
         Bound(KeyAction.Pet, () => TogglePet());
         Bound(KeyAction.PowerUpStore, ToggleShoppingMall);
-        Bound(KeyAction.Rebirth, () => ToggleRebirth());
         Bound(KeyAction.King, () => ToggleKing());
         Bound(KeyAction.Siege, () => ToggleSiege());
         Bound(KeyAction.NameChange, () => ToggleNameChange());

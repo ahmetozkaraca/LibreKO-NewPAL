@@ -5,8 +5,6 @@ namespace LibreKO;
 public partial class World
 {
     private const float MinHeadHeight = 0.4f;
-    private const float EntityHeadFallback = 1.7f;
-    private const float SelfHeadFallback = 1.9f;
     private const float DefaultFootprint = 0.9f, DefaultBound = 1.0f;
     private const float FootprintMin = 0.45f, FootprintMax = 6f;
     private const float BoundMin = 0.7f, BoundMax = 10f;
@@ -63,16 +61,24 @@ public partial class World
 
     private float HeadHeightOf(int charId)
     {
+        bool sitting = charId == _myId
+            ? _selfSitting || _stalls.ContainsKey(charId)
+            : _ents.TryGetValue(charId, out var sitEnt) && (sitEnt.Sitting || _stalls.ContainsKey(charId));
+
         if (charId != _myId)
-            return _ents.TryGetValue(charId, out var e) && e.NameTag is { } tag
+        {
+            float height = _ents.TryGetValue(charId, out var e) && e.NameTag is { } tag
                 ? Mathf.Max(MinHeadHeight, tag.Position.Y)
-                : EntityHeadFallback;
+                : StandingNameTagHeight;
+            return sitting ? Mathf.Min(height, SittingNameTagHeight) : height;
+        }
         if (!_selfNameTagFound)
         {
             _selfNameTagFound = true;
             _selfNameTag = _self?.FindFirst<Label3D>();
         }
-        return Mathf.Max(MinHeadHeight, _selfNameTag?.Position.Y ?? SelfHeadFallback);
+        float selfHeight = Mathf.Max(MinHeadHeight, _selfNameTag?.Position.Y ?? StandingSelfNameTagHeight);
+        return sitting ? Mathf.Min(selfHeight, SittingNameTagHeight) : selfHeight;
     }
 
     private static Aabb? BodyBounds(Node3D body)

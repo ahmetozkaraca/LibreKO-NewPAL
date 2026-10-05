@@ -74,16 +74,23 @@ public partial class World
         tabBar.AddThemeConstantOverride("separation", 4);
         root.AddChild(tabBar);
 
-        _skillPages = SkillData.Pages(_selfClass);
+        _skillPages = SkillData.Pages(_selfClass, SelfTransformModel());
         foreach (var page in _skillPages)
         {
             int tab = page.Category;
             tabBar.AddChild(MakeSubTabButton(page.Label, tab, () => SelectSkillTab(tab), _skillTabBtns));
         }
 
-        var grid = new GridContainer { Columns = SkillPage.Columns };
+        var grid = new GridContainer { Columns = SkillPage.Columns, MouseFilter = Control.MouseFilterEnum.Pass };
         grid.AddThemeConstantOverride("h_separation", 6);
         grid.AddThemeConstantOverride("v_separation", 4);
+        grid.GuiInput += ev =>
+        {
+            if (ev is not InputEventMouseButton { Pressed: true } wheel) return;
+            if (wheel.ButtonIndex is not (MouseButton.WheelUp or MouseButton.WheelDown)) return;
+            TurnSkillPage(wheel.ButtonIndex == MouseButton.WheelUp ? -1 : 1);
+            grid.AcceptEvent();
+        };
         root.AddChild(grid);
         for (int i = 0; i < _skillCells.Length; i++)
         {
@@ -238,6 +245,7 @@ public partial class World
     {
         RefreshSkillPage();
         RefreshMasteryUI();
+        PluginNotifySkills();
     }
 
     private bool SkillRequirementMet(SkillData.Skill s)
@@ -430,7 +438,7 @@ public partial class World
             if (icon != null)
                 preview.AddChild(new TextureRect { Texture = icon, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered });
             else { var l = HudStyle.Label(11, HorizontalAlignment.Center); l.Text = Skill.Name; preview.AddChild(l); }
-            SetDragPreview(preview);
+            DragLayer.Show(this, preview);
             return new Godot.Collections.Dictionary { { "id", Skill.Id } };
         }
     }

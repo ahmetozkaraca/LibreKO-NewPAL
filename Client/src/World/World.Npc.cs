@@ -26,6 +26,7 @@ public partial class World
     private const int OffersPerPage = 10;
     private const int MenuRowsVisible = OffersPerPage + 1;
     private const float MenuRowHeight = 39f;
+    private const int FamiliarShopGroup = 232000;
 
     private System.Collections.Generic.List<QuestData.Offer> _npcOffers = new();
     private int _npcOfferPage;
@@ -46,6 +47,7 @@ public partial class World
 
         Net.I.NpcDialogEvent += OnNpcDialog;
         Net.I.NpcSayEvent += OnNpcSay;
+        Net.I.NpcSayTextEvent += ShowNpcBalloon;
         Net.I.NpcMsgEvent += OnNpcMsg;
         Net.I.NpcWindowEvent += OnNpcWindow;
     }
@@ -54,6 +56,7 @@ public partial class World
     {
         Net.I.NpcDialogEvent -= OnNpcDialog;
         Net.I.NpcSayEvent -= OnNpcSay;
+        Net.I.NpcSayTextEvent -= ShowNpcBalloon;
         Net.I.NpcMsgEvent -= OnNpcMsg;
         Net.I.NpcWindowEvent -= OnNpcWindow;
     }
@@ -72,6 +75,18 @@ public partial class World
         return true;
     }
 
+    private bool HasNearbyNpc()
+    {
+        if (!_worldReady || _self == null || _selfDead) return false;
+        foreach (var (_, e) in _ents)
+        {
+            if (!e.IsNpc || e.Dead || e.Attackable) continue;
+            if (FlatDistance(_self.Position, e.Pos) <= NpcInteractRange)
+                return true;
+        }
+        return false;
+    }
+
     public bool TalkToNearestNpc(string nameFragment)
     {
         if (!_worldReady || _self == null) return false;
@@ -83,6 +98,7 @@ public partial class World
             if (nameFragment.Length > 0
                 && !e.Name.Contains(nameFragment, System.StringComparison.OrdinalIgnoreCase)) continue;
             float d = FlatDistance(_self.Position, e.Pos);
+            if (d > NpcInteractRange) continue;
             if (d < bestDist) { bestDist = d; bestId = id; }
         }
         if (bestId < 0) return false;
@@ -97,7 +113,15 @@ public partial class World
 
         if (FlatDistance(_self.Position, e.Pos) > NpcInteractRange) return;
 
+        if (e.NpcType == NpcTypes.Lever)
+        {
+            TryOperateObject((short)e.NpcId, npcUniqueId);
+            return;
+        }
+
         StopForNpcTalk(e);
+        if (e.Anim != null && YawToward(e.Pos, _self.Position) is { } towardTalker)
+            FaceEntity(e, towardTalker, immediate: false);
 
         _npcTalkId = npcUniqueId;
         _npcRangeAccum = 0;
@@ -147,7 +171,7 @@ public partial class World
         _npcLayer = new CanvasLayer { Layer = NpcDialogLayer };
         AddChild(_npcLayer);
 
-        _npcPanel = new HudWindow("npc_dialog", "NPC", new Vector2(430, 160), 420) { Visible = false };
+        _npcPanel = new HudWindow("npc_dialog", "NPC", bodyMinWidth: 420) { Visible = false };
         _npcPanel.Closed += CloseNpcDialog;
         _npcLayer.AddChild(_npcPanel);
 
@@ -193,6 +217,26 @@ public partial class World
 
     private void OnNpcDialog(NpcDialog dlg)
     {
+        if (dlg.Flag == NpcDialog.RebirthPanelFlag)
+        {
+            CloseNpcDialog();
+            OpenRebirthPicker();
+            return;
+        }
+
+        if (dlg.Flag == NpcDialog.FamiliarPanelFlag)
+        {
+            CloseNpcDialog();
+            OpenPetHatch(dlg.NpcId);
+            return;
+        }
+
+        if (dlg.Flag == NpcDialog.FamiliarShopFlag)
+        {
+            OpenVendor(FamiliarShopGroup);
+            return;
+        }
+
         _npcDialogScript = dlg.ScriptFile;
         if (dlg.HeaderText is { Length: > 0 } body)
             BeginNpcDialog(
@@ -365,7 +409,12 @@ public partial class World
             string s = QuestText.Talk(id, selfName);
             if (s.Length > 0) lines.Add(s);
         }
-        if (lines.Count == 0) return;
+        ShowNpcBalloon(lines.ToArray());
+    }
+
+    private void ShowNpcBalloon(string[] lines)
+    {
+        if (lines.Length == 0) return;
 
         string text = string.Join("\n", lines);
         _balloonLabel.Text = text;

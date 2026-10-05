@@ -348,26 +348,30 @@ public partial class World
             e.DefaultParts = CapturePartDefaults(e.Body);
             e.Flinch = e.IsNpc ? null : Flinch.Attach(e.Body);
         }
-        if (!e.IsNpc)
+        if (e.Statue)
+            GraftEquipment(e.Body, e.Race, e.Face, e.Gear, e.Hair, hideHelmet: false, e.Pooled?.Parts);
+        else if (!e.IsNpc)
         {
             GraftEquipment(e.Body, e.Race, e.Face, e.Gear, e.Hair, e.HelmetHidden, e.Pooled?.Parts);
             DressCape(e.Body, e.CapeId, e.CapeR, e.CapeG, e.CapeB, e.IsGm, e.Race);
         }
         AttachWeapons(e.Body, e.Gear, e.NpcType, e.NpcId);
-        if (e.IsNpc)
+        if (e.IsNpc && !e.Statue)
         {
             AttachCharacterFxPlugs(e.Body, _mobIndex != null && _mobIndex.TryGetValue(e.ModelId, out var stem) ? stem : "");
         }
-        else
+        else if (!e.IsNpc)
         {
-            AttachClanGauntlet(e.Body, e.Race, e.ClanGrade);
+            AttachClanGauntlet(e.Body, e.Race, e.ClanGrade, e.ClanRanking);
             e.WingAnims = AttachWings(e.Body, e.Gear, e.Race, _zone, scenes: SceneAt);
             e.WingsActive = true;
             Array.Clear(e.WingClips);
             AttachHandFx(e.Body, e.Gear, e.Race, _zone);
+            e.Hover = e.Sitting ? ResolveHoverClips(e.Body, e.Anim) : null;
         }
         e.RenderDistance = -1f;
         RefreshEntityRenderCost(e);
+        MergeRigParts(e);
     }
 
     private void DemoteEntity(Ent e)
@@ -391,6 +395,7 @@ public partial class World
         e.Skeleton = null;
         e.Flinch = null;
         e.WingAnims = null;
+        e.Hover = null;
         e.DefaultParts = new();
         e.HitFxBox = ScaledBounds(e.CrowdModel!, e.Scale);
         if (e.IsGm)

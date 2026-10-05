@@ -27,12 +27,14 @@ public enum QuestActionKind
     GenieExchange,
     ShowMap,
     Warp,
+    WarpClan,
     Cast,
     Effect,
     NpcEffect,
     DespawnNpc,
     Summon,
     EnterInstance,
+    EnterClanInstance,
     Promote,
     PromoteNovice,
     PromoteClan,
@@ -43,6 +45,9 @@ public enum QuestActionKind
     OpenRenamePanel,
     OpenJobChangePanel,
     OpenClanRenamePanel,
+    OpenRebirthPanel,
+    OpenFamiliarPanel,
+    OpenFamiliarShop,
     GivePremium,
     GiveClanPremium,
     GiveAchievement,
@@ -91,6 +96,9 @@ public enum QuestConditionKind
     ClanPoints,
     SkillPoints,
     NoTopicFits,
+    Weekday,
+    HasEffect,
+    RebirthLevel,
 }
 
 public enum SwitchSelectorKind
@@ -189,6 +197,21 @@ public static class QuestVocabulary
 
     public static IReadOnlyList<string> NationNames { get; } = ["Karus", "ElMorad"];
 
+    public static IReadOnlyDictionary<string, int> Weekdays { get; } =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["sunday"] = (int)DayOfWeek.Sunday,
+            ["monday"] = (int)DayOfWeek.Monday,
+            ["tuesday"] = (int)DayOfWeek.Tuesday,
+            ["wednesday"] = (int)DayOfWeek.Wednesday,
+            ["thursday"] = (int)DayOfWeek.Thursday,
+            ["friday"] = (int)DayOfWeek.Friday,
+            ["saturday"] = (int)DayOfWeek.Saturday,
+        };
+
+    public static IReadOnlyList<string> WeekdayNames { get; } =
+        ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
     public static IReadOnlyDictionary<string, int> ClanRanks { get; } =
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         {
@@ -276,12 +299,14 @@ public static class QuestVocabulary
 
         Action(QuestActionKind.ShowMap, "Map {map:MapId}"),
         Action(QuestActionKind.Warp, "Teleport {zone:ZoneId} [at {x:Int} {z:Int}]"),
+        Action(QuestActionKind.WarpClan, "Teleport clan to {zone:ZoneId} [at {x:Int} {z:Int}]"),
         Action(QuestActionKind.Cast, "Cast {skill:SkillId}"),
         Action(QuestActionKind.Effect, "Effect {effect:EffectId}"),
         Action(QuestActionKind.NpcEffect, "Effect {effect:EffectId} on npc"),
         Action(QuestActionKind.DespawnNpc, "Despawn npc"),
         Action(QuestActionKind.Summon, "Summon {count:Count} of {npc:NpcId} [at {x:Int} {z:Int}]"),
         Action(QuestActionKind.EnterInstance, "Enter instance {zone:ZoneId} set {set:Count} [at {x:Int} {z:Int}]"),
+        Action(QuestActionKind.EnterClanInstance, "Enter clan instance {zone:ZoneId} set {set:Count} [at {x:Int} {z:Int}]"),
         Action(QuestActionKind.Promote, "Promote"),
         Action(QuestActionKind.PromoteNovice, "Promote to novice"),
         Action(QuestActionKind.PromoteClan, "Promote clan to {rank:ClanRank}"),
@@ -292,6 +317,9 @@ public static class QuestVocabulary
         Action(QuestActionKind.OpenRenamePanel, "Open rename panel"),
         Action(QuestActionKind.OpenJobChangePanel, "Open job change panel"),
         Action(QuestActionKind.OpenClanRenamePanel, "Open clan rename panel"),
+        Action(QuestActionKind.OpenRebirthPanel, "Open rebirth panel"),
+        Action(QuestActionKind.OpenFamiliarPanel, "Open familiar panel"),
+        Action(QuestActionKind.OpenFamiliarShop, "Open familiar shop"),
         Action(QuestActionKind.GiveAchievement, "Give achievement {achievement:Count}"),
         Action(QuestActionKind.JoinTempleEvent, "Join temple event"),
         Action(QuestActionKind.SetLevel, "Set player level to {level:Count}"),
@@ -327,6 +355,7 @@ public static class QuestVocabulary
         Condition(QuestConditionKind.PlayerNation, "player is not {nation:Nation}", Negated()),
 
         Condition(QuestConditionKind.PlayerLevel, "player level {op:CompareOp} {value:Count}"),
+        Condition(QuestConditionKind.RebirthLevel, "player rebirth level {op:CompareOp} {value:Count}"),
         Condition(QuestConditionKind.PlayerGold, "player gold {op:CompareOp} {amount:Count}"),
         Condition(QuestConditionKind.PlayerNationalPoints, "player np {op:CompareOp} {amount:Count}"),
         Condition(QuestConditionKind.HasPremium, "player premium {op:CompareOp} {value:Count}"),
@@ -356,6 +385,10 @@ public static class QuestVocabulary
         Condition(QuestConditionKind.LeadsParty, "player leads a party"),
         Condition(QuestConditionKind.IsKing, "player is king"),
         Condition(QuestConditionKind.DailyAvailable, "daily {slot:Count} available"),
+        Condition(QuestConditionKind.Weekday, "today is {day:Weekday}"),
+        Condition(QuestConditionKind.Weekday, "today is not {day:Weekday}", Negated()),
+        Condition(QuestConditionKind.HasEffect, "player has effect {skill:SkillId}"),
+        Condition(QuestConditionKind.HasEffect, "player lacks effect {skill:SkillId}", Negated()),
         Condition(QuestConditionKind.Chance, "chance {percent:Count}"),
         Condition(QuestConditionKind.RollUnder, "roll of {max:Count} {op:CompareOp} {value:Count}"),
         Condition(QuestConditionKind.ReachedLevel,

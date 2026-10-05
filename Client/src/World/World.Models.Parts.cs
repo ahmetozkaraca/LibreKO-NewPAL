@@ -32,7 +32,12 @@ public partial class World
 
         if (FacePartStem(race, face) is { } faceStem) GraftPart(parts, FacePart, faceStem, CharacterPartDir);
 
-        bool helmet = !hideHelmet && gear != null
+        var costume = gear != null
+            ? CostumeLook.Dress(gear, hideHelmet, ArmorResource,
+                (part, resource, itemId) => GraftArmor(parts, part, itemId, resource, race))
+            : null;
+        bool helmet = costume?.Contains(CostumeLook.HeadPart) == true
+                      || !hideHelmet && gear != null
                       && gear.Length > HelmetGearIndex && gear[HelmetGearIndex] > 0;
         if (!helmet && HairPartStem(race, HairCode.StyleOf(hair)) is { } hairStem
             && GraftPart(parts, HairPart, hairStem, CharacterPartDir)
@@ -44,7 +49,9 @@ public partial class World
             {
                 if (gi >= gear.Length || gear[gi] <= 0) continue;
                 if (hideHelmet && gi == HelmetGearIndex) continue;
-                if (ArmorPartStem(gear[gi], race) is { } stem && GraftPart(parts, pn, stem, ArmorPartDir))
+                if (costume?.Contains(pn) == true) continue;
+                int resource = ArmorResource(gear[gi]);
+                if (resource != 0 && GraftArmor(parts, pn, gear[gi], resource, race))
                     ItemShine.Apply(parts[pn], gear[gi], pn);
             }
         Cape.RefreshBody(body);
@@ -56,6 +63,7 @@ public partial class World
         if (PartMesh(PartPath(dir, stem)) is not { } part) return false;
         target.Mesh = part.Mesh;
         target.Skin = part.Skin;
+        SkinShare.FixBounds(target);
         target.Visible = true;
         target.MaterialOverlay = null;
         return true;
@@ -73,14 +81,19 @@ public partial class World
         if (_partsIndex != null)
         {
             AddPartPath(into, FacePartStem(race, face), CharacterPartDir);
-            bool helmet = !hideHelmet && gear != null
+            var costume = gear != null
+                ? CostumeLook.Dress(gear, hideHelmet, ArmorResource,
+                    (_, resource, itemId) => AddArmorPaths(into, itemId, resource, race))
+                : null;
+            bool helmet = costume?.Contains(CostumeLook.HeadPart) == true
+                          || !hideHelmet && gear != null
                           && gear.Length > HelmetGearIndex && gear[HelmetGearIndex] > 0;
             if (!helmet) AddPartPath(into, HairPartStem(race, HairCode.StyleOf(hair)), CharacterPartDir);
             if (gear != null)
                 foreach (var (gi, _) in ArmorSlotToPart)
                 {
                     if (gi >= gear.Length || gear[gi] <= 0 || (hideHelmet && gi == HelmetGearIndex)) continue;
-                    AddPartPath(into, ArmorPartStem(gear[gi], race), ArmorPartDir);
+                    AddArmorPaths(into, gear[gi], ArmorResource(gear[gi]), race);
                 }
         }
         CollectWingPaths(into, gear, _zone);
@@ -94,6 +107,20 @@ public partial class World
         if (!_partCache.ContainsKey(path)) into.Add(path);
     }
 
+    private bool AddArmorPaths(List<string> into, int itemId, int resource, int race)
+    {
+        if (resource == 0) return false;
+        bool any = false;
+        foreach (string stem in ArmorStems(itemId, resource, race))
+        {
+            string path = PartPath(ArmorPartDir, stem);
+            if (_scenes.TryGetValue(path, out var known) ? known == null : !ResourceLoader.Exists(path)) continue;
+            any = true;
+            if (!_partCache.ContainsKey(path)) into.Add(path);
+        }
+        return any;
+    }
+
     private const string PartNodeMarker = "_part";
     private const int NoPart = -1;
 
@@ -104,15 +131,28 @@ public partial class World
         return int.TryParse(nodeName.AsSpan(i + PartNodeMarker.Length), out int n) ? n : NoPart;
     }
 
-    private string? ArmorPartStem(int itemId, int race)
+    private int ArmorResource(int itemId) =>
+        _partsIndex != null
+        && (_partsIndex.Items.TryGetValue(itemId, out int r) || _partsIndex.Items.TryGetValue(ItemData.BaseId(itemId), out r))
+            ? r : 0;
+
+    private bool GraftArmor(Dictionary<int, MeshInstance3D> parts, int partNode, int itemId, int resource, int race)
     {
-        if (_partsIndex == null) return null;
-        if (!_partsIndex.Items.TryGetValue(itemId, out int r)
-            && !_partsIndex.Items.TryGetValue(itemId / 1000 * 1000, out r))
-            return null;
-        int cat = r / 10000000, mid = (r / 1000) % 10000 + race, type = (r / 10) % 100, variant = r % 10;
-        return $"{cat}_{mid:D4}_{type:D2}_{variant}";
+        foreach (string stem in ArmorStems(itemId, resource, race))
+            if (GraftPart(parts, partNode, stem, ArmorPartDir)) return true;
+        return false;
     }
+
+    private (Mesh Mesh, Skin? Skin)? ArmorMesh(int itemId, int resource, int race)
+    {
+        if (resource == 0) return null;
+        foreach (string stem in ArmorStems(itemId, resource, race))
+            if (PartMesh(PartPath(ArmorPartDir, stem)) is { } mesh) return mesh;
+        return null;
+    }
+
+    private static string[] ArmorStems(int itemId, int resource, int race) =>
+        CostumeLook.PartStems(CostumeLook.PartPrefix(itemId, ItemData.Get(itemId)?.SaleType ?? 0), resource, race);
 
     private string? FacePartStem(int race, int face)
     {

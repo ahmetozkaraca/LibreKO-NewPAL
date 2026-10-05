@@ -99,6 +99,8 @@ public partial class Net : Node
     public int Nation { get; private set; }
     public string SelectedChar { get; private set; } = "";
     public MyInfo LastEnter { get; private set; }
+    public const byte GameMasterAuthority = 0;
+    public bool IsGm => LastEnter.Authority == GameMasterAuthority;
 
     internal void SeedPreviewEnter(MyInfo info) => LastEnter = info;
 
@@ -112,6 +114,7 @@ public partial class Net : Node
         Config.Load();
         OnCrowdSettingsChanged();
         CrowdSettings.Changed += OnCrowdSettingsChanged;
+        GetTree().AutoAcceptQuit = false;
     }
 
     public override void _ExitTree() => CrowdSettings.Changed -= OnCrowdSettingsChanged;
@@ -133,6 +136,7 @@ public partial class Net : Node
         Evicted = false;
         AutoReconnect = true;
         _reconnectKickSent = false;
+        ResetGenieSystem();
         MyCharId = 0;
         PingMs = -1;
         _pingOutstanding = false;
@@ -141,6 +145,7 @@ public partial class Net : Node
         _connectFailReported = false;
         CancelReconnect();
         ResetInbox();
+        _connGeneration++;
         _conn.Connect(host, port);
     }
 
@@ -154,6 +159,7 @@ public partial class Net : Node
             logout.WriteByte(0);
             _conn.Send(logout);
         }
+        ResetGenieSystem();
         if (flush) _conn.CloseAndFlush();
         else _conn.Close();
         PingMs = -1;
@@ -169,11 +175,18 @@ public partial class Net : Node
             logout.WriteByte(0);
             _conn.Send(logout);
         }
+        ResetGenieSystem();
         MyCharId = 0;
     }
 
+    public Func<bool>? WindowCloseHandler;
+    private int _connGeneration;
+
     public override void _Notification(int what)
     {
+        if (what == NotificationWMCloseRequest && _conn.Connected && !ReconnectBlocking
+            && WindowCloseHandler?.Invoke() == true)
+            return;
         if (what == NotificationPredelete)
             Disconnect(expected: true);
         if (what == NotificationWMCloseRequest)
@@ -186,6 +199,7 @@ public partial class Net : Node
 
     public override void _Process(double delta)
     {
+        using var scope = Perf.Measure(Perf.Section.Net);
         if (_conn.Connected && !_connectedFired)
         {
             _connectedFired = true;
@@ -194,6 +208,7 @@ public partial class Net : Node
         }
         if (!_conn.Connected && _connectedFired)
         {
+            ResetGenieSystem();
             _connectedFired = false;
             PingMs = -1;
             _pingOutstanding = false;
@@ -353,7 +368,6 @@ public partial class Net : Node
             case GameOpcodes.GS_MAP_EVENT:         HandleMapEvent(p); break;
             case GameOpcodes.GS_PET:               HandlePet(p); break;
 
-            case GameOpcodes.GS_REBIRTH:           HandleRebirth(p); break;
             case GameOpcodes.GS_CORPSE:            HandleCorpse(p); break;
             case GameOpcodes.GS_BIFROST:           HandleBifrost(p); break;
             case GameOpcodes.GS_EVENT:             HandleBifrostEvent(p); break;
@@ -388,7 +402,6 @@ public partial class Net : Node
             case GameOpcodes.GS_FORCES:            HandleForces(p); break;
             case GameOpcodes.GS_INSTANCE:          HandleInstance(p); break;
             case GameOpcodes.GS_CHATROOM:          HandleChatRoom(p); break;
-            case GameOpcodes.GS_NATION_TAX:        HandleNationTax(p); break;
             case GameOpcodes.GS_FORTUNE:           HandleFortune(p); break;
             case GameOpcodes.GS_ITEM_COMBINE:      HandleItemCombine(p); break;
             case GameOpcodes.GS_FISHING_HALL:      HandleFishingHall(p); break;
@@ -400,6 +413,7 @@ public partial class Net : Node
             case GameOpcodes.GS_GUARD_PET:         HandleGuardPet(p); break;
             case GameOpcodes.GS_EVENT_QUEST:       HandleEventQuest(p); break;
             case GameOpcodes.GS_GLOBAL_MAP:        HandleGlobalMap(p); break;
+            case GameOpcodes.GS_GENIE_SYSTEM:      HandleGenieSystem(p); break;
             case GameOpcodes.GS_GENIE:             HandleGenie(p); break;
             case GameOpcodes.GS_CLIENT_SETTINGS:   HandleClientSettings(p); break;
             case GameOpcodes.GS_DAILY_QUEST:       HandleDailyQuest(p); break;

@@ -18,6 +18,11 @@ public class WarehousePacketCoordinator(
     IUserNotificationService userNotificationService,
     ILogger<WarehousePacketCoordinator> logger) : IWarehousePacketCoordinator
 {
+    private const int NonStorableRace = 73;
+    private const int VaultTicketRaceFirst = 77;
+    private const int VaultTicketRaceLast = 79;
+    private const int NonStorableIdFirst = 900_000_000;
+    private const int NonStorableIdLast = 999_999_999;
     private const int WarehousePageSize = 24;
 
     public async Task HandleAsync(IClient client, Packet packet)
@@ -98,6 +103,7 @@ public class WarehousePacketCoordinator(
             || srcPos >= InventoryConstants.HaveMax
             || dstPos >= WarehousePageSize
             || realDst >= UserSession.WarehouseMax
+            || !Storable(itemData)
             || !ItemTransfer.IsTransferableCount(itemData, count))
         {
             await SendResultAsync(session, WarehouseSubOpcode.Input, false);
@@ -187,9 +193,10 @@ public class WarehousePacketCoordinator(
         var page = packet.ReadByte();
         var srcPos = packet.ReadByte();
         var dstPos = packet.ReadByte();
+        var dstPage = packet.RemainingBytes >= 1 ? packet.ReadByte() : page;
 
         var realSrc = page * WarehousePageSize + srcPos;
-        var realDst = page * WarehousePageSize + dstPos;
+        var realDst = dstPage * WarehousePageSize + dstPos;
         if (!CanUseWarehouse(session, npcId)
             || srcPos >= WarehousePageSize
             || dstPos >= WarehousePageSize
@@ -232,6 +239,11 @@ public class WarehousePacketCoordinator(
         !ItemTransfer.IsInventoryLocked(session)
         && sessionManager.Regions.GetNpc(npcId) is { IsAlive: true, NpcType: NpcData.TypeWarehouse } npc
         && Reach.CanInteract(session, npc);
+
+    private static bool Storable(ItemData itemData) =>
+        itemData.Race != NonStorableRace
+        && itemData.Race is < VaultTicketRaceFirst or > VaultTicketRaceLast
+        && itemData.Num is < NonStorableIdFirst or > NonStorableIdLast;
 
     private static Task SendResultAsync(UserSession session, WarehouseSubOpcode sub, bool succeeded) =>
         session.Client.SendPacket(WarehousePacketWriter.Result(sub, succeeded));

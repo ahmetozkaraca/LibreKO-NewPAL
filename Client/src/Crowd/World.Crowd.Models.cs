@@ -81,6 +81,7 @@ public partial class World
     private readonly Dictionary<CrowdBucketKey, int> _crowdBucketIds = new();
     private readonly Dictionary<int, CrowdBucketKey> _crowdBucketKeys = new();
     private readonly List<(int Bucket, uint Param)> _lookScratch = new();
+    private readonly Dictionary<int, (Mesh Mesh, Skin? Skin, int ItemId)> _crowdCostume = new();
 
     private CrowdModel? CrowdModelFor(string scenePath, PackedScene scene, bool npc)
     {
@@ -250,21 +251,35 @@ public partial class World
         }
         else
         {
+            if (!_partsLoaded) { _partsIndex = LoadPartsIndex(); _partsLoaded = true; }
+            _crowdCostume.Clear();
+            var costume = CostumeLook.Dress(e.Gear, e.HelmetHidden, ArmorResource,
+                (part, resource, itemId) => CrowdCostumePiece(part, itemId, resource, e.Race));
             foreach (var (index, part) in model.Parts)
             {
-                var look = CrowdPartLook(e, index, part);
+                var look = CrowdPartLook(e, index, part, costume);
                 if (look.Part is { } worn) into.Add((CrowdBucket(model, worn), look.Param));
             }
         }
         CollectCrowdWeapons(e, model, into);
     }
 
-    private (CrowdPart? Part, uint Param) CrowdPartLook(Ent e, int index, CrowdPart fallback)
+    private bool CrowdCostumePiece(int part, int itemId, int resource, int race)
     {
-        if (!_partsLoaded) { _partsIndex = LoadPartsIndex(); _partsLoaded = true; }
+        if (ArmorMesh(itemId, resource, race) is not { } mesh) return false;
+        _crowdCostume[part] = (mesh.Mesh, mesh.Skin, itemId);
+        return true;
+    }
+
+    private (CrowdPart? Part, uint Param) CrowdPartLook(Ent e, int index, CrowdPart fallback, HashSet<int> costume)
+    {
         uint plain = PlainLook;
         if (_partsIndex == null) return (fallback, plain);
-        bool helmet = !e.HelmetHidden && e.Gear.Length > HelmetGearIndex && e.Gear[HelmetGearIndex] > 0;
+        if (_crowdCostume.TryGetValue(index, out var piece))
+            return (fallback with { Mesh = piece.Mesh, Skin = piece.Skin },
+                    CrowdPacking.Param(Colors.White, ItemShine.LevelFor(piece.ItemId), NoGlow));
+        bool helmet = costume.Contains(CostumeLook.HeadPart)
+                      || !e.HelmetHidden && e.Gear.Length > HelmetGearIndex && e.Gear[HelmetGearIndex] > 0;
         if (index == FacePart && FacePartStem(e.Race, e.Face) is { } face
             && PartMesh(PartPath(CharacterPartDir, face)) is { } faceMesh)
             return (fallback with { Mesh = faceMesh.Mesh, Skin = faceMesh.Skin }, plain);
@@ -276,7 +291,7 @@ public partial class World
         {
             if (pn != index || gi >= e.Gear.Length || e.Gear[gi] <= 0) continue;
             if (e.HelmetHidden && gi == HelmetGearIndex) continue;
-            if (ArmorPartStem(e.Gear[gi], e.Race) is { } stem && PartMesh(PartPath(ArmorPartDir, stem)) is { } armor)
+            if (ArmorMesh(e.Gear[gi], ArmorResource(e.Gear[gi]), e.Race) is { } armor)
                 return (fallback with { Mesh = armor.Mesh, Skin = armor.Skin },
                         CrowdPacking.Param(Colors.White, ItemShine.LevelFor(e.Gear[gi]), NoGlow));
         }
@@ -302,10 +317,9 @@ public partial class World
 
     private int WeaponGlowKind(int itemId)
     {
-        if (WeaponElement(itemId, targetEffect: false) is { } element)
-            return Array.IndexOf(WeaponGlowElements, element) + 1;
         if (!_glowLoaded) { LoadWeaponGlow(); _glowLoaded = true; }
-        return TryResolveWeaponGlow(itemId, out _, out _) ? WeaponGlowGeneric : NoGlow;
+        if (!TryResolveWeaponGlow(itemId, out _, out _)) return NoGlow;
+        return WeaponElement(itemId) is { } element ? Array.IndexOf(WeaponGlowElements, element) + 1 : WeaponGlowGeneric;
     }
 
     private WeaponMesh[]? WeaponMeshes(string path)
@@ -406,7 +420,7 @@ public partial class World
                 var src = inst.FindFirst<MeshInstance3D>();
                 if (src?.Mesh != null)
                 {
-                    m = src.Mesh; sk = src.Skin;
+                    m = src.Mesh; sk = SkinShare.Canonical(src.Skin);
                     src.ForceDoubleSided();
                 }
                 inst.Free();

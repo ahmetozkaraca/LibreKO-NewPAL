@@ -20,7 +20,7 @@ public enum KeyAction
     AutoAttack,
     StealthCancel,
 
-    HotSlot1, HotSlot2, HotSlot3, HotSlot4, HotSlot5, HotSlot6, HotSlot7, HotSlot8,
+    HotSlot1, HotSlot2, HotSlot3, HotSlot4, HotSlot5, HotSlot6, HotSlot7, HotSlot8, HotSlot9, HotSlot10,
     HotPage1, HotPage2, HotPage3, HotPage4, HotPage5, HotPage6, HotPage7, HotPage8,
 
     Character,
@@ -29,7 +29,6 @@ public enum KeyAction
     Quests,
     Party,
     Friends,
-    Clan,
     Messenger,
     MiniMap,
     ZoneMap,
@@ -39,7 +38,6 @@ public enum KeyAction
     MyShop,
     Pet,
     PowerUpStore,
-    Rebirth,
     King,
     Siege,
     NameChange,
@@ -80,6 +78,18 @@ public enum KeyAction
     GameMenu,
 
     PerformanceOverlay,
+    PerfSkipPoses,
+    PerfSkipMove,
+    PerfSkipPlates,
+    PerfSkipEmitters,
+    PerfSkipAudio,
+    PerfSkipFx,
+    PerfSkipLamps,
+    PerfCensus,
+    PerfAutoBisect,
+    PerfEngineProfile,
+    PerfHudSweep,
+    PerfSceneSweep,
     GmPanel,
     GmSpeed,
 }
@@ -175,6 +185,8 @@ public static partial class KeyBinds
         new(KeyAction.HotSlot6, BindGroup.Hotbar, "Slot 6", Chord(Key.Key6)),
         new(KeyAction.HotSlot7, BindGroup.Hotbar, "Slot 7", Chord(Key.Key7)),
         new(KeyAction.HotSlot8, BindGroup.Hotbar, "Slot 8", Chord(Key.Key8)),
+        new(KeyAction.HotSlot9, BindGroup.Hotbar, "Slot 9", Chord(Key.Key9)),
+        new(KeyAction.HotSlot10, BindGroup.Hotbar, "Slot 10", Chord(Key.Key0)),
         new(KeyAction.HotPageNext, BindGroup.Hotbar, "Next Page", Chord(Key.None)),
         new(KeyAction.HotPage1, BindGroup.Hotbar, "Page 1", Chord(Key.F1)),
         new(KeyAction.HotPage2, BindGroup.Hotbar, "Page 2", Chord(Key.F2)),
@@ -191,7 +203,6 @@ public static partial class KeyBinds
         new(KeyAction.Quests, BindGroup.Windows, "Quest Journal", Chord(Key.F10)),
         new(KeyAction.Party, BindGroup.Windows, "Party", Chord(Key.P)),
         new(KeyAction.Friends, BindGroup.Windows, "Friends", Chord(Key.O)),
-        new(KeyAction.Clan, BindGroup.Windows, "Clan", Chord(Key.X)),
         new(KeyAction.Messenger, BindGroup.Windows, "Messenger", Chord(Key.Minus)),
         new(KeyAction.MiniMap, BindGroup.Windows, "Mini Map", Chord(Key.N)),
         new(KeyAction.ZoneMap, BindGroup.Windows, "Zone Map", Chord(Key.M)),
@@ -200,7 +211,6 @@ public static partial class KeyBinds
         new(KeyAction.MyShop, BindGroup.Windows, "My Shop", Chord(Key.Y)),
         new(KeyAction.Pet, BindGroup.Windows, "Pet", Chord(Key.Bracketleft)),
         new(KeyAction.PowerUpStore, BindGroup.Windows, "Power-Up Store", Chord(Key.Bracketright)),
-        new(KeyAction.Rebirth, BindGroup.Windows, "Master Rebirth", Ctrl(Key.Z)),
         new(KeyAction.King, BindGroup.Windows, "Nation King", Chord(Key.Period)),
         new(KeyAction.Siege, BindGroup.Windows, "Castle Siege War", Chord(Key.Comma)),
         new(KeyAction.NameChange, BindGroup.Windows, "Change Name", Chord(Key.Semicolon)),
@@ -235,6 +245,18 @@ public static partial class KeyBinds
         new(KeyAction.TownRecall, BindGroup.Windows, "Town Recall", Ctrl(Key.H)),
 
         new(KeyAction.PerformanceOverlay, BindGroup.System, "Performance Overlay", Shift(Key.F3)),
+        new(KeyAction.PerfSkipPoses, BindGroup.System, "Perf bisect: crowd poses", Shift(Key.F5)),
+        new(KeyAction.PerfSkipMove, BindGroup.System, "Perf bisect: entity movement", Shift(Key.F6)),
+        new(KeyAction.PerfSkipPlates, BindGroup.System, "Perf bisect: name plates", Shift(Key.F7)),
+        new(KeyAction.PerfSkipEmitters, BindGroup.System, "Perf bisect: new emitters", Shift(Key.F8)),
+        new(KeyAction.PerfSkipAudio, BindGroup.System, "Perf bisect: world audio", Shift(Key.F9)),
+        new(KeyAction.PerfSkipFx, BindGroup.System, "Perf bisect: new effects", Shift(Key.F10)),
+        new(KeyAction.PerfSkipLamps, BindGroup.System, "Perf bisect: lamp lights", Shift(Key.F11)),
+        new(KeyAction.PerfCensus, BindGroup.System, "Perf: write a scene census", Shift(Key.F12)),
+        new(KeyAction.PerfAutoBisect, BindGroup.System, "Perf: run the automatic bisect", new KeyChord(Key.F12, true, true, false)),
+        new(KeyAction.PerfEngineProfile, BindGroup.System, "Perf: engine pass timings", new KeyChord(Key.F11, true, true, false)),
+        new(KeyAction.PerfHudSweep, BindGroup.System, "Perf: sweep the HUD layers", new KeyChord(Key.F10, true, true, false)),
+        new(KeyAction.PerfSceneSweep, BindGroup.System, "Perf: sweep the scene and render features", new KeyChord(Key.F9, true, true, false)),
         new(KeyAction.GmPanel, BindGroup.System, "GM Panel", Chord(Key.Scrolllock)),
         new(KeyAction.GmSpeed, BindGroup.System, "GM Speed (hold)", Chord(Key.G)),
     };
@@ -285,11 +307,30 @@ public static partial class KeyBinds
     {
         if (_loaded) return;
         _loaded = true;
-        foreach (var entry in Table)
-        {
-            string saved = Config.GetKeyBind(entry.Action.ToString());
-            Bound[entry.Action] = saved.Length == 0 ? entry.Default : KeyChord.Parse(saved);
-        }
+        foreach (var (action, chord) in Resolve(Table, SavedChord))
+            Bound[action] = chord;
         LoadPad();
+    }
+
+    private static KeyChord? SavedChord(KeyAction action)
+    {
+        string text = Config.GetKeyBind(action.ToString());
+        return text.Length == 0 ? null : KeyChord.Parse(text);
+    }
+
+    internal static Dictionary<KeyAction, KeyChord> Resolve(IReadOnlyList<Entry> table, Func<KeyAction, KeyChord?> saved)
+    {
+        var bound = new Dictionary<KeyAction, KeyChord>();
+        var chosen = new HashSet<KeyChord>();
+        foreach (var entry in table)
+        {
+            if (saved(entry.Action) is not { } chord) continue;
+            bound[entry.Action] = chord;
+            if (chord.Assigned) chosen.Add(chord);
+        }
+        foreach (var entry in table)
+            if (!bound.ContainsKey(entry.Action))
+                bound[entry.Action] = chosen.Contains(entry.Default) ? KeyChord.Unbound : entry.Default;
+        return bound;
     }
 }

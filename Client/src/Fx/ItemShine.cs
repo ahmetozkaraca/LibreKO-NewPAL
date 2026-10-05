@@ -15,14 +15,12 @@ public static class ItemShine
     private const float FloorValue = 0.0055f;
     private const float PeakValue = 1.0f;
     private const float PhaseStepSeconds = 0.6f;
-    private const float UnscissoredCutoff = 0.01f;
+    internal const float DefaultAlphaCutoff = 0.01f;
     private const int PruneAbove = 512;
 
-    private static readonly StringName MetaKey = "gko_shine";
+    private const string MetaName = "gko_shine";
     private const string ShaderPath = "res://shaders/fx/item_shine.gdshader";
-    private const string TablePath = "res://assets/items/shine.json";
     private const string DriverName = "shine";
-    private const int ExtensionSpan = 1000;
 
     private static readonly float[] PeakByLevel = { 0.45f, 0.60f, 0.78f, 1.0f };
     private static readonly bool[] PulsesByLevel = { true, true, true, false };
@@ -30,51 +28,34 @@ public static class ItemShine
     private static readonly float[] BlinkRateByLevel = { 0.62f, 0.85f, 1.25f, 1f };
     private static readonly float[] StrengthByLevel = { 0.7f, 1.25f, 2.2f, 3.6f };
 
+    private static readonly int[] UpgradeLevelFloors = { 7, 8, 9, 10 };
+    private static readonly int[] ReverseLevelFloors = { 1, 5, 11, 21 };
+
     private static readonly Dictionary<(ulong Source, int Level, int Part), StandardMaterial3D> Shared = new();
     private static readonly List<(ulong Source, int Level, int Part)> Stale = new();
-    private static Dictionary<int, Dictionary<int, int>>? _cats;
     private static Shader? _shineShader;
+    private static StringName? _metaKey;
 
-    private static void Load()
-    {
-        _cats = new Dictionary<int, Dictionary<int, int>>();
-
-        using var f = Godot.FileAccess.Open(TablePath, Godot.FileAccess.ModeFlags.Read);
-        if (f == null)
-        {
-            GD.PushWarning($"[itemshine] cannot open {TablePath} (err {Godot.FileAccess.GetOpenError()})"
-                           + " - run: python tools/bake_item_shine.py");
-            return;
-        }
-        if (Json.ParseString(f.GetAsText()).AsGodotDictionary() is not { } root
-            || !root.TryGetValue("cats", out var cs) || cs.AsGodotDictionary() is not { } csd)
-        {
-            GD.PushWarning($"[itemshine] {TablePath} is not a valid shine table");
-            return;
-        }
-
-        foreach (var key in csd.Keys)
-        {
-            if (!int.TryParse(key.AsString(), out int cat) || csd[key].AsGodotDictionary() is not { } extd)
-                continue;
-            var map = new Dictionary<int, int>();
-            foreach (var e in extd.Keys)
-                if (int.TryParse(e.AsString(), out int ext))
-                    map[ext] = extd[e].AsInt32();
-            _cats[cat] = map;
-        }
-    }
+    private static StringName MetaKey => _metaKey ??= MetaName;
 
     public static int LevelFor(int itemId)
     {
         if (itemId <= 0) return 0;
-        if (_cats == null) Load();
-        if (_cats == null || _cats.Count == 0) return 0;
-        int baseId = itemId / ExtensionSpan * ExtensionSpan;
-        if (ItemData.Get(baseId) is not { } item) return 0;
-        return _cats.TryGetValue(item.Cat, out var map) && map.TryGetValue(itemId - baseId, out int level)
-            ? level
-            : 0;
+        int plus = ItemData.UpgradeLevel(itemId);
+        return ItemData.ExtFor(itemId) is { MagicOrRare: ItemData.Rarity.Reverse or ItemData.Rarity.ReverseUnique }
+            ? LevelForReversePlus(plus)
+            : LevelForPlus(plus);
+    }
+
+    public static int LevelForPlus(int plus) => LevelFrom(plus, UpgradeLevelFloors);
+
+    public static int LevelForReversePlus(int plus) => LevelFrom(plus, ReverseLevelFloors);
+
+    private static int LevelFrom(int plus, int[] floors)
+    {
+        int level = 0;
+        while (level < floors.Length && plus >= floors[level]) level++;
+        return level;
     }
 
     public static float Envelope(int level, double now, int partIndex)
@@ -103,6 +84,23 @@ public static class ItemShine
     }
 
     internal static float PeakFor(int level) => PeakByLevel[Mathf.Clamp(level, 1, MaxLevel) - 1];
+
+    internal static void PackShine(int level, int partIndex, out Vector4 strength, out Vector4 timing)
+    {
+        int tier = Mathf.Clamp(level, 1, MaxLevel) - 1;
+        strength = new Vector4(StrengthByLevel[tier], PeakByLevel[tier], BlinkRateByLevel[tier],
+            Mathf.Max(FloorValue, BlinkFloorByLevel[tier]));
+        timing = new Vector4(PulsesByLevel[tier] ? 1f : 0f, partIndex * PhaseStepSeconds, 0f, 0f);
+    }
+
+    internal static void ApplyTiming(ShaderMaterial shine)
+    {
+        shine.SetShaderParameter("pulse_top", PeakValue);
+        shine.SetShaderParameter("rise_seconds", RiseSeconds);
+        shine.SetShaderParameter("hold_seconds", HoldHighSeconds);
+        shine.SetShaderParameter("fall_seconds", FallSeconds);
+        shine.SetShaderParameter("cycle_seconds", CycleSeconds);
+    }
 
     public static void Apply(Node? root, int itemId, int partIndex)
     {
@@ -175,8 +173,8 @@ public static class ItemShine
         var key = (src.GetInstanceId(), level, partIndex);
         if (Shared.TryGetValue(key, out var cached)) return cached;
         if (Shared.Count > PruneAbove) Prune();
-        int i = Mathf.Clamp(level, 1, MaxLevel) - 1;
-        float rate = BlinkRateByLevel[i];
+        PackShine(level, partIndex, out var strength, out var timing);
+        float rate = strength.Z;
         var mat = (StandardMaterial3D)src.Duplicate();
         var shine = new ShaderMaterial { Shader = ShineShader, NextPass = mat.NextPass };
         shine.SetShaderParameter("albedo_texture", src.AlbedoTexture);
@@ -186,15 +184,15 @@ public static class ItemShine
         shine.SetShaderParameter("use_texture", src.AlbedoTexture != null);
         shine.SetShaderParameter("use_alpha", src.Transparency != BaseMaterial3D.TransparencyEnum.Disabled);
         shine.SetShaderParameter("alpha_cutoff", src.Transparency == BaseMaterial3D.TransparencyEnum.AlphaScissor
-            ? src.AlphaScissorThreshold : UnscissoredCutoff);
-        shine.SetShaderParameter("level_strength", StrengthByLevel[i] * PeakByLevel[i]);
-        shine.SetShaderParameter("pulses", PulsesByLevel[i]);
-        shine.SetShaderParameter("pulse_floor", Mathf.Max(FloorValue, BlinkFloorByLevel[i]));
+            ? src.AlphaScissorThreshold : DefaultAlphaCutoff);
+        shine.SetShaderParameter("level_strength", strength.X * strength.Y);
+        shine.SetShaderParameter("pulses", timing.X > 0f);
+        shine.SetShaderParameter("pulse_floor", strength.W);
         shine.SetShaderParameter("pulse_rise", RiseSeconds / rate);
         shine.SetShaderParameter("pulse_hold", HoldHighSeconds / rate);
         shine.SetShaderParameter("pulse_fall", FallSeconds / rate);
         shine.SetShaderParameter("pulse_cycle", CycleSeconds / rate);
-        shine.SetShaderParameter("pulse_phase", partIndex * PhaseStepSeconds);
+        shine.SetShaderParameter("pulse_phase", timing.Y);
         mat.NextPass = shine;
         Shared[key] = mat;
         return mat;

@@ -16,6 +16,17 @@ public partial class World
             CombatNotice($"You have not learned {s.Name}. {SkillRequirementText(s)}.");
             return;
         }
+        if (!SkillData.IsGranted(s.Tree, SelfTransformModel()))
+        {
+            CombatNotice($"You cannot use {s.Name}.");
+            return;
+        }
+
+        if (HasActiveFragmentOfManes() && (IsSpeedBuff(s) || s.IsBlink))
+        {
+            CombatNotice("You cannot use movement skills while carrying the Fragment of Manes.");
+            return;
+        }
 
         double now = Now();
         if (SkillOnCooldown(s, now)) return;
@@ -31,10 +42,16 @@ public partial class World
             CombatNotice("Not enough mana.");
             return;
         }
-        if (!CanCastWithGear(s)) return;
+        if (!CanCastWithGear(s, announce: true)) return;
 
+        if (s.IsMeleeArea)
+        {
+            if (MeleeAreaCentre(s) is { } centre) SendAreaCast(s, centre);
+            return;
+        }
         if (s.IsGroundArea && BeginAreaCast(s)) return;
         if (s.IsCasterArea) { SendAreaCast(s, _self.GlobalPosition); return; }
+        if (s.IsBlink) { CastBlink(s); return; }
 
         int target;
         if (s.IsEnemy)
@@ -61,9 +78,56 @@ public partial class World
             if (target != _myId) FaceToward(_myId, target);
         }
 
+        bool instant = SpendInstantMagic(s);
         Net.I.SendMagic(1, id, target);
-        QueuePendingStage(id, target, s.NeedsFlying ? PendingFlying : PendingEffecting, CastDelay(s));
-        BeginLocalCast(s);
+        QueuePendingStage(id, target, s.HasFlyingStage ? PendingFlying : PendingEffecting, instant ? 0 : CastDelay(s));
+        BeginLocalCast(s, instant);
+    }
+
+    private const int InstantMagicBuffType = 23;
+
+    private bool SpendInstantMagic(SkillData.Skill s)
+    {
+        if (s is { Type1: MagicType.Buff, BuffType: InstantMagicBuffType }) return false;
+        double now = Now();
+        foreach (var (buffSkillId, end) in Net.I.BuffEnds)
+        {
+            if (end <= now || SkillData.Get(buffSkillId) is not { Type1: MagicType.Buff, BuffType: InstantMagicBuffType }) continue;
+            DropBuffChip(buffSkillId);
+            Net.I.BuffEnds.Remove(buffSkillId);
+            return true;
+        }
+        return false;
+    }
+
+    private const string TransformModelKey = "TransformId";
+
+    private int SelfTransformModel() =>
+        SkillData.Get(_selfTransformSkill) is { } form && form.Effect.TryGetValue(TransformModelKey, out var model)
+            ? model.AsInt32() : 0;
+
+    private const int TextSkillTooFar = 4009;
+    private const int TextSkillNoItem = 4007;
+    private const int TextSkillImproperItem = 4005;
+    private const int TextEquipWeapon = 7658;
+    private const int TextNoClassStoneFirst = 7606;
+    private const int FirstStoneFamily = 1;
+    private const int LastStoneFamily = 4;
+
+    private Vector3? MeleeAreaCentre(SkillData.Skill s)
+    {
+        if (_selectedId < 0 || !_ents.TryGetValue(_selectedId, out var target) || !target.Attackable || target.Dead)
+        {
+            CombatNotice("Select a target first.");
+            return null;
+        }
+        if (!InSkillRange(_selectedId, s))
+        {
+            CombatNotice(SystemText(TextSkillTooFar, "Skill failed - Too far"));
+            return null;
+        }
+        FaceToward(_myId, _selectedId);
+        return target.Body.GlobalPosition;
     }
 
     private int FriendlyCastTarget(SkillData.Skill s)
@@ -71,6 +135,7 @@ public partial class World
         if (!s.IsFriendly || _selectedId < 0 || _selectedId == _myId) return _myId;
         if (!_ents.TryGetValue(_selectedId, out var e)) return _myId;
         if (e.IsNpc || e.Dead || e.Attackable) return _myId;
+        if (s.Moral == SkillTarget.Party && !IsPartyMember(_selectedId)) return _myId;
         return InSkillRange(_selectedId, s) ? _selectedId : _myId;
     }
 
@@ -82,23 +147,34 @@ public partial class World
         return InSkillRange(_selectedId, s) ? _selectedId : -1;
     }
 
-    private bool CanCastWithGear(SkillData.Skill s)
+    private bool CanCastWithGear(SkillData.Skill s, bool announce = false)
     {
         var gear = SelfGear();
         switch (WeaponAnimation.CheckGear(s.ItemGroup, HeldItemClass(gear, 6), HeldItemClass(gear, 7)))
         {
             case WeaponAnimation.GearCheck.NoWeapon:
+                if (announce) CombatNotice(SystemText(TextEquipWeapon, "Please equip your weapon."));
                 return false;
             case WeaponAnimation.GearCheck.WrongWeapon:
+                if (announce) CombatNotice(SystemText(TextSkillImproperItem, "Skill failed - Improper item"));
                 return false;
         }
         if (s.UseItem != 0 && !s.IsResurrect && ItemData.Get(s.UseItem) != null)
         {
             if (CountInBackpack(s.UseItem) < 1)
+            {
+                CombatNotice(SystemText(TextSkillNoItem, "Skill failed - Not enough item"));
                 return false;
+            }
             int need = s.IsRanged ? Mathf.Max(1, s.NeedArrow) : 1;
             if (CountInBackpack(s.ConsumedItem) < need)
+            {
+                int family = CharacterClassCatalog.Family(_selfClass);
+                CombatNotice(SystemText(s.IsMasterScrollSkill && family is >= FirstStoneFamily and <= LastStoneFamily
+                    ? TextNoClassStoneFirst + family - FirstStoneFamily
+                    : TextSkillNoItem, "Skill failed - Not enough item"));
                 return false;
+            }
         }
         return true;
     }
@@ -107,7 +183,7 @@ public partial class World
     {
         int n = 0;
         for (int abs = GridStart; abs < Inv.Length; abs++)
-            if (Inv[abs].ItemId == itemId) n += Mathf.Max((int)Inv[abs].Count, 1);
+            if (Inv[abs].ItemId == itemId) n += Mathf.Max(ItemData.ShownCount(ItemData.Get(itemId), Inv[abs]), 1);
         return n;
     }
 
@@ -188,18 +264,29 @@ public partial class World
                 _pendingCasts.RemoveAt(i);
     }
 
-    private void BeginLocalCast(SkillData.Skill s)
+    private void StartCastFx(int casterId, SkillData.Skill s)
     {
-        StartSkillCooldown(s);
+        StopSkillFx(casterId, s.Id);
+        if (s.SelfFx1 == null) return;
+        SpawnOwnedFx(casterId, SkillFxCastPhase, s.SelfFx1, s.SelfPart1,
+            new FxCast(casterId, s.Id, FxRelationOf(casterId, NoFxTarget)));
+        ScheduleSkillFxStop(casterId, s.Id, SkillFxCastPhase, Now() + s.CastSeconds + CastFxGraceSeconds);
+        if (s.HasCastPhase) AudioFxAt(s.SelfFx1Id, casterId);
+    }
+
+    private void BeginLocalCast(SkillData.Skill s, bool instant = false)
+    {
+        if (!instant) StartSkillCooldown(s);
+        StartCastFx(_myId, s);
         if (s.IsPotion) AudioFxAt(s.TargetFxId, _myId);
-        BeginCast(s);
+        if (!instant) BeginCast(s);
         if (s.IsNonAction) return;
         PlaySkillAction(_myId, SkillAnim(_myId, s, false), ClipsForCast(s), ActionRankSkill);
-        StretchCastAnimation(s);
+        if (!instant) StretchCastAnimation(s);
     }
 
     private bool SelfCasting(double now) =>
-        IsRootedByCast() || (_selfActionRank == ActionRankSkill && now < _selfActionUntil);
+        IsRootedByCast() || IsStunned() || (_selfActionRank == ActionRankSkill && now < _selfActionUntil);
 
     private const double PotionCooldownSeconds = 2.0;
 

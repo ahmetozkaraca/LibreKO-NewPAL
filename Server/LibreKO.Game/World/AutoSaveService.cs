@@ -38,7 +38,7 @@ public class AutoSaveService(
 
     public async Task<int> SaveAllAsync(CancellationToken cancellationToken)
     {
-        var sessions = sessionManager.GetAll().ToList();
+        var sessions = sessionManager.GetAll().Where(session => !session.IsBot).ToList();
         if (sessions.Count == 0)
             return 0;
 

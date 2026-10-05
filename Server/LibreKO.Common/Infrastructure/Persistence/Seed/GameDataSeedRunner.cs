@@ -22,6 +22,8 @@ public class GameDataSeedRunner(IDataSeeder seeder, ILogger<GameDataSeedRunner> 
         logger.LogInformation("Starting game data seeding{Forced}...", force ? " (forced)" : string.Empty);
 
         await Seed(new LevelUpSeed());
+        await Seed(new PetLevelSeed());
+        await Seed(new PetTransformSeed());
         await Seed(new CoefficientSeed());
         await Seed(new StartPositionSeed());
         await Seed(new HomeSeed());
@@ -74,6 +76,9 @@ public class GameDataSeedRunner(IDataSeeder seeder, ILogger<GameDataSeedRunner> 
         await Seed(new RewardQuestItemSeed());
         await Seed(new RewardQuestRewardSeed());
         await Seed(new RewardPrizeSeed());
+        await Seed(new TempleEventScheduleSeed());
+        await Seed(new TempleEventRewardSeed());
+        await Seed(new UserBotSeed());
 
         logger.LogInformation(
             "Game data seeding completed: {Applied} of {Total} seeds applied, {Skipped} unchanged, in {Elapsed}ms.",

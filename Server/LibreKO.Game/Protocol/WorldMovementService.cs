@@ -49,6 +49,7 @@ public class WorldMovementService(
     IOptions<GameServerSettings> settings,
     WorldEventFanout worldEvents,
     TimeProvider time,
+    IBorderDefenseWarService borderDefenseWarService,
     ILogger<WorldMovementService> logger) : IWorldMovementService
 {
     public const byte MoveEchoFinish = 0;
@@ -136,6 +137,9 @@ public class WorldMovementService(
                 session,
                 MovementPacketWriter.StateChange(
                     session.CharacterId, (byte)StateChangeType.Pose, (byte)UserPoseState.Standing));
+
+        if (session.ZoneId == (byte)ZoneId.BorderDefenseWar)
+            await borderDefenseWarService.CheckCarrierBaseDeliveryAsync(session);
 
         await zoneTransitionService.RefreshArenaAsync(session);
 
@@ -342,6 +346,14 @@ public class WorldMovementService(
         var session = sessionManager.GetByClientId(client.Id);
         if (session == null)
             return;
+
+        if (session.ActiveBuffs.Values.Any(b => b.BuffType == BuffType.FragmentOfManes && !b.IsExpired))
+        {
+            await session.Client.SendPacket(ChatPacketWriter.SystemNotice(
+                (byte)session.Nation,
+                "You cannot use Town recall while carrying the Fragment of Manes."));
+            return;
+        }
 
         var startPos = gameDataService.GetStartPosition(session.ZoneId);
         if (startPos == null || !TryBeginTownRecall(session))

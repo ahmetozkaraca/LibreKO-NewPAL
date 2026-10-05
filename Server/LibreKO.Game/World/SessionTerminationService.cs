@@ -24,7 +24,11 @@ public class SessionTerminationService(
     IMerchantPacketCoordinator merchantPacketCoordinator,
     IPartyPacketCoordinator partyPacketCoordinator,
     IWorldPacketCoordinator worldPacketCoordinator,
+    INpcLifecycleService npcLifecycleService,
     InstanceRoomRegistry instanceRooms,
+    IBorderDefenseWarService borderDefenseWarService,
+    IKnightsRuntimeService knightsRuntime,
+    IPetService petService,
     ILogger<SessionTerminationService> logger) : ISessionTerminationService
 {
     // Cap concurrent disconnect-time DB work so a mass disconnect (thousands of bots
@@ -62,6 +66,21 @@ public class SessionTerminationService(
             return;
         }
 
+        if (session.IsBot)
+        {
+            await RemoveFromWorldAsync(session);
+            try
+            {
+                await ReleaseWorldStateSafelyAsync(session);
+            }
+            finally
+            {
+                sessionManager.RemoveSession(session);
+                client.CharacterId = 0;
+            }
+            return;
+        }
+
         if (unexpectedDisconnect)
             logger.LogInformation("Client disconnected unexpectedly: {Name} (CharId={CharId})", session.Name, session.CharacterId);
 
@@ -80,6 +99,7 @@ public class SessionTerminationService(
         try
         {
             await RemoveFromWorldAsync(session);
+            await knightsRuntime.NotifyMemberOfflineAsync(session);
             await ReleaseWorldStateSafelyAsync(session);
             await SaveFinalStateAsync(session, cancellationToken);
         }
@@ -94,6 +114,8 @@ public class SessionTerminationService(
     // Runs before cleanup: while the session sits in its region, visibility paths re-hand it out.
     private async Task RemoveFromWorldAsync(UserSession session)
     {
+        session.GenieTime.Pause();
+        session.GenieActive = false;
         session.Interest.SettleMove();
         sessionManager.Regions.RemoveFromRegion(session);
         instanceRooms.Leave(session);
@@ -155,8 +177,20 @@ public class SessionTerminationService(
             await partyPacketCoordinator.RemoveMemberAsync(session, (short)session.CharacterId);
 
         chatRoomPacketCoordinator.Forget(session.CharacterId);
+
+        if (session.SummonedGuard is { } guard)
+        {
+            session.SummonedGuard = null;
+            await npcLifecycleService.DespawnAsync(guard);
+        }
+
+        await petService.DismissAsync(session);
+
         session.IsMining = false;
         session.IsFishing = false;
+
+        if (session.ZoneId == (byte)ZoneId.BorderDefenseWar)
+            await borderDefenseWarService.OnPlayerLogoutOrLeaveAsync(session);
     }
 
     private async Task MarkOfflineAsync(int characterId, CancellationToken cancellationToken)

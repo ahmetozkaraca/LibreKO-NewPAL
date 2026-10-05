@@ -19,6 +19,7 @@ public partial class World
     private const float BuffChipPointerSize = 32f;
     private const double BuffTickStep = 0.2;
     private const int BuffLongSeconds = 60;
+    private const int BuffTooltipWidth = 44;
     private static readonly Color BuffExpiringColor = new(1f, 0.45f, 0.45f);
     private static readonly Vector2 BuffPanelFromCenter = new(-300f, 56f);
 
@@ -89,12 +90,37 @@ public partial class World
 
     private readonly List<int> _attackSpeedScratch = new();
 
+    public const int FragmentOfManesSkillId = 492063;
+    public const byte SpeedBuffType = BuffKind.Speed;
+    public const byte Speed2BuffType = BuffKind.Speed2;
+
+    public static bool IsSpeedBuffType(int buffType) => buffType is SpeedBuffType or Speed2BuffType;
+
+    public static bool IsSpeedBuff(SkillData.Skill s) =>
+        s.MoveSpeedPercent > BuffKind.NeutralPercent || s.BuffType == SpeedBuffType || s.BuffType == Speed2BuffType;
+
+    public bool HasActiveFragmentOfManes() =>
+        Net.I.BuffEnds.TryGetValue(FragmentOfManesSkillId, out var end) && end > Now();
+
     private void RegisterBuff(SkillData.Skill s, int targetId, int duration)
     {
         if (_buffPanel == null || targetId != _myId || duration <= 0) return;
         if (s.Type1 is not (MagicType.Buff or MagicType.DotHeal or MagicType.Stealth
             or MagicType.Transform)) return;
+
+        if (s.Id == FragmentOfManesSkillId)
+        {
+            for (int i = _buffs.Count - 1; i >= 0; i--)
+            {
+                var other = SkillData.Get(_buffs[i].SkillId);
+                if (other != null && IsSpeedBuff(other))
+                    DropBuff(i);
+            }
+        }
+
         AddBuffChip(s, Now() + duration);
+        if (s.MoveSpeedPercent != BuffKind.NeutralPercent)
+            ApplyMoveSpeedBuff(s, duration);
     }
 
     private void RestoreBuffs()
@@ -134,8 +160,8 @@ public partial class World
             CustomMinimumSize = new Vector2(BuffChipSize, BuffChipSize),
             MouseFilter = Control.MouseFilterEnum.Pass,
             TooltipText = harmful
-                ? $"{s.Name}\n{s.Desc}"
-                : $"{s.Name}\n{s.Desc}\nDouble-click to remove.",
+                ? $"{s.Name}\n{TextWrap.Wrap(s.Desc, BuffTooltipWidth)}"
+                : $"{s.Name}\n{TextWrap.Wrap(s.Desc, BuffTooltipWidth)}\nDouble-click to remove.",
         };
         if (!harmful)
         {
@@ -212,21 +238,26 @@ public partial class World
 
     private void BuffChipInput(InputEvent ev, int skillId)
     {
+        if (skillId == FragmentOfManesSkillId) return;
         if (ev is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: true })
             Net.I.SendMagic(MagicSub.Cancel, skillId, _myId);
     }
 
     private void OnBuffExpired(int buffType)
     {
+        if (IsStunBuffType(buffType)) ClearStun();
+        else if (buffType == Speed2BuffType) ClearMoveSpeedBuff();
         if (_buffPanel == null || buffType == 0) return;
 
+        bool dropped = false;
         for (int i = _buffs.Count - 1; i >= 0; i--)
         {
-            if (SkillData.Get(_buffs[i].SkillId)?.BuffType != buffType) continue;
+            var s = SkillData.Get(_buffs[i].SkillId);
+            if (s == null || !BuffExpiry.Removes(buffType, s.BuffType, s.Type1, s.TimeDamage)) continue;
             DropBuff(i);
-            ShowBuffRows();
-            return;
+            dropped = true;
         }
+        if (dropped) ShowBuffRows();
     }
 
     private void DropBuffChip(int skillId)

@@ -21,7 +21,9 @@ public sealed record MyInfoPacketContext(
     short PosX,
     short PosZ,
     short PosY,
-    short PremiumHours);
+    short PremiumHours,
+    IReadOnlyDictionary<int, PetItemInfo>? PetsBySlot = null,
+    NationRanks? Ranks = null);
 
 public sealed record SelectCharacterPacketContext(
     short ZoneId,
@@ -34,7 +36,6 @@ public class CharacterPacketMapper
 {
     private const int ChickenLevelLimit = 30;
     private const ushort NoCapeId = ushort.MaxValue;
-    private const ushort GameMasterCapeId = 99;
 
     public static Packet BuildAllCharacterInfo(IReadOnlyCollection<Character> characters)
     {
@@ -112,17 +113,23 @@ public class CharacterPacketMapper
             Experience = context.Character.Experience,
             Loyalty = context.Character.Loyalty,
             LoyaltyMonthly = context.Character.LoyaltyMonthly,
+            Ranks = context.Ranks ?? NationRanks.None,
             MaxWeight = context.Stats.MaxWeight,
             ItemWeight = context.Stats.ItemWeight,
             TotalHit = (short)context.Stats.TotalHit,
             TotalAc = context.Stats.TotalAc,
             Money = context.Character.Money,
             Authority = (byte)context.Account.Authority,
-            NoClanCapeId = GetNoClanMyInfoCapeId(context.Account),
+            NoClanCapeId = NoCapeId,
             HasPremium = context.PremiumHours > 0,
             GenieTime = context.Character.GenieHours,
             IsChicken = context.Character.Level < ChickenLevelLimit,
             RebirthLevel = WireByte(context.Character.RebirthLevel),
+            RebirthStrength = context.Character.RebStr,
+            RebirthStamina = context.Character.RebSta,
+            RebirthDexterity = context.Character.RebDex,
+            RebirthIntelligence = context.Character.RebIntel,
+            RebirthMagic = context.Character.RebMagic,
         };
 
         writer.SetPosition(context.PosX, context.PosZ, context.PosY);
@@ -149,8 +156,8 @@ public class CharacterPacketMapper
                 context.AllianceId,
                 context.Clan.Flag,
                 context.Clan.Name,
-                CalculateClanGrade(context.Clan.Points),
                 context.Clan.Grade,
+                context.Clan.Ranking,
                 clanCape,
                 context.Clan.CapeR,
                 context.Clan.CapeG,
@@ -169,35 +176,12 @@ public class CharacterPacketMapper
                     context.Character.Items, storageSlot,
                     out var itemId, out var durability, out var count, out var flag))
                 writer.SetItem(storageSlot, itemId, durability, count, flag);
+            if (context.PetsBySlot?.TryGetValue(storageSlot, out var pet) == true)
+                writer.SetPetItem(storageSlot, pet);
         }
 
         return writer.Build();
     }
-
-    private static ushort GetNoClanMyInfoCapeId(Account account)
-    {
-        return account.Authority == AccountAuthority.GameMaster ? GameMasterCapeId : NoCapeId;
-    }
-
-    private static byte CalculateClanGrade(int points)
-    {
-        var clanPoints = Math.Max(0, points) / KnightsPacketConstants.MaxClanUsers;
-
-        if (clanPoints >= 20000)
-            return 1;
-
-        if (clanPoints >= 10000)
-            return 2;
-
-        if (clanPoints >= 5000)
-            return 3;
-
-        if (clanPoints >= 2000)
-            return 4;
-
-        return 5;
-    }
-
 
     private static bool TryReadInventoryItem(
         byte[] inventoryData,

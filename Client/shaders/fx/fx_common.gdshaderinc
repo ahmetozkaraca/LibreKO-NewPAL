@@ -1,13 +1,12 @@
 global uniform float fx_time;
 global uniform float fx_coverage_cap;
+uniform float fx_blend;
 uniform float start_time;
 uniform float life;
 uniform float fade_in;
 uniform float fade_out;
 uniform float hide_time;
 uniform float show_time;
-uniform float add_boost = 1.0;
-uniform bool fade_rgb;
 uniform vec2 atlas_grid = vec2(1.0);
 uniform float atlas_frames = 1.0;
 uniform bool animate_atlas;
@@ -15,9 +14,7 @@ uniform float frame_count = 1.0;
 uniform float texture_fps;
 uniform bool frame_wrap;
 
-float fx_srgb_to_linear(float c) {
-	return c < 0.04045 ? c * (1.0 / 12.92) : pow((c + 0.055) * (1.0 / 1.055), 2.4);
-}
+varying float fx_keep;
 
 float part_total() {
 	return life > 0.001 ? fade_in + life + fade_out : 0.0;
@@ -56,12 +53,6 @@ vec2 part_uv(vec2 uv, float t) {
 	return (uv + vec2(mod(cell, atlas_grid.x), floor(cell / atlas_grid.x))) / atlas_grid;
 }
 
-vec4 part_tint(float t) {
-	float a = part_alpha(t);
-	float rgb = fx_srgb_to_linear(fade_rgb ? add_boost * a : add_boost);
-	return vec4(rgb, rgb, rgb, a);
-}
-
 float part_layer(float t) {
 	if (texture_fps <= 0.0) return 0.0;
 	float frame = part_frame(t);
@@ -75,4 +66,8 @@ float fx_coverage_fade(vec3 centre, float radius, vec3 eye) {
 
 vec3 fx_hidden_vertex() {
 	return vec3(0.0, 0.0, 1.0);
+}
+
+vec4 fx_view_clip(vec3 view_vertex, mat4 inv_view) {
+	return fx_scene_view_projection * (inv_view * vec4(view_vertex, 1.0));
 }

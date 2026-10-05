@@ -22,6 +22,7 @@ public enum ZoneEntryResult : byte
 
 public interface IZoneTransitionService
 {
+    event Func<UserSession, byte, Task>? PlayerLeavingZone;
     Task<bool> ChangeZoneAsync(UserSession session, byte newZone, float x, float z);
     Task<ZoneEntryResult> EnterZoneAsync(UserSession session, byte newZone, float x, float z, int fee);
     ZoneEntryResult CanEnterZone(UserSession session, byte zoneId);
@@ -39,6 +40,7 @@ public class ZoneTransitionService(
     ICollectionRaceService collectionRaceService,
     InstanceRoomRegistry instanceRooms,
     IWorldVisibilityService worldVisibilityService,
+    IPetService petService,
     IOptions<GameServerSettings> settings,
     TimeProvider time,
     ILogger<ZoneTransitionService> logger) : IZoneTransitionService
@@ -51,6 +53,10 @@ public class ZoneTransitionService(
 
     private const float MoradonTownX = 816f;
     private const float MoradonTownZ = 532f;
+
+    public const string RebornBarredNotice = "Reborn characters cannot enter Ardream or Ronark Land Base.";
+
+    public event Func<UserSession, byte, Task>? PlayerLeavingZone;
 
     public async Task<bool> ChangeZoneAsync(UserSession session, byte newZone, float x, float z)
         => await TransferAsync(session, newZone, x, z, NoFee, voluntary: false) == ZoneEntryResult.Allowed;
@@ -154,6 +160,25 @@ public class ZoneTransitionService(
         if (!IsKnownZone(newZone) || !ReferenceEquals(sessionManager.GetByCharacterId(session.CharacterId), session))
             return ZoneEntryResult.NotQualified;
 
+        if (ZoneRules.BarsReborn(newZone) && session.RebirthLevel > 0 && !session.IsGM)
+        {
+            await session.Client.SendPacket(ChatPacketWriter.SystemNotice((byte)session.Nation, RebornBarredNotice));
+            return ZoneEntryResult.NotQualified;
+        }
+
+        var admission = session.WithLock(s => Admit(s, fee, voluntary, time.GetTimestamp()));
+        if (admission != ZoneEntryResult.Allowed)
+            return admission;
+
+        if (session.ZoneId != newZone && PlayerLeavingZone is { } leaving)
+        {
+            foreach (var handler in leaving.GetInvocationList().Cast<Func<UserSession, byte, Task>>())
+                await handler(session, session.ZoneId);
+        }
+
+        if (session.ZoneId != newZone)
+            await petService.DismissAsync(session);
+
         if (x == 0f && z == 0f)
             (x, z) = ResolveZeroCoords(newZone, session.Nation);
 
@@ -163,11 +188,9 @@ public class ZoneTransitionService(
 
         var outcome = session.WithLock(s =>
         {
-            if (voluntary && (s.Hp <= 0 || s.Trade.LocksInventory || IsArrivalPending(s, now) || !RegionManager.IsInWorld(s)))
-                return ZoneEntryResult.Busy;
-
-            if (s.Money < fee)
-                return ZoneEntryResult.NotQualified;
+            var admitted = Admit(s, fee, voluntary, now);
+            if (admitted != ZoneEntryResult.Allowed)
+                return admitted;
 
             s.Money -= fee;
             watchers = [.. sessionManager.Regions.GetUsersAroundRegistration(s).Where(viewer => StealthSight.CanSee(viewer, s))];
@@ -223,6 +246,12 @@ public class ZoneTransitionService(
             ? ZoneEntryResult.ZoneFull
             : ZoneEntryResult.Allowed;
     }
+
+    private ZoneEntryResult Admit(UserSession session, int fee, bool voluntary, long now) =>
+        voluntary && (session.Hp <= 0 || session.Trade.LocksInventory || IsArrivalPending(session, now) || !RegionManager.IsInWorld(session))
+            ? ZoneEntryResult.Busy
+            : session.Money < fee ? ZoneEntryResult.NotQualified
+            : ZoneEntryResult.Allowed;
 
     private bool IsArrivalPending(UserSession session, long now)
         => session.IsWarping

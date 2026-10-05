@@ -78,18 +78,19 @@ public class EquipRequirementTests : EconomyTestBase
     }
 
     [Fact]
-    public async Task StrengthRequirementsCountGearBonuses()
+    public async Task StrengthRequirementsCountOnlyTheCharactersOwnStrength()
     {
         using var provider = Provider();
         var player = Warrior(provider, 9204, EliteLevel);
         player.Strength = LowStrength;
+        player.Stats = new DerivedStats { StrBonus = BonusStrength };
         Give(player, 0, StrongAxe);
 
         await Equip(provider, player, StrongAxe, 0, InventoryConstants.RightHand);
 
         player.Inventory[InventoryConstants.RightHand].IsEmpty.Should().BeTrue();
 
-        player.Stats = new DerivedStats { StrBonus = BonusStrength };
+        player.Strength = (byte)RequiredStrength;
         await Equip(provider, player, StrongAxe, 0, InventoryConstants.RightHand);
 
         player.Inventory[InventoryConstants.RightHand].ItemId.Should().Be(StrongAxe);

@@ -12,6 +12,7 @@ public partial class World
     private const string ModelStemFallback = "(model)";
     private const string RaceRigStem = "(race rig)";
     private const string CrowdRigStem = "(crowd rig)";
+    private const string StatueStem = "(ranker statue)";
     private const string ModelExtension = ".glb";
     private const string NpcLabel = "NPC";
     private const string PlayerLabel = "Player";
@@ -37,7 +38,13 @@ public partial class World
     private void OnSpawn(EntitySnapshot info)
     {
         if (info.Id == _myId)
+        {
+            if (_selfPersonalRank == info.PersonalRank) return;
+            _selfPersonalRank = info.PersonalRank;
+            RefreshRankAuraFor(_myId, _stealthIds.Contains(_myId));
             return;
+        }
+        if (info.IsNpc && info.ObjectType != 0) NoteGateState(info.X, info.Z, info.GateOpen != 0);
 
         if (_ents.TryGetValue(info.Id, out var existing))
         {
@@ -60,7 +67,10 @@ public partial class World
 
     private void RelistEntity(Ent existing, EntitySnapshot info)
     {
-        var rp = GroundFor(info.X, info.Z, info.Y, existing.Lift, out existing.Grounded);
+        if (info.IsNpc && info.ObjectType == 0)
+            ApplyPlainNpcBridgeState(existing, info.GateOpen);
+
+        var rp = EntitySpot(info, existing.Statue, existing.Lift, out existing.Grounded);
         float jump = existing.Pos.DistanceTo(rp);
         if (existing.Dead || info.Dead || jump > TeleportSnap || jump < MoveArriveEps)
         {
@@ -83,6 +93,8 @@ public partial class World
             ApplyEntityCombatStance(existing, _stanceIds.Contains(info.Id));
             if (info.Gathering) BeginRemoteGather(info.Id, info.GatherFishing);
             else if (existing.Gathering) EndRemoteGather(info.Id);
+            existing.PersonalRank = info.PersonalRank;
+            RefreshRankAuraFor(info.Id, _stealthIds.Contains(info.Id));
         }
         if (info.Dead) LayOutCorpse(existing);
         else if (existing.Dead)
@@ -122,7 +134,7 @@ public partial class World
     {
         if (_ents.ContainsKey(id)) return true;
         pending.Paths ??= SpawnPaths(pending.Info);
-        if (!ScenesReady(pending.Paths) || CrowdPending(pending.Info)) return false;
+        if (!ScenesReady(pending.Paths) || (!NodeOnly(pending.Info) && CrowdPending(pending.Info))) return false;
         BuildEntity(pending.Info);
         return true;
     }
@@ -130,17 +142,18 @@ public partial class World
     private void BuildEntity(EntitySnapshot info)
     {
         var label = EntityLabel(info);
+        bool statue = IsStatue(info);
 
         var watch = Diag.Watch();
         bool mapObject = info.ObjectType == NpcTypes.ObjectType.MapObject;
         var loadWatch = Diag.Watch();
         PackedScene? scene = mapObject ? null
-            : info.IsNpc ? ResolveMobScene(info.ModelId)
-                         : ResolvePlayerScene(info.Race);
+            : info.IsNpc && !statue ? ResolveMobScene(info.ModelId)
+                                    : ResolvePlayerScene(info.Race);
         Diag.Slow($"model load {label} model={info.ModelId} race={info.Race}", loadWatch);
         float lift = scene != null || mapObject ? 0f : CapsuleHalf;
-        var pos = GroundFor(info.X, info.Z, info.Y, lift, out bool grounded);
-        if (scene != null && TryBuildCrowdEntity(info, scene, label, pos, grounded))
+        var pos = EntitySpot(info, statue, lift, out bool grounded);
+        if (scene != null && !NodeOnly(info) && TryBuildCrowdEntity(info, scene, label, pos, grounded))
         {
             Diag.Slow($"crowd entity {label} model={info.ModelId} npc={info.IsNpc}", watch);
             return;
@@ -149,7 +162,9 @@ public partial class World
         Node3D body;
         AnimationPlayer? anim = null;
         if (scene != null)
-            (body, anim) = MakeAnimatedEntity(scene, label, ScaleOf(info));
+            (body, anim) = statue
+                ? MakeAnimatedEntity(scene, StatueOverheadName, RankerStatue.Scale)
+                : MakeAnimatedEntity(scene, label, ScaleOf(info));
         else if (mapObject)
             body = MakeMapObjectEntity(label);
         else
@@ -163,6 +178,7 @@ public partial class World
 
         string modelStem = mapObject ? MapObjectStem
             : scene == null ? CapsuleStem
+            : statue ? StatueStem
             : info.IsNpc ? (_mobIndex != null && _mobIndex.TryGetValue(info.ModelId, out var ms) ? ms + ModelExtension : ModelStemFallback)
             : RaceRigStem;
         var ent = NewEnt(info, body, pos, grounded, lift, scene != null ? spawnYaw : 0f, modelStem);
@@ -183,6 +199,18 @@ public partial class World
 
     private static float ScaleOf(EntitySnapshot info) => info.Size > 0 ? info.Size / SizePercent : 1f;
 
+    private static bool IsStatue(EntitySnapshot info) => info.IsNpc && RankerStatue.Is(info.NpcType);
+
+    private static bool NodeOnly(EntitySnapshot info) =>
+        IsStatue(info) || IsBreakableGate(info) || (info.IsNpc && info.ObjectType == 0 && info.GateOpen != 0);
+
+    private Vector3 EntitySpot(EntitySnapshot info, bool statue, float lift, out bool grounded)
+    {
+        if (!statue) return GroundFor(info.X, info.Z, info.Y, lift, out grounded);
+        grounded = true;
+        return StatueSpot(info.X, info.Z, info.Y);
+    }
+
     private static Ent NewEnt(EntitySnapshot info, Node3D body, Vector3 pos, bool grounded, float lift, float yaw,
                               string modelStem)
     {
@@ -194,14 +222,15 @@ public partial class World
             FlushedPos = pos, FlushedYaw = yaw,
             Target = pos, HasTarget = true, Grounded = grounded, Speed = 0f, Lift = lift,
             KoX = info.X, KoZ = info.Z, KoY = info.Y,
-            IsNpc = info.IsNpc, IsMonster = info.IsMonster, Attackable = info.Attackable,
+            IsNpc = info.IsNpc, IsMonster = info.IsMonster, Statue = IsStatue(info), Attackable = info.Attackable,
+            ObjectType = info.ObjectType,
             Name = EntityLabel(info), Level = info.Level,
             ModelId = info.ModelId, Size = info.Size, Nation = info.Nation,
             NpcId = info.NpcId, NpcType = info.NpcType,
             Race = info.Race, Face = info.Face, Hair = info.Hair,
             CapeId = info.CapeId, CapeR = info.CapeR, CapeG = info.CapeG, CapeB = info.CapeB,
-            KnightsId = info.KnightsId, ClanGrade = info.ClanGrade,
-            IsGm = info.IsGm, HelmetHidden = info.HelmetHidden,
+            KnightsId = info.KnightsId, ClanGrade = info.ClanGrade, ClanRanking = info.ClanRanking,
+            IsGm = info.IsGm, HelmetHidden = info.HelmetHidden, PersonalRank = info.PersonalRank,
             Gear = info.Gear.Length > 0 ? (int[])info.Gear.Clone() : System.Array.Empty<int>(),
             SpawnX = info.X, SpawnZ = info.Z, SpawnY = info.Y, SpawnDir = info.Dir,
             ModelStem = modelStem, TargetYaw = yaw,
@@ -213,30 +242,40 @@ public partial class World
     private void FinishEntity(Ent ent, EntitySnapshot info, Node3D body)
     {
         ApplyGmFx(info.Id, Net.I.GmFxVisible(info.Id, info.IsGm));
+        if (IsBreakableGate(info)) ent.GateBlocker = AttachGateBlocker(body);
         RefreshEntityCollision(ent);
+        if (info.IsNpc && info.ObjectType == 0)
+            ApplyPlainNpcBridgeState(ent, info.GateOpen);
+
         if (!info.IsNpc)
         {
             ent.TargetYaw = KoFacing - info.Dir;
             SetEntityYaw(ent, ent.TargetYaw);
             ApplySnapshotFlags(ent, info);
+            if (ent.Sitting) ent.Hover = ResolveHoverClips(body, ent.Anim);
         }
         var nameLabel = body.FindFirst<Label3D>();
         if (nameLabel != null)
         {
             nameLabel.Modulate = NameColor(info);
             nameLabel.Visible = false;
+            ent.OriginalTagY = nameLabel.Position.Y;
+            if (ent.Sitting || _stalls.ContainsKey(info.Id))
+                nameLabel.Position = new Vector3(nameLabel.Position.X, SittingNameTagHeight, nameLabel.Position.Z);
             ent.NameTag = nameLabel;
             ent.Plate = new PlateStack(nameLabel);
             ent.Plate.SetClan(info.ClanName);
             ent.Plate.SetTitle(TitleTextOf(info.TitleId));
         }
         ent.RoleFx = SpawnNpcRoleFx(ent);
-        if (info.Invisible) StealthOnSpawn(info.Id);
+        if (info.Invisible) StealthOnSpawn(info.Id, info.Invisibility);
+        if (!info.IsNpc) RefreshRankAuraFor(info.Id, _stealthIds.Contains(info.Id));
         if (info.Dead) LayOutCorpse(ent);
         else PlayClip(ent, IdleState, Now());
         if (ent.Gathering && !info.Dead) BeginRemoteGather(info.Id, ent.GatherFishing);
         RefreshNpcQuestMarker(ent);
         AttachPendingStall(info.Id);
+        if (ent.Statue) AttachStatuePlaque(body, info.Name, info.X, info.Z, info.Y);
     }
 
     private void ApplySnapshotFlags(Ent e, EntitySnapshot info)
@@ -276,10 +315,12 @@ public partial class World
         StateVisualForgetEntity(id);
         StealthForgetEntity(id);
         SkillFxForgetEntity(id);
+        _remoteCastingSkill.Remove(id);
         bool hasStall = _stalls.ContainsKey(id);
         ForgetStall(id);
         EndRemoteGather(id);
-        if (hasStall || redressPending || e.RigAnim != null || e.Transformed)
+        if (hasStall || redressPending || e.RigAnim != null || e.Transformed || e.BridgeFloor != null
+            || e.GateBlocker != null)
         {
             DisposeEntity(e);
             return;
@@ -302,6 +343,7 @@ public partial class World
 
     private void DisposeEntity(Ent e)
     {
+        if (e.BridgeFloor != null && GodotObject.IsInstanceValid(e.BridgeFloor)) e.BridgeFloor.QueueFree();
         ReleaseCrowd(e);
         _anchors.Bodies.Remove(e.Body);
         if (e.Pooled != null && !e.Transformed && GodotObject.IsInstanceValid(e.Body))
@@ -321,6 +363,7 @@ public partial class World
         e.IsNpc == info.IsNpc && e.ModelId == info.ModelId && e.Race == info.Race && e.Size == info.Size
         && e.Face == info.Face && e.Hair == info.Hair && e.NpcId == info.NpcId && e.NpcType == info.NpcType
         && e.HelmetHidden == info.HelmetHidden && e.IsGm == info.IsGm && e.ClanGrade == info.ClanGrade
+        && e.ClanRanking == info.ClanRanking
         && (e.ModelStem == MapObjectStem) == (info.ObjectType == NpcTypes.ObjectType.MapObject)
         && e.Name == EntityLabel(info)
         && e.Gear.AsSpan().SequenceEqual(info.Gear);
@@ -333,7 +376,7 @@ public partial class World
         ApplyEntityAlpha(e, 1f);
         RefreshBodyVisible(e);
 
-        var pos = GroundFor(info.X, info.Z, info.Y, e.Lift, out e.Grounded);
+        var pos = EntitySpot(info, e.Statue, e.Lift, out e.Grounded);
         SetEntityPosition(e, pos);
         e.Target = pos;
         e.HasTarget = true;
@@ -344,6 +387,7 @@ public partial class World
         e.Level = info.Level;
         e.Nation = info.Nation;
         e.KnightsId = info.KnightsId;
+        e.PersonalRank = info.PersonalRank;
         e.TargetYaw = info.IsNpc ? SpawnYaw(info) : KoFacing - info.Dir;
         SetEntityYaw(e, e.TargetYaw);
         if (e.NameTag != null) e.NameTag.Modulate = NameColor(info);
@@ -364,7 +408,8 @@ public partial class World
         e.Flinch?.Stop();
         RefreshEntityCollision(e);
         ApplyGmFx(info.Id, Net.I.GmFxVisible(info.Id, info.IsGm));
-        if (info.Invisible) StealthOnSpawn(info.Id);
+        if (info.Invisible) StealthOnSpawn(info.Id, info.Invisibility);
+        if (!info.IsNpc) RefreshRankAuraFor(info.Id, _stealthIds.Contains(info.Id));
         if (info.Dead) LayOutCorpse(e);
         else PlayClip(e, IdleState, Now());
         if (e.Gathering && !info.Dead) BeginRemoteGather(info.Id, e.GatherFishing);

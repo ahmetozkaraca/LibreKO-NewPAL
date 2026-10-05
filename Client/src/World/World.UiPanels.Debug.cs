@@ -458,7 +458,7 @@ public partial class World
         Row("parts", $"{particles} particles, {meshes} mesh, {lamps} light"
                      + (others > 0 ? $", {others} other" : ""));
         Row("state", !alive ? "[color=e88]freed[/color]"
-            : !fx.Node.Visible ? "asleep (culled)"
+            : isMap && !_mapFx[mapIdx].Awake ? "asleep (culled)"
             : isMap ? "awake (pinned by this pick)" : "awake");
         Row("dist", $"{camDist:F1}u from camera");
         Row("live", $"{copies} instance{(copies == 1 ? "" : "s")} of this effect");

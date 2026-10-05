@@ -67,3 +67,31 @@ runtime: `system/stat-str` (fist), `stat-hp` (heart), `stat-dex` (reticle), `sta
 `stat-int` (open book), `combat-attack` (upright sword), `combat-defence` (shield), and the six
 resistances `res-fire`, `res-ice`, `res-lightning`, `res-magic`, `res-curse`, `res-poison`. Each is
 drawn as a single filled silhouette so it survives being tinted and scaled to 20-22 px.
+
+`system/level.svg` is an original bar chart drawn for GKO on the same grid, for the GM panel's Level
+section: three rounded bars rising left to right.
+
+`system/pin.svg` is an original push-pin silhouette drawn for GKO on the same grid, for the dock button in
+window headers: cap, flared body, crossbar and needle as one filled shape.
+
+### Touch interaction icons (Phosphor, MIT)
+
+| Local file | Source in phosphor-icons/core | Author |
+|---|---|---|
+| `system/package.svg` | `assets/regular/package.svg` | Phosphor Icons |
+| `system/chat-circle.svg` | `assets/regular/chat-circle.svg` | Phosphor Icons |
+| `system/hammer.svg` | `assets/regular/hammer.svg` | Phosphor Icons |
+| `system/door.svg` | `assets/regular/door.svg` | Phosphor Icons |
+| `system/user.svg` | `assets/regular/user.svg` | Phosphor Icons |
+| `system/storefront.svg` | `assets/regular/storefront.svg` | Phosphor Icons |
+
+The `currentColor` fill is changed to white; the paths are unchanged.
+
+### HUD top-row icons (Phosphor, MIT)
+
+| Local file | Source in phosphor-icons/core | Author |
+|---|---|---|
+| `system/gem.svg` | `assets/fill/sketch-logo-fill.svg` | Phosphor Icons |
+| `system/ticket.svg` | `assets/fill/ticket-fill.svg` | Phosphor Icons |
+
+The Power-Up Store and lottery buttons. The `currentColor` fill is changed to white; the paths are unchanged.

@@ -141,7 +141,7 @@ public partial class World
         if (_strikeTargetSelf < 0) return;
         if (!_ents.TryGetValue(_strikeTargetSelf, out var v)) return;
         if (!GodotObject.IsInstanceValid(v.Body) || v.Dead) return;
-        SpawnHitImpact(v, v.Pos - _self.GlobalPosition, SelfWeaponItem());
+        SpawnHitImpact(v, SelfGear());
         AudioWeaponImpact(_self.GlobalPosition, v.Pos);
     }
 
@@ -150,8 +150,7 @@ public partial class World
         if (attacker.StrikeTarget < 0) return;
         if (!_ents.TryGetValue(attacker.StrikeTarget, out var v)) return;
         if (!GodotObject.IsInstanceValid(v.Body) || v.Dead) return;
-        int weapon = HeldWeapon(attacker.Gear);
-        SpawnHitImpact(v, (v.Pos - attacker.Pos).Normalized(), weapon);
+        SpawnHitImpact(v, attacker.Gear);
         AudioWeaponImpact(attacker.Pos, v.Pos);
     }
 

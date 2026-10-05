@@ -1,4 +1,5 @@
-﻿using LibreKO.Common.Infrastructure.Network;
+﻿using LibreKO.Common.Domain.Entities.GameData;
+using LibreKO.Common.Infrastructure.Network;
 
 namespace LibreKO.Game.Protocol.Writers;
 
@@ -17,6 +18,21 @@ public sealed class NpcSpawnPacketWriter
     public const short NoClan = 0;
     public const short NoClanMarkVersion = 0;
     public const byte NoEventRoom = 0;
+    public const int PetRecordTail = 0;
+
+    public readonly record struct StatueLook(
+        string Name,
+        byte Race,
+        short Class,
+        byte Face,
+        int Hair,
+        int Head,
+        int Breast,
+        int Leg,
+        int Glove,
+        int Foot,
+        int RightHand,
+        int LeftHand);
 
     public readonly record struct NpcState(
         int UniqueId,
@@ -33,9 +49,12 @@ public sealed class NpcSpawnPacketWriter
         short X,
         short Z,
         short Y,
-        bool GateOpen,
+        int GateOpen,
         byte ObjectType,
-        short Direction);
+        short Direction,
+        string PetOwnerName = "",
+        string PetName = "",
+        StatueLook? Statue = null);
 
     private readonly byte _inOutType;
     private readonly NpcState? _npc;
@@ -79,20 +98,6 @@ public sealed class NpcSpawnPacketWriter
         packet.WriteUShort(moveRate);
     }
 
-    public static Packet GateFlag(
-        byte inOutType, int uniqueId, short npcId, byte npcType, int maxHp, int hp, bool gateOpen)
-    {
-        var packet = new Packet(GameOpcodes.GS_NPC_INOUT);
-        packet.WriteByte(inOutType);
-        packet.WriteInt(uniqueId);
-        packet.WriteShort(npcId);
-        packet.WriteByte(npcType);
-        packet.WriteInt(maxHp);
-        packet.WriteInt(hp);
-        packet.WriteByte((byte)(gateOpen ? 1 : 0));
-        return packet;
-    }
-
     public static void WriteRecord(Packet packet, NpcState npc)
     {
         packet.WriteShort(npc.NpcId);
@@ -104,16 +109,48 @@ public sealed class NpcSpawnPacketWriter
         packet.WriteShort(npc.Size);
         packet.WriteInt(npc.WeaponRight);
         packet.WriteInt(npc.WeaponLeft);
-        packet.WriteByte(npc.IsMonster ? (byte)0 : npc.Nation);
+        if (npc.NpcType == NpcData.TypePet)
+        {
+            packet.WriteSByteString(npc.PetOwnerName);
+            packet.WriteSByteString(npc.PetName);
+            packet.WriteInt(PetRecordTail);
+        }
+        packet.WriteByte(npc.IsMonster && npc.NpcType != NpcData.TypeGuardSummon ? (byte)0 : npc.Nation);
         packet.WriteByte(npc.Level);
         packet.WriteShort(npc.X);
         packet.WriteShort(npc.Z);
         packet.WriteShort(npc.Y);
-        packet.WriteInt(npc.GateOpen ? 1 : 0);
+        packet.WriteInt(npc.GateOpen);
         packet.WriteByte(npc.ObjectType);
         packet.WriteShort(NoClan);
         packet.WriteShort(NoClanMarkVersion);
         packet.WriteByte((byte)npc.Direction);
         packet.WriteByte(NoEventRoom);
+        if (IsRankerStatue(npc.NpcType))
+            WriteStatue(packet, npc.Statue);
+    }
+
+    public static bool IsRankerStatue(int npcType) =>
+        npcType >= NpcData.TypeRankerKarusFirst && npcType < NpcData.TypeRankerElMoradFirst + NpcData.RankerPlaces;
+
+    private static void WriteStatue(Packet packet, StatueLook? statue)
+    {
+        if (statue is not { } look)
+        {
+            packet.WriteString(string.Empty);
+            return;
+        }
+        packet.WriteString(look.Name);
+        packet.WriteByte(look.Race);
+        packet.WriteShort(look.Class);
+        packet.WriteByte(look.Face);
+        packet.WriteInt(look.Hair);
+        packet.WriteInt(look.Head);
+        packet.WriteInt(look.Breast);
+        packet.WriteInt(look.Leg);
+        packet.WriteInt(look.Glove);
+        packet.WriteInt(look.Foot);
+        packet.WriteInt(look.RightHand);
+        packet.WriteInt(look.LeftHand);
     }
 }

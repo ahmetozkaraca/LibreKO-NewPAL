@@ -39,7 +39,15 @@ public class UpgradeOutcomeTests
     [Fact]
     public void ARefusedUpgradeTouchesNothing()
     {
-        var changes = UpgradeOutcome.Changes(Bag(), ItemsDoNotMatch, Slots(Sword), FullDurability);
+        var changes = UpgradeOutcome.Changes(Bag(), UpgradeOutcome.RequestNormal, ItemsDoNotMatch, Slots(Sword), FullDurability);
+
+        Assert.Empty(changes);
+    }
+
+    [Fact]
+    public void APreviewTouchesNothing()
+    {
+        var changes = UpgradeOutcome.Changes(Bag(), UpgradeOutcome.RequestPreview, UpgradeOutcome.Succeeded, Slots(Sword + 1), FullDurability);
 
         Assert.Empty(changes);
     }
@@ -47,7 +55,7 @@ public class UpgradeOutcomeTests
     [Fact]
     public void AFailureThatKeepsTheItemLeavesItInTheBag()
     {
-        var changes = UpgradeOutcome.Changes(Bag(), UpgradeOutcome.Failed, Slots(Downgraded), FullDurability);
+        var changes = UpgradeOutcome.Changes(Bag(), UpgradeOutcome.RequestNormal, UpgradeOutcome.Failed, Slots(Downgraded), FullDurability);
 
         Assert.Equal(Downgraded, changes[Abs(ItemPosition)].ItemId);
         Assert.Equal(Worn, changes[Abs(ItemPosition)].Durability);
@@ -57,7 +65,7 @@ public class UpgradeOutcomeTests
     [Fact]
     public void AFailureThatDestroysTheItemEmptiesItsSlot()
     {
-        var changes = UpgradeOutcome.Changes(Bag(), UpgradeOutcome.Failed, Slots(0), FullDurability);
+        var changes = UpgradeOutcome.Changes(Bag(), UpgradeOutcome.RequestNormal, UpgradeOutcome.Failed, Slots(0), FullDurability);
 
         Assert.True(changes[Abs(ItemPosition)].IsEmpty);
     }
@@ -65,7 +73,7 @@ public class UpgradeOutcomeTests
     [Fact]
     public void ASuccessRestoresFullDurabilityAndConsumesTheScroll()
     {
-        var changes = UpgradeOutcome.Changes(Bag(), UpgradeOutcome.Succeeded, Slots(Sword + 1), FullDurability);
+        var changes = UpgradeOutcome.Changes(Bag(), UpgradeOutcome.RequestNormal, UpgradeOutcome.Succeeded, Slots(Sword + 1), FullDurability);
 
         Assert.Equal(Full, changes[Abs(ItemPosition)].Durability);
         Assert.Equal(Scrolls - 1, changes[Abs(ScrollPosition)].Count);

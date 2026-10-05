@@ -13,6 +13,12 @@ public partial class World
     private const int WingKurianBoneDefault = 44;
     private const int WingSlotCount = 4;
 
+    private static readonly int[] WingVisualSlots =
+    {
+        InventoryConstants.VisCosWing, InventoryConstants.VisCosFairy,
+        InventoryConstants.VisCosTalisman, InventoryConstants.VisCosEmblem,
+    };
+
     private static readonly int[] WingSuppressedZones =
         { 37, 38, 39, 45, 57, 58, 59, 60, 76, 85, 86, 89 };
 
@@ -31,45 +37,81 @@ public partial class World
         public const string Run = "run";
         public const string Breath = "breath";
         public const string Attack = "attack";
+        public const string Sit = "sit";
         public const string Die = "die";
     }
+
+    private const string WingSitLocomotion = "wing_sit";
+    private const string WornWingNode = WingNodePrefix + "0";
+    private const int WingSitStartAnim = 145;
+    private const int WingSitLoopAnim = 146;
+    private const int WingSitEndAnim = 147;
+    private static readonly string[] WingSitStartNames = { "wing_S", "wing_s" };
+    private static readonly string[] WingSitLoopNames = { "wing_B", "wing_Breath", "wing_breath" };
+    private static readonly string[] WingSitEndNames = { "wing_E", "wing_e" };
+
+    private sealed class HoverClips
+    {
+        public string[] Start = System.Array.Empty<string>();
+        public string[] Loop = System.Array.Empty<string>();
+        public string[] End = System.Array.Empty<string>();
+    }
+
+    private static HoverClips? ResolveHoverClips(Node3D? body, AnimationPlayer? anim)
+    {
+        if (body == null || anim == null || FindFirst<Skeleton3D>(body)?.GetNodeOrNull(WornWingNode) == null)
+            return null;
+        string? start = HoverClip(anim, WingSitStartAnim, WingSitStartNames);
+        string? loop = HoverClip(anim, WingSitLoopAnim, WingSitLoopNames);
+        string? end = HoverClip(anim, WingSitEndAnim, WingSitEndNames);
+        if (start == null || loop == null || end == null) return null;
+        return new HoverClips { Start = new[] { start }, Loop = new[] { loop }, End = new[] { end } };
+    }
+
+    private static string? HoverClip(AnimationPlayer anim, int animIndex, string[] names)
+    {
+        if (AnimationMetaAt(anim, animIndex)?.Name is { Length: > 0 } byIndex && anim.HasAnimation(byIndex))
+            return byIndex;
+        return Pick(anim, names);
+    }
+
+    private static bool HoverPosture(HoverClips? hover, bool sitting, int actionRank, double actionUntil, double now) =>
+        hover != null && (sitting || actionRank == ActionRankPosture && now < actionUntil);
 
     private readonly record struct WingPart(string Stem, int Bone, int Slot);
 
     private static Dictionary<int, WingPart>? _wingIndex;
     private static int _wingKurianBone = WingKurianBoneDefault;
     private AnimationPlayer?[] _selfWingAnims = new AnimationPlayer?[WingSlotCount];
+    private HoverClips? _selfHover;
     private readonly string?[] _selfWingClips = new string?[WingSlotCount];
 
     private static bool IsKurianRace(int race) => race == 6 || race == 14;
 
     internal static AnimationPlayer?[] AttachWings(Node3D body, int[]? gear, int race, int zone,
-                                                  bool enableShine = true,
+                                                  bool enableShine = true, bool shineShadow = false,
                                                   System.Func<string, PackedScene?>? scenes = null)
     {
         var anims = new AnimationPlayer?[WingSlotCount];
         var skel = FindFirst<Skeleton3D>(body);
         if (skel == null) return anims;
+        var worn = new Dictionary<string, BoneAttachment3D>();
         foreach (var old in skel.Kids())
             if (old is BoneAttachment3D ba && AttachmentKindOf(ba) == AttachmentKind.Wing)
-            {
-                ForgetAnimations(FindFirst<AnimationPlayer>(ba));
-                skel.RemoveChild(ba);
-                ba.QueueFree();
-            }
+                worn[ba.Name.ToString()] = ba;
 
         if (!WingsShownIn(gear, zone))
         {
-            if (enableShine) ItemShineLight.Refresh(body);
+            DropWings(skel, worn.Values);
+            if (enableShine) ItemShineLight.Refresh(body, shineShadow);
             return anims;
         }
 
         _wingIndex ??= LoadWingIndex();
         bool kurian = IsKurianRace(race);
-        for (int i = InventoryConstants.VisCosWing;
-             i <= InventoryConstants.VisCosEmblem && i < gear!.Length; i++)
+        foreach (int i in WingVisualSlots)
         {
-            if (gear[i] <= 0 || !_wingIndex.TryGetValue(gear[i], out var part)) continue;
+            if (i >= gear!.Length || gear[i] <= 0 || !TryWingPart(gear[i], out var part)) continue;
             if (part.Slot < 0 || part.Slot >= WingSlotCount || anims[part.Slot] != null) continue;
 
             if ((scenes ?? LoadScene)(WingScenePath(part)) is not { } scene) continue;
@@ -77,8 +119,23 @@ public partial class World
             if (bone < 0 || bone >= skel.GetBoneCount()) bone = part.Bone;
             if (bone < 0 || bone >= skel.GetBoneCount()) continue;
 
-            var attach = new BoneAttachment3D { Name = WingNodePrefix + part.Slot };
+            string name = WingNodePrefix + part.Slot;
+            string look = $"{part.Stem}/{bone}/{kurian}";
+            if (worn.Remove(name, out var kept))
+            {
+                if (kept.GetMeta(WingLookMeta, "").AsString() == look && kept.GetChildOrNull<Node3D>(0) is { } keptInst)
+                {
+                    if (enableShine && part.Slot == 0)
+                        ItemShine.Apply(keptInst, gear[InventoryConstants.VisBreast], 0);
+                    anims[part.Slot] = FindFirst<AnimationPlayer>(keptInst);
+                    continue;
+                }
+                DropWings(skel, new[] { kept });
+            }
+
+            var attach = new BoneAttachment3D { Name = name };
             MarkAttachment(attach, AttachmentKind.Wing);
+            attach.SetMeta(WingLookMeta, look);
             skel.AddChild(attach);
             attach.BoneIdx = bone;
 
@@ -88,19 +145,22 @@ public partial class World
             PrepareScene(scene, inst);
             if (enableShine && part.Slot == 0)
                 ItemShine.Apply(inst, gear[InventoryConstants.VisBreast], 0);
+            AttachFxPlugs(inst, $"res://assets/wings/{part.Stem}.fxplug.json");
 
             var anim = FindFirst<AnimationPlayer>(inst);
             if (anim != null)
                 BindAnimations(anim, $"res://assets/wings/{part.Stem}{AnimMetaSuffix}", WingClipUse);
             anims[part.Slot] = anim;
         }
-        if (enableShine) ItemShineLight.Refresh(body);
+        DropWings(skel, worn.Values);
+        if (enableShine) ItemShineLight.Refresh(body, shineShadow);
         return anims;
     }
 
+    private const string WingLookMeta = "wing_look";
+
     private static bool WingsShownIn(int[]? gear, int zone) =>
-        gear != null && gear.Length > InventoryConstants.VisCosWing
-        && System.Array.IndexOf(WingSuppressedZones, zone) < 0;
+        gear != null && System.Array.IndexOf(WingSuppressedZones, zone) < 0;
 
     private static string WingScenePath(WingPart part) => $"res://assets/wings/{part.Stem}.glb";
 
@@ -108,11 +168,23 @@ public partial class World
     {
         if (!WingsShownIn(gear, zone)) return;
         _wingIndex ??= LoadWingIndex();
-        for (int i = InventoryConstants.VisCosWing;
-             i <= InventoryConstants.VisCosEmblem && i < gear!.Length; i++)
-            if (gear[i] > 0 && _wingIndex.TryGetValue(gear[i], out var part))
+        foreach (int i in WingVisualSlots)
+            if (i < gear!.Length && gear[i] > 0 && TryWingPart(gear[i], out var part))
                 into.Add(WingScenePath(part));
     }
+
+    private static void DropWings(Skeleton3D skel, IEnumerable<BoneAttachment3D> wings)
+    {
+        foreach (var ba in wings)
+        {
+            ForgetAnimations(FindFirst<AnimationPlayer>(ba));
+            skel.RemoveChild(ba);
+            ba.QueueFree();
+        }
+    }
+
+    private static bool TryWingPart(int itemId, out WingPart part) =>
+        _wingIndex!.TryGetValue(itemId, out part) || _wingIndex.TryGetValue(ItemData.BaseId(itemId), out part);
 
     private static Dictionary<int, WingPart> LoadWingIndex()
     {
@@ -179,6 +251,7 @@ public partial class World
     private static string EntityWingState(Ent e, double now)
     {
         if (e.Dead) return WingState.Die;
+        if (HoverPosture(e.Hover, e.Sitting, e.ActionRank, e.ActionUntil, now)) return WingState.Sit;
         if (e.ActionClip != null || now < e.ActionUntil) return WingState.Attack;
         return IsTravelState(e.Clip) ? WingState.Run : WingState.Breath;
     }
@@ -186,6 +259,7 @@ public partial class World
     private string SelfWingState(double now)
     {
         if (_selfDead) return WingState.Die;
+        if (HoverPosture(_selfHover, _selfSitting, _selfActionRank, _selfActionUntil, now)) return WingState.Sit;
         if (now < _selfActionUntil) return WingState.Attack;
         return IsTravelState(_selfClip) ? WingState.Run : WingState.Breath;
     }
@@ -199,6 +273,7 @@ public partial class World
         {
             WingState.Run => WingAnimSlot.Run,
             WingState.Attack => WingAnimSlot.Attack,
+            WingState.Sit => WingAnimSlot.Sit,
             WingState.Die => WingAnimSlot.Die,
             _ => WingAnimSlot.Breath,
         };

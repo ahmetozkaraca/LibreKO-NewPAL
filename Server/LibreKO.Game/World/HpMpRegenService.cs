@@ -44,7 +44,7 @@ public class HpMpRegenService(
 
     private async Task RegenerateAsync(UserSession session, long now, CancellationToken stoppingToken)
     {
-        if (session.Hp <= 0 || session.IsWarping)
+        if (session.IsBot || session.Hp <= 0 || session.IsWarping)
             return;
 
         var resting = session.IsSitting && now - session.CombatActions.LastActionTicks >= RestAfterCombat.Ticks;

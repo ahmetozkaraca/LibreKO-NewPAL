@@ -35,8 +35,7 @@ public class NpcShopTests : EconomyTestBase
     private const int ArrowPrice = 10;
     private const int SwordPrice = 1_000;
     private const int GemPrice = 1_500_000_000;
-    private const int MedalGoldPrice = 17_500;
-    private const int MedalLoyaltyPrice = 10_000;
+    private const int MedalPrice = 17_500;
     private const int SilverBarPrice = 10_000_000;
     private const int PotionPrice = 600;
     private const byte PremiumWithSellBonus = 10;
@@ -214,10 +213,10 @@ public class NpcShopTests : EconomyTestBase
 
         Bag(buyer, 0).ItemId.Should().Be(KnightsMedal);
         buyer.Money.Should().Be(50_000);
-        buyer.Loyalty.Should().Be(25_000 - MedalLoyaltyPrice);
+        buyer.Loyalty.Should().Be(25_000 - MedalPrice);
         var reply = Reply(sent);
         reply.Result.Should().Be(TradeDone);
-        reply.Balance.Should().Be(25_000 - MedalLoyaltyPrice);
+        reply.Balance.Should().Be(25_000 - MedalPrice);
     }
 
     [Fact]
@@ -304,10 +303,10 @@ public class NpcShopTests : EconomyTestBase
 
     [Theory]
     [InlineData(NpcData.TypeMonster, StandX, false)]
-    [InlineData(NpcData.TypeTradeMerchant, StandX, false)]
+    [InlineData(NpcData.TypeTradeMerchant, StandX, true)]
     [InlineData(NpcData.TypeRepairMerchant, FarAway, false)]
     [InlineData(NpcData.TypeRepairMerchant, StandX, true)]
-    public async Task RepairsNeedABlacksmithWithinReach(byte npcType, float npcX, bool repaired)
+    public async Task RepairsNeedARepairingMerchantWithinReach(byte npcType, float npcX, bool repaired)
     {
         using var provider = Shop();
         var player = Player(provider, 5013, out _, money: 100_000);
@@ -345,7 +344,7 @@ public class NpcShopTests : EconomyTestBase
         Item(gameData, new ItemData { Num = FreeTrinket, Countable = 1, BuyPrice = 0 });
         Item(gameData, new ItemData
         {
-            Num = KnightsMedal, Countable = 1, BuyPrice = MedalGoldPrice, NpBuyPrice = MedalLoyaltyPrice,
+            Num = KnightsMedal, Countable = 1, BuyPrice = MedalPrice,
         });
         Item(gameData, new ItemData { Num = SilverBar, Countable = 0, BuyPrice = SilverBarPrice, SellPrice = SaleTypeFull });
         Item(gameData, new ItemData { Num = Potion, Countable = 1, BuyPrice = PotionPrice });

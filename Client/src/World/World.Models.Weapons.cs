@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -38,11 +39,11 @@ public partial class World
             mesh.Transform = new Transform3D(new Basis(w.Quat).Scaled(w.Scale), w.Pos);
             PrepareScene(scene, mesh);
             attach.AddChild(mesh);
-            AttachWeaponGlow(mesh, gear[slot]);
+            uint? glowTrace = AttachWeaponGlow(mesh, gear[slot]);
             ItemShine.Apply(mesh, gear[slot], slot);
             if (slot == InventoryConstants.VisRightHand && w.TraceSteps > 0)
                 WeaponTrail.Create(body, BodyAnim(body), skel, bone,
-                                   mesh.Transform, w.Trace0, w.Trace1, w.TraceColor);
+                                   mesh.Transform, w.Trace0, w.Trace1, glowTrace ?? w.TraceColor);
         }
     }
 
@@ -66,41 +67,49 @@ public partial class World
     private const int AabbCorners = 8;
     private const float BladeTipShare = 0.62f;
 
-    private void AttachWeaponGlow(Node3D weaponMesh, int itemId)
+    private uint? AttachWeaponGlow(Node3D weaponMesh, int itemId)
     {
         if (!_glowLoaded) { LoadWeaponGlow(); _glowLoaded = true; }
-        bool hasTableGlow = TryResolveWeaponGlow(itemId, out int baseItemId, out var fxName, out var tailFx);
-        if (!hasTableGlow)
+        if (!TryResolveWeaponGlow(itemId, out int baseItemId, out var fxName, out var tailFx)) return null;
+        var def = ItemData.Get(baseItemId);
+        var ext = def != null ? ItemData.ExtRow(def.Cat, itemId - baseItemId) : null;
+        if (def != null && ext != null)
         {
-            baseItemId = ResolveWeaponBaseId(itemId);
-            fxName = "";
-            tailFx = "";
+            int variant = WeaponGlowRule.VariantFx(ext.GlowFx, def.Kind, def.Effect2, ext.Linked,
+                ext.FireDamage, ext.IceDamage, ext.LightningDamage);
+            if (variant != WeaponGlowRule.NoFx)
+            {
+                fxName = LoadableFx(variant);
+                tailFx = LoadableFx(variant + 1);
+            }
         }
-        string? element = WeaponElement(itemId, targetEffect: false);
-        if (element == null && !hasTableGlow) return;
+        if (fxName.Length == 0 && tailFx.Length == 0) return null;
 
         var mi = weaponMesh.FindFirst<MeshInstance3D>();
         var index = _weaponIndex != null && _weaponIndex.TryGetValue(baseItemId, out var wi) ? wi : null;
-        string mainFx = hasTableGlow && fxName.Length > 0 ? fxName : $"{element}_sword0_1";
-        if (tailFx.Length == 0 && element is { Length: > 0 }) tailFx = $"{element}_sword_tail0_1";
         var meshAt = mi?.Transform ?? Transform3D.Identity;
+        var bladeAt = BladePoint(index, mi);
 
-        if (index is { FxGuide.Length: > 0 } && FxWeaponGlow.Create(mainFx, tailFx, index.FxGuide) is { } guideGlow)
+        if (fxName.Length > 0 && index is { FxGuide.Length: > 0 }
+            && FxWeaponGlow.Create(fxName, tailFx, index.FxGuide) is { } guideGlow)
         {
             guideGlow.Transform = meshAt;
             weaponMesh.AddChild(guideGlow);
-            return;
         }
-
-        var bladeAt = BladePoint(index, mi);
-        Fx.Spawn(mainFx, weaponMesh, bladeAt);
-        var bounds = mi?.Mesh != null ? mi.Mesh.GetAabb() : new Aabb(bladeAt, Vector3.Zero);
-        if (FxWeaponGlow.CreateTailOnly(tailFx, bounds) is { } scatter)
+        else
         {
-            scatter.Transform = meshAt;
-            weaponMesh.AddChild(scatter);
+            if (fxName.Length > 0) Fx.Spawn(fxName, weaponMesh, bladeAt);
+            var bounds = mi?.Mesh != null ? mi.Mesh.GetAabb() : new Aabb(bladeAt, Vector3.Zero);
+            if (FxWeaponGlow.CreateTailOnly(tailFx, bounds) is { } scatter)
+            {
+                scatter.Transform = meshAt;
+                weaponMesh.AddChild(scatter);
+            }
+            else if (tailFx.Length > 0) Fx.Spawn(tailFx, weaponMesh, bladeAt);
         }
-        else Fx.Spawn(tailFx, weaponMesh, bladeAt);
+        if (fxName.Length == 0) return null;
+        return ext == null ? WeaponGlowRule.White
+            : WeaponGlowRule.Tint(ext.MagicOrRare, ext.FireDamage, ext.IceDamage, ext.LightningDamage, ext.PoisonDamage);
     }
 
     private static Vector3 BladePoint(WeaponInfo? index, MeshInstance3D? mi)
@@ -119,22 +128,17 @@ public partial class World
         return (mi.Transform * ab.GetCenter()).Lerp(tip, BladeTipShare);
     }
 
-    private static string? WeaponElement(int itemId, bool targetEffect)
+    private static string LoadableFx(int fxId) =>
+        Fx.NameForId(fxId) is { } name && Fx.Has(name) ? name : "";
+
+    private static string? WeaponElement(int itemId)
     {
         if (itemId <= 0 || ItemData.ExtFor(itemId) is not { } ext) return null;
         bool Eligible(int damage) => damage >= 64 || (ext.MagicOrRare == 4 && damage > 0);
         if (Eligible(ext.FireDamage)) return "fire";
         if (Eligible(ext.IceDamage)) return "ice";
-        if (targetEffect)
-        {
-            if (Eligible(ext.PoisonDamage)) return "poison";
-            if (Eligible(ext.LightningDamage)) return "lighting";
-        }
-        else
-        {
-            if (Eligible(ext.LightningDamage)) return "lighting";
-            if (Eligible(ext.PoisonDamage)) return "poison";
-        }
+        if (Eligible(ext.PoisonDamage)) return "poison";
+        if (Eligible(ext.LightningDamage)) return "lighting";
         return null;
     }
 

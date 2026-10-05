@@ -65,7 +65,11 @@ public partial class World
     private static bool BlocksMovement(Ent e) =>
         !e.Dead && (e.IsNpc ? e.NpcType == NpcTypes.Scarecrow : e.Attackable);
 
-    private void RefreshEntityCollision(Ent e) => _blockersDue = true;
+    private void RefreshEntityCollision(Ent e)
+    {
+        RefreshGateBlocker(e);
+        _blockersDue = true;
+    }
 
     private static void CancelEntityPosture(Ent e, double now)
     {

@@ -476,7 +476,6 @@ public partial class SceneryBuilder : Node3D
             bool alphaBlend = (flags & FlagAlphaBlend) != 0;
             bool additive = srcBlend == BlendOne && destBlend == BlendOne;
             bool noZWrite = (flags & FlagNoZWrite) != 0;
-            // An additive surface has no opaque interior for a depth pre-pass to stand for (FX_CONTINUATION_HANDOFF §4r).
             if (alphaBlend)
                 material.Transparency = noZWrite || additive
                     ? BaseMaterial3D.TransparencyEnum.Alpha

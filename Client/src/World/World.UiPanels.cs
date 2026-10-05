@@ -28,6 +28,7 @@ public partial class World
     private StatBar _hpBar = null!, _mpBar = null!;
 
     private MiniMap _miniMap = null!;
+    private Control? _statusHud;
     private readonly List<MiniMap.Blip> _blipScratch = new();
     private readonly HashSet<int> _blipParty = new();
     private const float QuestTargetBlipRadius = 4.5f;
@@ -64,16 +65,32 @@ public partial class World
 
     private Control _statusRoot = null!;
 
+    private readonly Dictionary<LibreKO.Plugins.HudPart, Control> _pluginHud = new();
+
+    private void PluginHudSeam(CanvasLayer nativeLayer, LibreKO.Plugins.HudPart part)
+    {
+        if (!PluginHost.Ui.HudHidden(part)) return;
+        nativeLayer.Visible = false;
+        if (PluginHost.Ui.HudReplacement(part) is not { } build) return;
+        var layer = new CanvasLayer { Layer = nativeLayer.Layer };
+        AddChild(layer);
+        var control = build();
+        layer.AddChild(control);
+        _pluginHud[part] = control;
+    }
+
     private void BuildStatusHud()
     {
         var layer = new CanvasLayer { Layer = HudLayerIndex };
         AddChild(layer);
+        PluginHudSeam(layer, LibreKO.Plugins.HudPart.StatusBars);
 
         var status = new Control
         {
             Position = StatusHudPos,
             CustomMinimumSize = VitalsSize,
         };
+        _statusHud = status;
         layer.AddChild(status);
         _statusRoot = status;
 
@@ -129,6 +146,7 @@ public partial class World
     {
         var layer = new CanvasLayer { Layer = 64 };
         AddChild(layer);
+        PluginHudSeam(layer, LibreKO.Plugins.HudPart.MiniMap);
 
         _miniMap = new MiniMap { MouseFilter = Control.MouseFilterEnum.Stop };
         layer.AddChild(_miniMap);
@@ -140,6 +158,11 @@ public partial class World
 
     private void ToggleMiniMap()
     {
+        if (_pluginHud.TryGetValue(LibreKO.Plugins.HudPart.MiniMap, out var themed))
+        {
+            themed.Visible = !themed.Visible;
+            return;
+        }
         if (_miniMap != null) _miniMap.Visible = !_miniMap.Visible;
     }
 
@@ -147,8 +170,17 @@ public partial class World
     {
         if (_miniMap == null) return;
         bool wholeZone = _fullMapShown;
-        if (!wholeZone && !_miniMap.IsVisibleInTree()) return;
+        if (!wholeZone && !_miniMap.IsVisibleInTree()
+            && !_pluginHud.ContainsKey(LibreKO.Plugins.HudPart.MiniMap)) return;
         _blipScratch.Clear();
+        if (!_blind.HidesOthers(Now())) AddEntityBlips(wholeZone);
+        float heading = Coord.KoHeading(Mathf.Sin(_camYaw), -Mathf.Cos(_camYaw));
+        _miniMap.UpdateView(_myKoX, _myKoZ, heading, _blipScratch);
+        PluginNotifyMap(heading);
+    }
+
+    private void AddEntityBlips(bool wholeZone)
+    {
         _blipParty.Clear();
         var party = Net.I.Party;
         for (int i = 0; i < party.Count; i++) _blipParty.Add(party[i].CharId);
@@ -175,8 +207,6 @@ public partial class World
             if (selected)
                 _blipScratch.Add(new MiniMap.Blip(kx, kz, UiTheme.TextHi, SelectedBlipRadius, true, edge));
         }
-        float heading = Coord.KoHeading(Mathf.Sin(_camYaw), -Mathf.Cos(_camYaw));
-        _miniMap.UpdateView(_myKoX, _myKoZ, heading, _blipScratch);
     }
 
     private void UpdateStatusHud()

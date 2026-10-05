@@ -1,4 +1,4 @@
-using FluentAssertions;
+﻿using FluentAssertions;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Game.Protocol.Writers;
 using Xunit;
@@ -20,7 +20,7 @@ public class UserInfoPacketWriterTests
         Name: "Aurelia", Nation: 1, KnightsId: 0, KnightsFame: 0, Clan: null,
         NoClanNationCode: 93, Level: 62, Race: 1, Class: 105,
         X: 5430, Z: 3770, Y: 120, Face: 2, Hair: 7, Pose: 1,
-        NeedParty: false, IsGameMaster: false, IsPartyLeader: false, IsInvisible: false,
+        NeedParty: false, IsGameMaster: false, IsPartyLeader: false, Invisibility: 0,
         Direction: 90, ZoneId: 21, IsHidingHelmet: false, DisplayTitleId: 0, Visuals: Visuals);
 
     private static Packet Record(UserInfoPacketWriter.UserState state)
@@ -62,7 +62,7 @@ public class UserInfoPacketWriterTests
         var clanned = Record(Clanless with
         {
             KnightsId = 42,
-            Clan = new UserInfoPacketWriter.ClanState(7, "Wolves", 3, 0, 12, 1, 2, 3, 4),
+            Clan = new UserInfoPacketWriter.ClanState(7, "Wolves", 3, 0, 0, 12, 1, 2, 3, 4),
         }).GetData().Length;
 
         (clanned - clanless).Should().Be("Wolves".Length);

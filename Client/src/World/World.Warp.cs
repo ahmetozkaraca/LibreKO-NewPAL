@@ -132,12 +132,36 @@ public partial class World
         TryOperateObject((short)gate.Obj.EventId, (short)gate.Obj.NpcId);
     }
 
+    private bool HasNearbyWarpGate()
+    {
+        if (!_worldReady || _self == null || _selfDead) return false;
+        foreach (var gate in _warpGates)
+            if (FlatDistance(_self.Position, gate.Tag.GlobalPosition) <= WarpGateInteractRange)
+                return true;
+        return false;
+    }
+
+    public bool OpenNearestWarpGate()
+    {
+        if (!_worldReady || _self == null || _selfDead) return false;
+        WarpGate? best = null;
+        float bestDist = WarpGateInteractRange;
+        foreach (var gate in _warpGates)
+        {
+            float d = FlatDistance(_self.Position, gate.Tag.GlobalPosition);
+            if (d <= bestDist) { bestDist = d; best = gate; }
+        }
+        if (best == null) return false;
+        OpenWarpGate(best);
+        return true;
+    }
+
     private void BuildWarpPanel()
     {
         _warpLayer = new CanvasLayer { Layer = 74 };
         AddChild(_warpLayer);
 
-        _warpPanel = new HudWindow("warp", "Warp List", new Vector2(220, 110)) { Visible = false };
+        _warpPanel = new HudWindow("warp", "Warp List") { Visible = false };
         _warpPanel.Closed += CloseWarp;
         _warpLayer.AddChild(_warpPanel);
 
@@ -353,21 +377,28 @@ public partial class World
         CloseWarp();
     }
 
-    private void OnWarpFail(byte result)
+    private void OnWarpFail(byte result, int detail)
     {
         _openGate = null;
-        string reason = result switch
-        {
-            Net.WarpResultLevelTooLow => "Your level is too low to travel there.",
-            Net.WarpResultLevelRangeOnly => "Your level is too high to travel there.",
-            Net.WarpResultNoNationalPoints => "You need national points to travel there.",
-            Net.WarpResultServerFull => "That destination is full.",
-            Net.WarpResultCastleSiege => "The castle siege bars that way.",
-            _ => "The gatekeeper won't send you there.",
-        };
+        string reason = WarpRefusalText(result, detail);
         if (_warpShown) SetWarpStatus(reason, true);
-        else Chat.Info(reason);
+        else CombatNotice(reason);
     }
+
+    private static string WarpRefusalText(byte result, int detail) => result switch
+    {
+        Net.WarpResultLevelTooLow => ItemData.Text(6610, "You need to be at least level %d.").Replace("%d", detail.ToString()),
+        Net.WarpResultCastleSiege => ItemData.Text(6612, "You cannot enter during the Castle Siege War."),
+        Net.WarpResultNoNationalPoints => ItemData.Text(6613, "You cannot enter when you have 0 national points."),
+        Net.WarpResultLevelRangeOnly => ItemData.Text(7657, "Only characters with level 30~50 can enter."),
+        Net.WarpResultNotQualified => ItemData.Text(7659, "You cannot enter because you do not qualify."),
+        Net.WarpResultTradeCooldown => ItemData.Text(6614, "You can't teleport for 2 minutes after trading"),
+        Net.WarpResultServerFull => ItemData.Text(7666, "Arena Server is full to capacity. Please try again later."),
+        Net.WarpResultClanGrade => ItemData.Text(7669, "You cannot enter because your clan grade is too low"),
+        Net.WarpResultSameAddress => ItemData.Text(6621, "Attending event with multiple characters from the same IP, is not allowed."),
+        Net.WarpResultCaptcha => ItemData.Text(6622, "Failed to enter (Reason: Captcha penalty)"),
+        _ => "The gatekeeper won't send you there.",
+    };
 
     private void OnWarpGold(int total)
     {

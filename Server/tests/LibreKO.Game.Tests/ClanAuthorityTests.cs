@@ -129,6 +129,7 @@ public class ClanAuthorityTests : GameTestBase
         var sessionManager = provider.GetRequiredService<SessionManager>();
         var chief = CreatePlayer(sessionManager, 810, "HeroChief", Heroes, ChiefFame);
         var clan = sessionManager.Knights.GetClan(Heroes)!;
+        clan.Flag = (byte)ClanType.Accredited5;
         clan.ClanPointFund = PaintCost;
         var capes = provider.GetRequiredService<IKnightsCapePacketCoordinator>();
 

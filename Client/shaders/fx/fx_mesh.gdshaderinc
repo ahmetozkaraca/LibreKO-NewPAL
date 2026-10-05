@@ -1,13 +1,15 @@
 #include "res://shaders/fx/fx_common.gdshaderinc"
 #include "res://shaders/fx/fx_shape.gdshaderinc"
 
+const float FX_SCALE_STEP = 1.0 / 90.0;
+
 #ifdef FX_LAYERS
-uniform sampler2DArray texture_albedo : source_color, filter_linear, repeat_enable;
+uniform sampler2DArray texture_albedo : filter_linear, repeat_enable;
 varying flat float texture_layer;
 #else
-uniform sampler2D texture_albedo : source_color, filter_linear, repeat_enable;
+uniform sampler2D texture_albedo : filter_linear, repeat_enable;
 #endif
-uniform vec4 albedo : source_color = vec4(1.0);
+uniform vec4 albedo = vec4(1.0);
 uniform bool texture_loop;
 uniform vec3 init_pos;
 uniform vec3 init_vel;
@@ -28,7 +30,7 @@ uniform sampler2D shape_keys : filter_nearest;
 uniform vec3 key_counts;
 uniform vec3 key_rates = vec3(30.0);
 
-varying float fade;
+varying float part_a;
 
 mat3 fx_rot_x(float a) {
 	float c = cos(a), s = sin(a);
@@ -65,7 +67,8 @@ void vertex() {
 	if (key_counts.x > 0.5) s_pos = fx_shape_key(shape_keys, FX_POS_ROW, key_counts.x, key_rates.x, frame).xyz;
 	if (key_counts.y > 0.5) s_rot = fx_shape_key(shape_keys, FX_ROT_ROW, key_counts.y, key_rates.y, frame);
 	if (key_counts.z > 0.5) s_scale = fx_shape_key(shape_keys, FX_SCALE_ROW, key_counts.z, key_rates.z, frame).xyz;
-	vec3 runtime_scale = max(vec3(0.0), unit_scale * fx_scale + scale_vel * t + 0.5 * scale_accel * (t * t));
+	float swell = t * t * (t + FX_SCALE_STEP) / (2.0 * FX_SCALE_STEP);
+	vec3 runtime_scale = max(vec3(0.0), (unit_scale + scale_vel * t + scale_accel * swell) * fx_scale);
 	vec3 spin = rot_vel * t;
 	mat3 orient = fx_rot_y(spin.y) * fx_rot_x(spin.x) * fx_rot_z(spin.z);
 	vec3 eye = INV_VIEW_MATRIX[3].xyz;
@@ -82,13 +85,15 @@ void vertex() {
 	mat3 shape_basis = fx_quat_basis(s_rot) * mat3(vec3(s_scale.x, 0.0, 0.0), vec3(0.0, s_scale.y, 0.0), vec3(0.0, 0.0, s_scale.z));
 	vec3 local = part_basis * (shape_basis * VERTEX) + pos + part_basis * s_pos;
 	vec3 world = (MODEL_MATRIX * vec4(local, 1.0)).xyz;
-	fade = part_alpha(t) * inst_alpha;
+	part_a = part_alpha(t);
+	fx_keep = inst_alpha;
 	if (uv_move) UV += texture_move * t;
 #ifdef FX_LAYERS
 	float tex_frame = texture_fps > 0.0 ? max(0.0, floor(t * texture_fps)) : 0.0;
 	texture_layer = texture_loop ? mod(tex_frame, frame_count) : min(tex_frame, frame_count - 1.0);
 #endif
 	VERTEX = part_shown(t) && inst_alpha > 0.0 ? (VIEW_MATRIX * vec4(world, 1.0)).xyz : fx_hidden_vertex();
+	fx_clip = fx_view_clip(VERTEX, INV_VIEW_MATRIX);
 }
 
 void fragment() {
@@ -97,6 +102,8 @@ void fragment() {
 #else
 	vec4 tex = texture(texture_albedo, UV);
 #endif
-	ALBEDO = tex.rgb * albedo.rgb;
-	ALPHA *= tex.a * albedo.a * fade;
+	vec4 fx_out = fx_shade(tex, albedo * vec4(1.0, 1.0, 1.0, part_a), fx_blend, fx_clip, CAMERA_VISIBLE_LAYERS, FX_DEPTH_TESTED);
+	if (fx_out.a < 0.0) discard;
+	ALBEDO = fx_out.rgb * fx_keep;
+	ALPHA = fx_out.a * fx_keep;
 }

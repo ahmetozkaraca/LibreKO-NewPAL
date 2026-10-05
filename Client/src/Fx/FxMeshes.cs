@@ -9,6 +9,7 @@ internal static class FxMeshes
     private const int GroundFanRings = 4;
     private const float MirroredUvEdge = 0.98f;
     private const float MirroredUvSpan = 0.96f;
+    private const int TriangleCorners = 3;
 
     private static ArrayMesh? _quad;
     private static readonly Dictionary<bool, ArrayMesh> Fans = new();
@@ -75,10 +76,18 @@ internal static class FxMeshes
         var arrays = NewArrays();
         arrays[(int)Mesh.ArrayType.Vertex] = surface.Vertices;
         arrays[(int)Mesh.ArrayType.TexUV] = surface.Uvs;
-        arrays[(int)Mesh.ArrayType.Index] = surface.Indices;
+        arrays[(int)Mesh.ArrayType.Index] = Rewound(surface.Indices);
         var mesh = Build(arrays);
         Surfaces[(shape, index)] = mesh;
         return mesh;
+    }
+
+    private static int[] Rewound(int[] indices)
+    {
+        var wound = (int[])indices.Clone();
+        for (int i = 0; i + TriangleCorners - 1 < wound.Length; i += TriangleCorners)
+            (wound[i + 1], wound[i + 2]) = (wound[i + 2], wound[i + 1]);
+        return wound;
     }
 
     internal static Vector2 GroundUv(float x, float z, bool mirroredQuarter)

@@ -168,12 +168,12 @@ namespace LibreKO.Common.Migrations
                     b.Property<byte>("Fame")
                         .HasColumnType("tinyint unsigned");
 
-                    b.Property<DateTime?>("GenieExpiry")
-                        .HasColumnType("datetime(6)");
-
                     b.Property<byte[]>("GenieOptions")
                         .IsRequired()
                         .HasColumnType("longblob");
+
+                    b.Property<double>("GenieRemainingSeconds")
+                        .HasColumnType("double");
 
                     b.Property<int>("Hair")
                         .HasColumnType("int");
@@ -234,18 +234,6 @@ namespace LibreKO.Common.Migrations
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("varchar(50)");
-
-                    b.Property<long>("PetExp")
-                        .HasColumnType("bigint");
-
-                    b.Property<int>("PetItemId")
-                        .HasColumnType("int");
-
-                    b.Property<byte>("PetLevel")
-                        .HasColumnType("tinyint unsigned");
-
-                    b.Property<short>("PetSatisfaction")
-                        .HasColumnType("smallint");
 
                     b.Property<int>("PlayMinutes")
                         .HasColumnType("int");
@@ -576,6 +564,81 @@ namespace LibreKO.Common.Migrations
                     b.ToTable("AttendanceRewards", (string)null);
                 });
 
+            modelBuilder.Entity("LibreKO.Common.Domain.Entities.GameData.BotMerchantData", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BotName")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<short>("Class")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<short>("Direction")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("EquipmentJson")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
+                    b.Property<byte>("Face")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<byte>("Hair")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("ItemsJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("varchar(4000)");
+
+                    b.Property<byte>("Level")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<byte>("MerchantType")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<byte>("Nation")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<byte>("Race")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<string>("StallTitle")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<float>("X")
+                        .HasColumnType("float");
+
+                    b.Property<float>("Y")
+                        .HasColumnType("float");
+
+                    b.Property<float>("Z")
+                        .HasColumnType("float");
+
+                    b.Property<byte>("ZoneId")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("BotMerchants", (string)null);
+                });
+
             modelBuilder.Entity("LibreKO.Common.Domain.Entities.GameData.CoefficientData", b =>
                 {
                     b.Property<short>("ClassId")
@@ -644,6 +707,9 @@ namespace LibreKO.Common.Migrations
 
                     b.Property<byte>("MaxLevel")
                         .HasColumnType("tinyint unsigned");
+
+                    b.Property<int>("MaxWinners")
+                        .HasColumnType("int");
 
                     b.Property<byte>("MinLevel")
                         .HasColumnType("tinyint unsigned");
@@ -1748,6 +1814,12 @@ namespace LibreKO.Common.Migrations
                     b.Property<short>("Range")
                         .HasColumnType("smallint");
 
+                    b.Property<int>("RequiredBuffSkill")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("RequiredBuffType")
+                        .HasColumnType("tinyint unsigned");
+
                     b.HasKey("Id");
 
                     b.ToTable("MagicType1", (string)null);
@@ -2414,6 +2486,61 @@ namespace LibreKO.Common.Migrations
                     b.ToTable("NpcPositions", (string)null);
                 });
 
+            modelBuilder.Entity("LibreKO.Common.Domain.Entities.GameData.PetLevelData", b =>
+                {
+                    b.Property<byte>("Level")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<short>("Attack")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("Defence")
+                        .HasColumnType("smallint");
+
+                    b.Property<long>("Exp")
+                        .HasColumnType("bigint");
+
+                    b.Property<short>("MaxHp")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("MaxMp")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte>("Resist")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.HasKey("Level");
+
+                    b.ToTable("PetLevels", (string)null);
+                });
+
+            modelBuilder.Entity("LibreKO.Common.Domain.Entities.GameData.PetTransformData", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Material")
+                        .HasColumnType("int");
+
+                    b.Property<short>("ModelId")
+                        .HasColumnType("smallint");
+
+                    b.Property<int>("Result")
+                        .HasColumnType("int");
+
+                    b.Property<short>("Size")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("Weight")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Material");
+
+                    b.ToTable("PetTransforms", (string)null);
+                });
+
             modelBuilder.Entity("LibreKO.Common.Domain.Entities.GameData.PremiumItemData", b =>
                 {
                     b.Property<byte>("Type")
@@ -2921,6 +3048,111 @@ namespace LibreKO.Common.Migrations
                     b.ToTable("StartPositions", (string)null);
                 });
 
+            modelBuilder.Entity("LibreKO.Common.Domain.Entities.GameData.TempleEventRewardData", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Event")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<int>("ExpPercent")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ItemCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LoyaltyPoints")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("MaxLevel")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<byte>("MinLevel")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<byte>("Outcome")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Event", "Outcome");
+
+                    b.ToTable("TempleEventRewards", (string)null);
+                });
+
+            modelBuilder.Entity("LibreKO.Common.Domain.Entities.GameData.TempleEventScheduleData", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("CountdownMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint unsigned")
+                        .HasDefaultValue((byte)10);
+
+                    b.Property<int?>("Day")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("Event")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<byte>("Hour")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<byte>("MaxLevel")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint unsigned")
+                        .HasDefaultValue((byte)83);
+
+                    b.Property<byte>("MinLevel")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint unsigned")
+                        .HasDefaultValue((byte)20);
+
+                    b.Property<byte>("Minute")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Event");
+
+                    b.ToTable("TempleEventSchedules", (string)null);
+                });
+
+            modelBuilder.Entity("LibreKO.Common.Domain.Entities.GameData.UserBotData", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(21)
+                        .HasColumnType("varchar(21)");
+
+                    b.Property<byte>("Nation")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("UserBots", (string)null);
+                });
+
             modelBuilder.Entity("LibreKO.Common.Domain.Entities.GameData.WarpData", b =>
                 {
                     b.Property<int>("WarpId")
@@ -3139,6 +3371,10 @@ namespace LibreKO.Common.Migrations
                         .HasColumnType("int")
                         .HasColumnName("ClanPointFund");
 
+                    b.Property<byte>("ClanPointMethod")
+                        .HasColumnType("tinyint unsigned")
+                        .HasColumnName("ClanPointMethod");
+
                     b.Property<int>("ClanWarehouseGold")
                         .HasColumnType("int")
                         .HasColumnName("ClanWarehouseGold");
@@ -3154,7 +3390,7 @@ namespace LibreKO.Common.Migrations
 
                     b.Property<byte>("Grade")
                         .HasColumnType("tinyint unsigned")
-                        .HasColumnName("Ranking");
+                        .HasColumnName("Grade");
 
                     b.Property<byte[]>("MarkData")
                         .IsRequired()
@@ -3191,6 +3427,10 @@ namespace LibreKO.Common.Migrations
 
                     b.Property<DateTime?>("PremiumExpiry")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<byte>("Ranking")
+                        .HasColumnType("tinyint unsigned")
+                        .HasColumnName("Ranking");
 
                     b.HasKey("Id");
 
@@ -3384,6 +3624,58 @@ namespace LibreKO.Common.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Patches", (string)null);
+                });
+
+            modelBuilder.Entity("LibreKO.Common.Domain.Entities.Pet", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<byte>("Class")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<long>("Exp")
+                        .HasColumnType("bigint");
+
+                    b.Property<short>("Hp")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte[]>("Items")
+                        .IsRequired()
+                        .HasColumnType("longblob");
+
+                    b.Property<byte>("Level")
+                        .HasColumnType("tinyint unsigned");
+
+                    b.Property<short>("ModelId")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("Mp")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("varchar(15)");
+
+                    b.Property<short>("Satisfaction")
+                        .HasColumnType("smallint");
+
+                    b.Property<short>("Size")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Pets", (string)null);
                 });
 
             modelBuilder.Entity("LibreKO.Common.Domain.Entities.RouletteSpin", b =>

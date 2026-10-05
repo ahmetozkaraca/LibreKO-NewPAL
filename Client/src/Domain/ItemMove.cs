@@ -13,8 +13,10 @@ public static class ItemMove
     public const byte InventoryToMagicBag = 9;
     public const byte MagicBagToInventory = 10;
     public const byte MagicBagToMagicBag = 11;
-    public const byte InventoryToBagSlot = 12;
-    public const byte BagSlotToInventory = 13;
+    public const byte InventoryToPet = 12;
+    public const byte PetToInventory = 13;
+    public const byte InventoryToBagSlot = 14;
+    public const byte BagSlotToInventory = 15;
 
     public const byte MoveRequest = 1;
     public const byte ArrangeRequest = 2;
@@ -22,6 +24,8 @@ public static class ItemMove
     public const byte None = 0;
 
     public enum Region { Equip, Grid, Cospre, BagSlot, MagicBag }
+
+    public static bool IsCarried(int abs) => RegionOf(abs) is Region.Grid or Region.MagicBag;
 
     public static Region RegionOf(int abs)
     {
@@ -56,4 +60,14 @@ public static class ItemMove
         (Region.MagicBag, Region.MagicBag) => MagicBagToMagicBag,
         _ => None,
     };
+
+    public static bool Merges(byte direction, ItemSlot source, ItemSlot destination, int countable) =>
+        direction is InventoryToInventory or InventoryToMagicBag or MagicBagToInventory or MagicBagToMagicBag
+        && countable > 0
+        && !source.IsEmpty
+        && destination.ItemId == source.ItemId
+        && destination.Flag == source.Flag
+        && !source.IsLinked
+        && !destination.IsLinked
+        && source.Count + destination.Count <= Inventory.StackMax;
 }

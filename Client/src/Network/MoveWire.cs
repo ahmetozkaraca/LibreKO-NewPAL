@@ -3,6 +3,8 @@
 public static class MoveWire
 {
     public const byte EchoFinish = 0;
+    public const byte EchoStart = 1;
+    public const byte EchoMove = 3;
     public const int PlayerEntryBytes =
         sizeof(int) + sizeof(ushort) + sizeof(ushort) + sizeof(ushort) + sizeof(short) + sizeof(byte);
     public const int NpcEntryBytes =

@@ -13,12 +13,12 @@ namespace LibreKO.Game.Tests;
 public class GenieSystemTests
 {
     [Fact]
-    public void StartAnnouncesTheRemainingMinutesAndFlagsTheCharacterActive()
+    public async Task StartAnnouncesTheRemainingMinutesAndFlagsTheCharacterActive()
     {
         var (coordinator, session, client) = Create();
-        session.GenieExpiry = DateTime.UtcNow.AddMinutes(90);
+        session.GenieTime.Load(90 * 60);
 
-        coordinator.StartAsync(session).GetAwaiter().GetResult();
+        await coordinator.StartAsync(session);
 
         session.GenieActive.Should().BeTrue();
         var start = Sent(client, 0);
@@ -30,11 +30,11 @@ public class GenieSystemTests
     }
 
     [Fact]
-    public void StartingWithNoTimeLeftStopsInsteadOfStarting()
+    public async Task StartingWithNoTimeLeftStopsInsteadOfStarting()
     {
         var (coordinator, session, client) = Create();
 
-        coordinator.StartAsync(session).GetAwaiter().GetResult();
+        await coordinator.StartAsync(session);
 
         session.GenieActive.Should().BeFalse();
         var stop = Sent(client, 0);
@@ -74,7 +74,7 @@ public class GenieSystemTests
     }
 
     [Fact]
-    public void SavedOptionsSurviveTheRoundTripToTheCharacter()
+    public async Task SavedOptionsSurviveTheRoundTripToTheCharacter()
     {
         var (coordinator, session, _) = Create();
         var save = new Packet(GameOpcodes.GS_GENIE_SYSTEM);
@@ -84,7 +84,7 @@ public class GenieSystemTests
         save.WriteByte(9);
         save.ResetOffset();
 
-        coordinator.HandleAsync(session.Client, save).GetAwaiter().GetResult();
+        await coordinator.HandleAsync(session.Client, save);
 
         session.GenieOptions.Length.Should().Be(GenieSystemPacketWriter.OptionBytes);
         session.GenieOptions[0].Should().Be(7);
@@ -98,58 +98,125 @@ public class GenieSystemTests
     [Fact]
     public void RemainingMinutesNeverRoundDownToNothingWhileTimeIsLeft()
     {
-        Character.RemainingGenieMinutes(null).Should().Be(0);
-        Character.RemainingGenieMinutes(DateTime.UtcNow.AddMinutes(-1)).Should().Be(0);
-        Character.RemainingGenieMinutes(DateTime.UtcNow.AddSeconds(20)).Should().Be(1);
-        Character.RemainingGenieMinutes(DateTime.UtcNow.AddMinutes(120)).Should().Be(120);
+        new Character().GenieMinutes.Should().Be(0);
+        new Character { GenieRemainingSeconds = -1 * 60 }.GenieMinutes.Should().Be(0);
+        new Character { GenieRemainingSeconds = 20 * 1 }.GenieMinutes.Should().Be(1);
+        new Character { GenieRemainingSeconds = 120 * 60 }.GenieMinutes.Should().Be(120);
     }
 
     [Fact]
-    public void AnActionIsRelayedToTheHandlerThePlayersOwnPacketWouldReach()
+    public async Task AnActionIsRelayedToTheHandlerThePlayersOwnPacketWouldReach()
     {
         var combat = Substitute.For<ICombatPacketCoordinator>();
         var (coordinator, session, _) = Create(combat: combat);
-        session.GenieExpiry = DateTime.UtcNow.AddMinutes(30);
+        session.GenieTime.Load(30 * 60);
+        session.GenieActive = true;
 
-        coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.MainAttack))
-            .GetAwaiter().GetResult();
+        await coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.MainAttack));
 
-        combat.Received(1).HandleAttackAsync(session.Client, Arg.Any<Packet>());
+        await combat.Received(1).HandleAttackAsync(session.Client, Arg.Any<Packet>());
     }
 
     [Fact]
-    public void WithNoTimeLeftTheActionIsRefusedAndTheGenieIsStopped()
+    public async Task WithNoTimeLeftTheActionIsRefusedAndTheGenieIsStopped()
     {
         var combat = Substitute.For<ICombatPacketCoordinator>();
         var (coordinator, session, client) = Create(combat: combat);
 
-        coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.MainAttack))
-            .GetAwaiter().GetResult();
+        await coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.MainAttack));
 
-        combat.DidNotReceive().HandleAttackAsync(Arg.Any<IClient>(), Arg.Any<Packet>());
+        await combat.DidNotReceive().HandleAttackAsync(Arg.Any<IClient>(), Arg.Any<Packet>());
         var stop = Sent(client, 0);
         stop.ReadByte().Should().Be(GenieSystemPacketWriter.InfoRequest);
         stop.ReadByte().Should().Be(GenieSystemPacketWriter.Stop);
     }
 
     [Fact]
-    public void EachActionReachesItsOwnHandler()
+    public async Task EachActionReachesItsOwnHandler()
     {
         var magic = Substitute.For<IMagicPacketCoordinator>();
         var world = Substitute.For<IWorldPacketCoordinator>();
         var (coordinator, session, _) = Create(magic: magic, world: world);
-        session.GenieExpiry = DateTime.UtcNow.AddMinutes(30);
+        session.GenieTime.Load(30 * 60);
+        session.GenieActive = true;
 
-        coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.Move))
-            .GetAwaiter().GetResult();
-        coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.Rotate))
-            .GetAwaiter().GetResult();
-        coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.Magic))
-            .GetAwaiter().GetResult();
+        await coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.Move));
+        await coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.Rotate));
+        await coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.Magic));
 
-        world.Received(1).HandleMoveAsync(session.Client, Arg.Any<Packet>());
-        world.Received(1).HandleRotateAsync(session.Client, Arg.Any<Packet>());
-        magic.Received(1).HandleAsync(session.Client, Arg.Any<Packet>());
+        await world.Received(1).HandleMoveAsync(session.Client, Arg.Any<Packet>());
+        await world.Received(1).HandleRotateAsync(session.Client, Arg.Any<Packet>());
+        await magic.Received(1).HandleAsync(session.Client, Arg.Any<Packet>());
+    }
+
+    [Fact]
+    public async Task AWrappedMoveSpendsThePlainMoveRateBudget()
+    {
+        var world = Substitute.For<IWorldPacketCoordinator>();
+        var guard = Substitute.For<IPacketGuard>();
+        guard.Admit(Arg.Any<IClient>(), GameOpcodes.GS_MOVE).Returns(false);
+        var (coordinator, session, _) = Create(world: world, guard: guard);
+        session.GenieTime.Load(30 * 60);
+        session.GenieActive = true;
+
+        await coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.Move));
+
+        guard.Received(1).Admit(session.Client, GameOpcodes.GS_MOVE);
+        await world.DidNotReceive().HandleMoveAsync(Arg.Any<IClient>(), Arg.Any<Packet>());
+    }
+
+    [Fact]
+    public async Task InactiveGenieCannotRelayActionsEvenWithRemainingTime()
+    {
+        var combat = Substitute.For<ICombatPacketCoordinator>();
+        var (coordinator, session, _) = Create(combat: combat);
+        session.GenieTime.Load(30 * 60);
+        await coordinator.HandleAsync(session.Client, Action(GenieSystemPacketWriter.MainAttack));
+        await combat.DidNotReceive().HandleAttackAsync(Arg.Any<IClient>(), Arg.Any<Packet>());
+        session.GenieActive.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RepeatedStartAcknowledgesAnAlreadyActiveSession()
+    {
+        var (coordinator, session, client) = Create();
+        session.GenieTime.Load(30 * 60);
+        session.GenieActive = true;
+        await coordinator.StartAsync(session);
+        var packet = Sent(client, 0);
+        packet.ReadByte().Should().Be(GenieSystemPacketWriter.InfoRequest);
+        packet.ReadByte().Should().Be(GenieSystemPacketWriter.Start);
+        packet.ReadUShort().Should().Be(GenieSystemPacketWriter.Acknowledged);
+    }
+
+    [Fact]
+    public async Task DeadCharacterCannotStartGenie()
+    {
+        var (coordinator, session, _) = Create();
+        session.GenieTime.Load(30 * 60);
+        session.Hp = 0;
+        await coordinator.StartAsync(session);
+        session.GenieActive.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task OnlyStartingGenieResumesTheTimerAndStoppingPausesIt()
+    {
+        var (coordinator, session, _) = Create();
+        session.GenieTime.Load(7200);
+        session.GenieTime.IsRunning.Should().BeFalse();
+        await coordinator.StartAsync(session);
+        session.GenieTime.IsRunning.Should().BeTrue();
+        await coordinator.StopAsync(session);
+        session.GenieTime.IsRunning.Should().BeFalse();
+        double saved = session.GenieTime.RemainingSeconds;
+        session.GenieTime.AddSeconds(120);
+        session.GenieTime.IsRunning.Should().BeFalse();
+        session.GenieTime.RemainingSeconds.Should().Be(saved + 120);
+        await coordinator.StartAsync(session);
+        session.GenieTime.IsRunning.Should().BeTrue();
+        session.GenieActive = false;
+        session.GenieTime.IsRunning.Should().BeFalse();
     }
 
     private static Packet Action(byte action)
@@ -175,14 +242,17 @@ public class GenieSystemTests
     private static (GenieSystemPacketCoordinator Coordinator, UserSession Session, IClient Client) Create(
         ICombatPacketCoordinator? combat = null,
         IMagicPacketCoordinator? magic = null,
-        IWorldPacketCoordinator? world = null)
+        IWorldPacketCoordinator? world = null,
+        IPacketGuard? guard = null)
     {
         var client = Substitute.For<IClient>();
         client.Id.Returns(Guid.NewGuid());
         var sessionManager = new SessionManager();
         var session = sessionManager.CreateSession(client, characterId: 1, accountId: 1);
-        var packetGuard = Substitute.For<IPacketGuard>();
-        packetGuard.Admit(Arg.Any<IClient>(), Arg.Any<GameOpcodes>()).Returns(true);
+        var packetGuard = guard ?? Substitute.For<IPacketGuard>();
+        if (guard == null)
+            packetGuard.Admit(Arg.Any<IClient>(), Arg.Any<GameOpcodes>()).Returns(true);
+        session.Hp = 100;
         var coordinator = new GenieSystemPacketCoordinator(
             sessionManager,
             Substitute.For<IMagicItemUsageService>(),
@@ -190,7 +260,8 @@ public class GenieSystemTests
             magic ?? Substitute.For<IMagicPacketCoordinator>(),
             world ?? Substitute.For<IWorldPacketCoordinator>(),
             packetGuard,
-            Substitute.For<ILogger<GenieSystemPacketCoordinator>>());
+            Substitute.For<ILogger<GenieSystemPacketCoordinator>>(),
+            Substitute.For<IGenieHammerService>());
         return (coordinator, session, client);
     }
 }

@@ -10,7 +10,7 @@ public static class ChatChannel
     public const byte Public = 7;
     public const byte WarSystem = 8;
     public const byte GameMaster = 12;
-    public const byte Nation = 13;
+    public const byte Commander = 13;
     public const byte Trade = 14;
     public const byte Alliance = 15;
     public const byte SeekingParty = 19;

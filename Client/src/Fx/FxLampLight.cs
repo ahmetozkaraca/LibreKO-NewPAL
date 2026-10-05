@@ -21,6 +21,7 @@ public partial class FxLampLight : OmniLight3D, IFxCapped
     private const float FadeBegin = 35f;
     private const float FadeLength = 10f;
     private const float MinScale = 0.001f;
+    private const float FadeSeconds = 0.4f;
 
     private static readonly Dictionary<string, Color> Lamps = new()
     {
@@ -33,12 +34,14 @@ public partial class FxLampLight : OmniLight3D, IFxCapped
     private static readonly List<FxLampLight> Live = new();
     private static readonly float[] Flicker = new float[FlickerGroups];
     private static readonly FxCapList Cap = new();
+    private static double _lastTick = double.NaN;
 
     private Node3D _fx = null!;
     private Vector3 _at;
     private int _group;
     private bool _lit;
     private bool _fxVisible;
+    private float _weight;
     private float _lastEnergy = float.NaN;
     private int _capSlot = -1;
 
@@ -46,6 +49,8 @@ public partial class FxLampLight : OmniLight3D, IFxCapped
     Vector3 IFxCapped.CapPosition => _at;
     bool IFxCapped.CapForced => false;
     bool IFxCapped.CapExcluded => !_fxVisible || !IsInstanceValid(_fx);
+
+    internal static int Lit { get; private set; }
 
     public static bool Attach(Node3D fx, string fxName)
     {
@@ -56,7 +61,7 @@ public partial class FxLampLight : OmniLight3D, IFxCapped
         {
             Name = LightName,
             LightColor = warm,
-            LightEnergy = BaseEnergy,
+            LightEnergy = 0f,
             OmniAttenuation = LampAttenuation,
             OmniRange = LampRange * RangeScale * scaleComp,
             LightSpecular = LampSpecular,
@@ -94,18 +99,28 @@ public partial class FxLampLight : OmniLight3D, IFxCapped
     {
         if (_lit == allowed) return;
         _lit = allowed;
-        Visible = allowed;
+        if (allowed) Visible = true;
     }
 
-    internal static void Select(Vector3 eye)
+    internal static void Rank(Vector3 eye)
     {
-        if (Live.Count == 0) return;
+        if (Live.Count == 0)
+        {
+            Lit = 0;
+            return;
+        }
         float reach = FadeBegin + FadeLength;
-        Cap.Select(eye, LitLimit, reach);
+        Cap.Select(eye, Perf.SkipLamps ? 0 : Mathf.Min(LitLimit, Config.LampLightBudget), reach);
+        int lit = 0;
+        foreach (var lamp in Live)
+            if (lamp._lit) lit++;
+        Lit = lit;
     }
 
     internal static void TickAll(double now)
     {
+        float step = double.IsNaN(_lastTick) ? 0f : (float)(now - _lastTick) / FadeSeconds;
+        _lastTick = now;
         if (Live.Count == 0) return;
         float t = (float)now;
         for (int g = 0; g < FlickerGroups; g++)
@@ -117,8 +132,10 @@ public partial class FxLampLight : OmniLight3D, IFxCapped
         }
         foreach (var lamp in Live)
         {
-            if (!lamp._lit) continue;
-            float energy = BaseEnergy * Flicker[lamp._group];
+            if (!lamp._lit && lamp._weight <= 0f) continue;
+            lamp._weight = Mathf.MoveToward(lamp._weight, lamp._lit ? 1f : 0f, step);
+            if (lamp._weight <= 0f) lamp.Visible = false;
+            float energy = BaseEnergy * Flicker[lamp._group] * lamp._weight;
             if (energy == lamp._lastEnergy) continue;
             lamp._lastEnergy = energy;
             lamp.LightEnergy = energy;

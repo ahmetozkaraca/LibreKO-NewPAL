@@ -55,7 +55,7 @@ public static class WeaponBones
 
     public static int For(IReadOnlyList<string> names, IReadOnlyList<int> parents, WeaponHand hand)
     {
-        if (hand == WeaponHand.Shield) return Find(names, LeftForearm);
+        if (hand == WeaponHand.Shield && Find(names, LeftForearm) is var forearm && forearm != NoBone) return forearm;
 
         int wrist = Find(names, hand == WeaponHand.Right ? RightWrist : LeftWrist);
         if (wrist < 0) return NoBone;

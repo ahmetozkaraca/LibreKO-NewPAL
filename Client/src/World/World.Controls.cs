@@ -1,4 +1,5 @@
 ﻿using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
 
@@ -14,6 +15,8 @@ public partial class World
     private Vector2 _rightPressPos;
     private bool _rightClickPending;
     private const float RightClickSlop = 5f;
+    private const float TargetDragSlop = 5f;
+    private HeldSteer _steerFromTarget;
     private const double TerrainMoveRetargetInterval = 1.0 / 30.0;
     private const double MoveIndicatorLife = 2.0;
     private const float MoveIndicatorLift = 0.04f;
@@ -37,7 +40,15 @@ public partial class World
         StopAutoAttack();
     }
 
-    private void ToggleRunMode() => _running = !_running;
+    private void ToggleRunMode()
+    {
+        if (HasActiveFragmentOfManes())
+        {
+            CombatNotice("You cannot run while carrying the Fragment of Manes.");
+            return;
+        }
+        _running = !_running;
+    }
 
     private void TargetNearestHostile()
     {
@@ -62,6 +73,7 @@ public partial class World
         {
             bool wasTerrainMove = _terrainMoveHeld;
             _terrainMoveHeld = false;
+            _steerFromTarget.Disarm();
             return wasTerrainMove;
         }
 
@@ -112,12 +124,17 @@ public partial class World
             } mouseButton && !overUi)
         {
             _terrainMoveHeld = false;
+            _steerFromTarget.Disarm();
             if (TryClickLootBox(mouseButton.Position))
                 return true;
-            if (!TryPickAt(mouseButton.Position)
-                && !TouchControls.Available
-                && TrySetTerrainMoveTarget(mouseButton.Position))
+            if (TryPickAt(mouseButton.Position))
             {
+                if (!TouchControls.Available)
+                    _steerFromTarget.ArmAt(mouseButton.Position.X, mouseButton.Position.Y);
+            }
+            else if (!TouchControls.Available && TrySetTerrainMoveTarget(mouseButton.Position))
+            {
+                _clickMovePressedEdge = true;
                 _terrainMoveHeld = true;
                 _terrainMoveRetargetAccum = 0.0;
             }
@@ -138,6 +155,17 @@ public partial class World
                     OrbitCamera(motion.Relative);
                     handled = true;
                 }
+            }
+
+            if (!_terrainMoveHeld && !overUi
+                && _steerFromTarget.TryStart(Input.IsMouseButtonPressed(MouseButton.Left),
+                    motion.Position.X, motion.Position.Y, TargetDragSlop)
+                && TrySetTerrainMoveTarget(motion.Position))
+            {
+                _clickMovePressedEdge = true;
+                _terrainMoveHeld = true;
+                _terrainMoveRetargetAccum = 0.0;
+                handled = true;
             }
 
             if (_terrainMoveHeld)
@@ -210,6 +238,7 @@ public partial class World
             _hasMoveTarget = false;
             _terrainMoveHeld = false;
             _movePressedEdge = _movePrevMask == MoveKeys.None;
+            _walkPressedEdge = _movePressedEdge;
             _movePrevMask = MoveKeys.Forward;
             _walkKeyHeld = false;
             _moveInputHeld = true;
@@ -226,7 +255,8 @@ public partial class World
         bool keyboardControl = moveForward || moveBackward || turnLeft || turnRight;
 
         var moveMask = MotorRules.Mask(moveForward, moveBackward, turnLeft, turnRight);
-        _movePressedEdge = MotorRules.PressedEdge(moveMask, _movePrevMask);
+        _movePressedEdge = MoveInput.AnyKeyPressed(_movePrevMask, moveMask);
+        _walkPressedEdge = MoveInput.WalkKeyPressed(_movePrevMask, moveMask);
         _walkKeyHeld = MotorRules.WalkHeld(moveMask);
         _moveInputHeld = keyboardControl;
         _movePrevMask = moveMask;

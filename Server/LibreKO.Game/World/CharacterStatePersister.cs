@@ -30,6 +30,7 @@ public interface ICharacterStatePersister
 public class CharacterStatePersister(
     IServiceScopeFactory scopeFactory,
     IUserSessionCharacterMapper mapper,
+    IPetService petService,
     ILogger<CharacterStatePersister> logger) : ICharacterStatePersister
 {
     private const int MaxConcurrentRequestedSaves = 8;
@@ -98,12 +99,13 @@ public class CharacterStatePersister(
             return false;
 
         await db.SaveChangesAsync(cancellationToken);
+        await petService.SaveAsync(session);
         return true;
     }
 
     private async Task<bool> StageAsync(AppDbContext db, UserSession session, CancellationToken cancellationToken)
     {
-        if (PhantomCrowd.IsPhantom(session))
+        if (PhantomCrowd.IsPhantom(session) || session.IsBot)
             return false;
 
         var character = await db.Characters.FindAsync([session.CharacterId], cancellationToken);

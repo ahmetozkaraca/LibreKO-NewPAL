@@ -98,6 +98,7 @@ public partial class Sky : Node3D
     private bool _pcss;
     private FogShape _fog;
 
+
     public override void _Ready()
     {
         _skyMat = Shaders.Material("sky");
@@ -182,8 +183,25 @@ public partial class Sky : Node3D
         Config.ToneChanged += ApplyTone;
     }
 
+    private bool _shadowsSkipped, _ssaoSkipped;
+
+    private void ApplyBisect()
+    {
+        if (Perf.SkipShadows != _shadowsSkipped)
+        {
+            _shadowsSkipped = Perf.SkipShadows;
+            _sun.ShadowEnabled = Config.Shadows && !_shadowsSkipped;
+        }
+        if (Perf.SkipSsao != _ssaoSkipped && _env != null)
+        {
+            _ssaoSkipped = Perf.SkipSsao;
+            ApplyAmbientOcclusion();
+        }
+    }
+
     private void Simulate(float dt)
     {
+        ApplyBisect();
         _t += dt;
         Wetness = Mathf.MoveToward(Wetness, _wetTarget, dt * SkyCurves.WetnessRate);
         ProcessClouds(dt);
@@ -200,10 +218,19 @@ public partial class Sky : Node3D
         _flash = Mathf.MoveToward(_flash, 0f, dt * SkyCurves.FlashDecayRate);
     }
 
+    private const string DepthPrepassSetting = "rendering/driver/depth_prepass/enable";
+
+    private void ApplyAmbientOcclusion()
+    {
+        bool ssao = Config.Ssao && !Perf.SkipSsao;
+        _env.SsaoEnabled = ssao;
+        ProjectSettings.SetSetting(DepthPrepassSetting, ssao);
+    }
+
     public void ApplyGraphics()
     {
         if (_env == null) return;
-        _env.SsaoEnabled = Config.Ssao;
+        ApplyAmbientOcclusion();
         _env.GlowEnabled = Config.Bloom;
         _env.VolumetricFogEnabled = Config.VolumetricFog;
         CloudsEnabled = Config.Clouds;

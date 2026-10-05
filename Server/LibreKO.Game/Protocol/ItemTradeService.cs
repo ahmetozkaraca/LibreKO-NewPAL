@@ -29,6 +29,7 @@ public class ItemTradeService(
     private const int LoyaltyMerchantSellingGroup = 249000;
     private const int MaxTradeLines = InventoryConstants.HaveMax;
     private const int SaleTypeFull = 1;
+    private const int SaleTypeNoRepair = 2;
     private const int SellPriceDivisor = 6;
     private const int ItemBaseIdStep = 1000;
     private const int PercentBase = 100;
@@ -54,7 +55,7 @@ public class ItemTradeService(
         var itemId = packet.ReadInt();
 
         var npc = sessionManager.Regions.GetNpc(npcId);
-        if (npc == null || !npc.IsAlive || npc.NpcType != NpcData.TypeRepairMerchant
+        if (npc == null || !npc.IsAlive || !RepairsItems(npc)
             || !Reach.CanInteract(session, npc) || ItemTransfer.IsInventoryLocked(session))
         {
             await SendRepairResponseAsync(session, ItemRepairResult.Failed);
@@ -73,7 +74,7 @@ public class ItemTradeService(
         }
 
         var itemData = gameDataService.GetItem(itemId);
-        if (itemData == null || itemData.Duration <= 1)
+        if (itemData == null || itemData.Duration <= 1 || itemData.SellPrice == SaleTypeNoRepair)
         {
             await SendRepairResponseAsync(session, ItemRepairResult.Failed);
             return;
@@ -163,7 +164,7 @@ public class ItemTradeService(
             return;
         }
 
-        var outcome = type == TradeBuy ? Buy(session, sellingGroup, entries) : Sell(session, entries);
+        var outcome = type == TradeBuy ? Buy(session, sellingGroup, entries) : Sell(session, sellingGroup, entries);
         if (outcome.Refusal != ItemTradeRefusal.None)
         {
             await SendItemTradeErrorAsync(session, outcome.Refusal);
@@ -190,7 +191,7 @@ public class ItemTradeService(
             }
 
             var itemData = gameDataService.GetItem(entry.ItemId);
-            var unitPrice = itemData == null ? 0 : UnitBuyPrice(itemData, loyaltyMerchant);
+            var unitPrice = itemData?.BuyPrice ?? 0;
             if (itemData == null
                 || unitPrice <= 0
                 || entry.Position >= InventoryConstants.HaveMax
@@ -239,8 +240,11 @@ public class ItemTradeService(
         });
     }
 
-    private TradeOutcome Sell(UserSession session, List<NpcTradeEntry> entries)
+    private TradeOutcome Sell(UserSession session, int sellingGroup, List<NpcTradeEntry> entries)
     {
+        if (sellingGroup == LoyaltyMerchantSellingGroup)
+            return TradeOutcome.Refused(ItemTradeRefusal.CannotTrade);
+
         var lines = new List<(NpcTradeEntry Entry, ItemData Data)>(entries.Count);
         var positions = new HashSet<byte>();
         foreach (var entry in entries)
@@ -288,9 +292,6 @@ public class ItemTradeService(
         && npc.SellingGroup == sellingGroup
         && gameDataService.HasSellingGroup(sellingGroup);
 
-    private static long UnitBuyPrice(ItemData itemData, bool loyaltyMerchant) =>
-        loyaltyMerchant ? itemData.NpBuyPrice : itemData.BuyPrice;
-
     private static ItemStack Purchased(NpcTradeEntry entry, ItemData itemData) =>
         ItemStack.Fresh(entry.ItemId, itemData.Duration, entry.Count);
 
@@ -313,6 +314,9 @@ public class ItemTradeService(
         var baseItem = gameDataService.GetItem(itemData.Num / ItemBaseIdStep * ItemBaseIdStep);
         return baseItem?.SellPrice ?? itemData.SellPrice;
     }
+
+    private static bool RepairsItems(NpcInstance npc) =>
+        npc.NpcType is NpcData.TypeTradeMerchant or NpcData.TypeRepairMerchant;
 
     private static long RepairCost(ItemData itemData, int missingDurability, int discountPercent)
     {

@@ -12,11 +12,20 @@ public partial class World
     private const int PreviewHpPotion = 389015000;
     private const int PreviewMpPotion = 389020000;
     private const int PreviewPotionCount = 63;
+    private const int PreviewMonsterStone = 900144023;
+    private const int PreviewNestTimeLeft = 1786;
+    private const int PreviewNestGraceLeft = 11;
+    private const int PreviewBattleSecondsLeft = 1325;
     private const int PreviewUpgradedWeapon = 156210008;
     private const int PreviewUpgradedResult = 156210009;
     private const int PreviewReverseWeapon = 156211038;
     private const int PreviewUniqueRing = 330620433;
     private const int PreviewKrowazBoots = 208005000;
+    private const int PreviewKrowazTop = 208001000;
+    private const int PreviewNoRepairHelmet = 202013000;
+    private const int PreviewNonStorableTattoo = 810433000;
+    private const int PreviewCompoundRing = 340947000;
+    private const float PreviewScanShare = 0.6f;
     private const int PreviewSealStone = 810890000;
 
     internal Node3D? SelfVisual => _self;
@@ -137,13 +146,13 @@ public partial class World
     internal void AttachCombatLogUiPreviewLayout(Control combatLog, Vector2 position) =>
         AttachCombatLogLayout(combatLog, () => position, persist: false);
 
-    internal Control BuildHotbarUiPreview()
+    internal Control BuildHotbarUiPreview(bool vertical = false, int extraBars = 0)
     {
         SkillData.EnsureLoaded();
         ItemData.EnsureLoaded();
         Inv.EnsureLength(GridStart + GridCount);
         Inv[GridStart] = PreviewItem(PreviewPotion, 12, 1);
-        BuildHotbar();
+        BuildHotbar(vertical, extraBars);
         int filled = 0;
         foreach (var s in SkillData.ForClass(_selfClass != 0 ? _selfClass : 205))
         {
@@ -162,7 +171,9 @@ public partial class World
             if (i is 5 or 6) _hotCells[i].SetCount(i == 5 ? 248 : 0, i == 5);
         }
         _hotCells[HotSlotsPerPage - 1].SetCount(12, true);
-        return DetachPreviewControl(_hotbarBox);
+        var hotbar = DetachPreviewControl(_hotbarBox);
+        HudAnchor.Pin(hotbar, HudAnchor.Spot.BottomCenter);
+        return hotbar;
     }
 
     internal void BuildInventoryTooltipHostUiPreview() => BuildInventoryPanel();
@@ -234,6 +245,14 @@ public partial class World
         return DetachPreviewControl(_mailIconButton);
     }
 
+    internal (Control Store, Control Lottery) BuildTopIconsUiPreview()
+    {
+        TopIconsInit();
+        _lotteryState = new LotteryState { Active = true };
+        RefreshLotteryIcon();
+        return (DetachPreviewControl(_powerUpStoreIcon), DetachPreviewControl(_lotteryIcon));
+    }
+
     internal Control BuildClockUiPreview()
     {
         BuildClockHud();
@@ -283,6 +302,7 @@ public partial class World
 
         BuildStatsPanel();
         BuildFriendsPanel();
+        BuildClanPage();
         RefreshStatsUI();
         _stHeaderName.Text = "Zeus";
         _stHeaderSub.Text = "Rogue";
@@ -342,6 +362,17 @@ public partial class World
         return DetachPreviewControl(_invDelPanel);
     }
 
+    internal Control BuildAdminSpawnUiPreview()
+    {
+        BuildAdminPanelUiPreview("Find");
+        OnAdminSpawnRow(new AdminSpawnRow
+        {
+            CanPersist = true, Index = 7800, NpcId = 31741, Name = "[Trader] Julia", Zone = 21, X = 769, Z = 369, Y = 35.2f,
+            Direction = 90, Count = 1, RespawnSeconds = 3600, SpawnRange = 0, Alive = 1,
+        });
+        return DetachPreviewControl(_admSpawnPanel);
+    }
+
     internal Control BuildAdminPanelUiPreview(string tab, string itemQuery = "raptor")
     {
         ItemData.EnsureLoaded();
@@ -358,6 +389,7 @@ public partial class World
             StatPoints = 12,
             MaxHp = 3_284, MaxMp = 812, Ap = 517, Ac = 936,
             Gold = 1_180_000,
+            Loyalty = 18_450,
             SkillPoints = new byte[] { 6, 0, 0, 0, 0, 63, 42, 21, 0 },
             ClassOptions = new[] { 101, 106 },
         };
@@ -372,6 +404,17 @@ public partial class World
                 new AdminCollectionRace { Id = 2, Name = "Moradon Apple Harvest", ZoneId = 21, MinLevel = 1, MaxLevel = 35, DurationMinutes = 60, AutoStart = true, Schedule = "Mon 11:00, Thu 16:00", Objectives = "15 x Apples of Moradon, 5 x Teeth of Bandicoot, 5 x Silk bundle" },
                 new AdminCollectionRace { Id = 5, Name = "Wolves of Moradon", ZoneId = 21, MinLevel = 1, MaxLevel = 83, DurationMinutes = 60, AutoStart = true, Schedule = "Daily 12:00", Objectives = "15 x Werewolf, 10 x Dark Eyes, 10 x Dire Wolf" },
                 new AdminCollectionRace { Id = 21, Name = "Ronark Apostles of Flame", ZoneId = 71, MinLevel = 61, MaxLevel = 70, DurationMinutes = 60, AutoStart = false, Schedule = "manual", Objectives = "15 x Apostle of Flame, 10 x Doom Soldier, 10 x Troll, 2 enemy players" },
+            ]);
+        }
+        if (tab == "Find")
+        {
+            _admFindQuery.Text = "julia";
+            _admFindLastQuery = "julia";
+            OnAdminFind(Net.AdminFindNpcs, 3,
+            [
+                new AdminFindHit { Id = 31741, SpawnRow = 7800, Name = "[Trader] Julia", Level = 80, Zone = 21, X = 769, Z = 369 },
+                new AdminFindHit { Id = 29235, SpawnRow = 3125, Name = "[VIP Manager] Juliane", Level = 80, Zone = 21, X = 797, Z = 546 },
+                new AdminFindHit { Id = 32558, SpawnRow = 7554, Name = "[Analyst] Julius", Level = 80, Zone = 71, X = 605, Z = 890 },
             ]);
         }
         if (tab == "Items")
@@ -477,6 +520,22 @@ public partial class World
         return DetachPreviewControl(_upgradePanel);
     }
 
+    internal Control BuildRepairUiPreview()
+    {
+        ItemData.EnsureLoaded();
+        Sheet.SeedWealth(gold: 1_180_000, np: 2_450);
+        Inv.EnsureLength(GridStart + GridCount);
+        Inv[GridStart] = PreviewItem(PreviewUpgradedWeapon, 1, 1_100);
+        Inv[GridStart + 1] = PreviewItem(PreviewKrowazTop, 1, 8_200);
+        Inv[GridStart + 2] = PreviewItem(PreviewKrowazBoots, 1, 15_900);
+        Inv[GridStart + 3] = PreviewItem(PreviewNoRepairHelmet, 1, 3_000);
+        BuildInventoryPanel();
+        BuildRepairPanel();
+        _vendorNpcName = "[Blacksmith] Hepa";
+        OpenRepair();
+        return DetachPreviewControl(_repairPanel);
+    }
+
     internal Control BuildWarehouseUiPreview()
     {
         ItemData.EnsureLoaded();
@@ -485,6 +544,7 @@ public partial class World
         Inv[GridStart] = PreviewItem(PreviewUpgradedWeapon, 1, 7000);
         Inv[GridStart + 1] = PreviewItem(PreviewPotion, 24, 1);
         Inv[GridStart + 2] = PreviewItem(UpgradeScrollHighBlessed, 3, 1);
+        Inv[GridStart + 3] = PreviewItem(PreviewNonStorableTattoo, 1, 1);
         BuildInventoryPanel();
         BuildWarehousePanel();
         _whShown = true;
@@ -493,16 +553,34 @@ public partial class World
         _warehouse[0] = PreviewItem(PreviewReverseWeapon, 1, 6200);
         _warehouse[1] = PreviewItem(PreviewUniqueRing, 1, 1);
         _warehouse[2] = PreviewItem(PreviewUpgradedResult, 1, 7000);
-        _warehouse[3] = PreviewItem(TrinaPiece, 12, 1);
+        _warehouse[3] = PreviewItem(PreviewPotion, 40, 1);
+        _warehouse[30] = PreviewItem(PreviewUpgradedWeapon, 1, 7000);
+        _warehouse[60] = PreviewItem(TrinaPiece, 12, 1);
         RefreshWarehouse();
+        _whStatus.Status($"Stored {WhItemLine(PreviewPotion, 10)}.", bad: false);
         return DetachPreviewControl(_whPanel);
+    }
+
+    internal string SetWarehouseSearchUiPreview(string query)
+    {
+        _whSearch.Text = query;
+        RefreshWarehouse();
+        return $"search={query} hits={_whHits.Count}";
+    }
+
+    internal QuantityPrompt OpenWarehouseAmountUiPreview()
+    {
+        DepositSlot(GridStart + 1, -1);
+        RemoveChild(_whAmount);
+        foreach (var node in _whAmount.GetChildren())
+            if (node is Control control) control.Theme = HudTheme.Shared;
+        return _whAmount;
     }
 
     internal Control? HoverWarehouseCellUiPreview(bool bag, int index)
     {
-        var cells = bag ? _whBagCells : _whCells;
-        if (index < 0 || index >= cells.Length) return null;
-        cells[index].EmitSignal(Control.SignalName.MouseEntered);
+        if (index < 0 || index >= _whCells.Length) return null;
+        _whCells[index].EmitSignal(Control.SignalName.MouseEntered);
         return _itemTipPanel.Visible ? DetachPreviewControl(_itemTipPanel) : null;
     }
 
@@ -525,6 +603,62 @@ public partial class World
             Durability = (short)Mathf.Min(durability, short.MaxValue),
         });
         return DetachPreviewControl(_itemTipPanel);
+    }
+
+    internal Control BuildAnvilChoiceUiPreview()
+    {
+        QuestText.EnsureLoaded();
+        BuildNpcDialog();
+        ShowAnvilChoice();
+        return DetachPreviewControl(_npcPanel);
+    }
+
+    internal Control BuildAnvilAccessoryUiPreview()
+    {
+        ItemData.EnsureLoaded();
+        Sheet.SeedWealth(gold: 1_180_000, np: 2_450);
+        Inv.EnsureLength(GridStart + GridCount);
+        Inv[GridStart] = PreviewItem(PreviewCompoundRing, 1, 1);
+        Inv[GridStart + 1] = PreviewItem(PreviewCompoundRing, 1, 1);
+        Inv[GridStart + 2] = PreviewItem(PreviewCompoundRing, 1, 1);
+        Inv[GridStart + 3] = PreviewItem(AccessoryCompoundScrollFirst, 4, 1);
+        Inv[GridStart + 4] = PreviewItem(PreviewUpgradedWeapon, 1, 7000);
+        BuildUpgradePanel();
+        _upgradeAnvilId = 1;
+        _anvilTabs.Select((int)AnvilBench.Accessory, notify: false);
+        SetAnvilBench(AnvilBench.Accessory);
+        _upgradeShown = true;
+        _upgradePanel.Visible = true;
+        PlaceUpgradeItem(GridStart);
+        PlaceUpgradeItem(GridStart + 1);
+        PlaceUpgradeItem(GridStart + 3);
+        PlaceUpgradeItem(GridStart + 4);
+        Callable.From(HoldBenchHeight).CallDeferred();
+        return DetachPreviewControl(_upgradePanel);
+    }
+
+    internal Control BuildAnvilScanUiPreview()
+    {
+        var panel = BuildUpgradeUiPreview();
+        _upgradeSession.Sent();
+        SetAnvilStrip(_anvilStrip.Title.Text, "Upgrade in progress...", UiTheme.TextLo);
+        _anvilLids.Visible = true;
+        _anvilLidTop.AnchorBottom = 0.5f;
+        _anvilLidBottom.AnchorTop = 0.5f;
+        _anvilSeam.AnchorRight = PreviewScanShare;
+        RefreshUpgradeActions();
+        return panel;
+    }
+
+    internal Control BuildAnvilOutcomeUiPreview(bool succeeded)
+    {
+        var panel = BuildUpgradeUiPreview();
+        _upgradeSession.Sent();
+        _upgradeSession.Answered();
+        ApplyUpgradeResult(new UpgradeResult(2, UpgradeTypeNormal,
+            succeeded ? UpgradeResultSucceeded : UpgradeResultFailed,
+            new[] { new UpgradeSlotResult(succeeded ? PreviewUpgradedResult : 0, 0) }), onBench: true);
+        return panel;
     }
 
     internal Control BuildNpcServiceChoiceUiPreview()
@@ -616,21 +750,33 @@ public partial class World
         return list;
     }
 
+    private static MyClanInfo PreviewClan(bool asChief, byte flag = ClanTypes.Accredited5) => new()
+    {
+        InClan = true, ClanId = 1, Name = "Olympus", Flag = flag, Fame = asChief ? ClanRanks.Chief : ClanRanks.Trainee,
+        Grade = 2, Ranking = 3, PointFund = 5_000_000, Notice = "Siege practice tonight. Bring repair scrolls.",
+        Online = 3, MaxMembers = ClanTypes.MaxMembers,
+    };
+
+    private static System.Collections.Generic.List<ClanMember> PreviewClanMembers() => new()
+    {
+        new() { Name = "Zeus", Fame = ClanRanks.Chief, Level = 61, Class = 207, IsOnline = true, Memo = "" },
+        new() { Name = "Hera", Fame = ClanRanks.ViceChief, Level = 72, Class = 202, IsOnline = true, Memo = "" },
+        new() { Name = "Ares", Fame = ClanRanks.Trainee, Level = 72, Class = 201, IsOnline = false, Memo = "", HoursSinceLogin = 187 * 24 },
+        new() { Name = "Athena", Fame = ClanRanks.Trainee, Level = 72, Class = 204, IsOnline = true, Memo = "" },
+        new() { Name = "Tester10", Fame = ClanRanks.Trainee, Level = 31, Class = 205, IsOnline = false, Memo = "", HoursSinceLogin = 5 },
+    };
+
     internal Control BuildCapeUiPreview(bool asChief = true, int select = -1)
     {
         var me = Net.I.LastEnter;
         me.Name = asChief ? "Zeus" : "Tester10";
         Net.I.SeedPreviewEnter(me);
+        Net.I.SeedPreviewClan(PreviewClan(asChief));
 
         CapeInit();
         _capePanel.Visible = true;
         _capeShown = true;
 
-        OnCapeMyClan(new MyClanInfo
-        {
-            InClan = true, ClanId = 1, Name = "Olympus", Flag = 3, Members = 5,
-            Chief = "Zeus", Grade = 1, Points = 800_000, PointFund = 5_000_000,
-        });
         BuildCapeCatalogue();
         if (select >= 0)
         {
@@ -643,52 +789,45 @@ public partial class World
 
     internal Control BuildClanUiPreview(bool inClan, bool asChief = true, ClanTab tab = ClanTab.Members)
     {
-        ClanInit();
-        _clanPanel.Visible = true;
-        _clanShown = true;
+        var me = Net.I.LastEnter;
+        me.Name = asChief ? "Zeus" : "Tester10";
+        Net.I.SeedPreviewEnter(me);
+        Net.I.SeedPreviewClan(inClan ? PreviewClan(asChief) : new MyClanInfo { Name = "", Notice = "", MaxMembers = ClanTypes.MaxMembers });
+
+        var window = BuildPrimaryWindowUiPreview("Character");
+        ShowCharacterPage(CharacterPage.Clan);
+        _clanLoaded = true;
 
         if (inClan)
         {
-            var me = Net.I.LastEnter;
-            me.Name = asChief ? "Zeus" : "Tester10";
-            Net.I.SeedPreviewEnter(me);
-
-            OnMyClanInfo(new MyClanInfo
+            OnClanMembers(PreviewClanMembers());
+            if (tab == ClanTab.Points)
             {
-                InClan = true, ClanId = 1, Name = "Olympus", Flag = 3, Members = 5,
-                Chief = "Zeus", Grade = 1, Points = 800_000, PointFund = 5_000_000,
-                Notice = "Siege practice tonight. Bring repair scrolls.",
-            });
-            OnClanMembers(new System.Collections.Generic.List<ClanMember>
-            {
-                new() { Name = "Zeus", Fame = 1, Level = 61, Class = 207, IsOnline = true },
-                new() { Name = "Hera", Fame = 2, Level = 72, Class = 202, IsOnline = true },
-                new() { Name = "Ares", Fame = 3, Level = 72, Class = 201, IsOnline = false },
-                new() { Name = "Athena", Fame = 5, Level = 72, Class = 204, IsOnline = true },
-                new() { Name = "Tester10", Fame = 5, Level = 31, Class = 205, IsOnline = true },
-            });
-
-            if (tab == ClanTab.Donations)
-            {
-                ShowClanTab(ClanTab.Donations);
+                ShowClanTab(ClanTab.Points);
                 OnClanDonationList(new System.Collections.Generic.List<(string, int)>
                 {
                     ("Hera", 41_200), ("Zeus", 33_900), ("Ares", 12_050), ("Athena", 800),
                 });
             }
         }
-        else
-        {
-            OnMyClanInfo(new MyClanInfo { InClan = false });
-            OnClanList(new System.Collections.Generic.List<ClanBrowseEntry>
-            {
-                new() { Id = 1, Name = "Olympus", Chief = "Zeus", Members = 5, Flag = 3, Points = 800_000 },
-                new() { Id = 2, Name = "Asgard", Chief = "Odin", Members = 22, Flag = 2, Points = 361_400 },
-                new() { Id = 3, Name = "Avalon", Chief = "Arthur", Members = 8, Flag = 1, Points = 12_000 },
-            });
-        }
 
-        return DetachPreviewControl(_clanPanel);
+        return window;
+    }
+
+    internal Control BuildClanPointsUiPreview(bool asChief = true)
+    {
+        var me = Net.I.LastEnter;
+        me.Name = asChief ? "Zeus" : "Tester10";
+        Net.I.SeedPreviewEnter(me);
+        Sheet.SeedWealth(gold: 1_180_000, np: 12_450);
+        Net.I.SeedPreviewClan(PreviewClan(asChief));
+
+        ClanInit();
+        _clanPointsShown = true;
+        _clanPointsPanel.Visible = true;
+        ApplyClanPointsState();
+        OnClanPointStatus(true, 12_450, 5_000_000);
+        return DetachPreviewControl(_clanPointsPanel);
     }
 
     internal Control BuildWarpUiPreview(bool blocked = false)
@@ -767,7 +906,7 @@ public partial class World
             ? new QuestView(71, 18004, 21, true, true, false, false,
                 QuestViewState.Available, 0, "1st job change",
                 "I have to pay [Grand Merchant] Kaishan for the job change.",
-                "So you want to change jobs? It costs 3,000 coins to register the change with the guild.",
+                "So you want to change jobs? It costs 3,000 gold to register the change with the guild.",
                 new QuestObjectives(71, false, []), [],
                 [
                     new QuestTransfer(true, 1, 0, 3000, 0),
@@ -825,6 +964,34 @@ public partial class World
     {
         ShowQuestProgressToast(quest, objective, done, needed);
         return DetachPreviewControl(_questToastPanel!);
+    }
+
+    internal Control BuildBattleBoardUiPreview(int zone, int karus, int elmo)
+    {
+        BuildBattleEventUi();
+        _battleeventBoard.TooltipText = BattleZoneName(zone);
+        _battleeventBoard.SetScores(karus, elmo);
+        _battleeventRemaining = PreviewBattleSecondsLeft;
+        UpdateBattleTimerLabel();
+        _battleeventBoard.Visible = true;
+        return DetachPreviewControl(_battleeventBoard);
+    }
+
+    internal Control BuildBorderWarUiPreview(int karus, int elmorad, string carrier, byte nation)
+    {
+        _bdwHudLayer = new CanvasLayer();
+        AddChild(_bdwHudLayer);
+        BuildBdwScoreBanner();
+        _bdwScoreBanner.SetScores(karus, elmorad);
+        ShowBdwCarrier(carrier, nation);
+        _bdwScoreBanner.Visible = true;
+        return DetachPreviewControl(_bdwScoreBanner);
+    }
+
+    internal Control BuildNestTimerUiPreview(bool completed)
+    {
+        ShowNestTimer(PreviewMonsterStone, completed ? PreviewNestGraceLeft : PreviewNestTimeLeft, completed);
+        return DetachPreviewControl(_nestTimerPanel!);
     }
 
     internal Control ShowNoticeUiPreview(string text)
@@ -967,6 +1134,8 @@ public partial class World
         return DetachPreviewControl(_mailComposeWindow);
     }
 
+    private const int CollectionRacePreviewWinners = 16;
+
     internal Control BuildCollectionRaceUiPreview(bool completed)
     {
         ItemData.EnsureLoaded();
@@ -975,6 +1144,8 @@ public partial class World
         {
             Name = "Moradon Rookie Roundup",
             RemainingSeconds = 56 * 60,
+            Winners = completed ? 4 : 3,
+            MaxWinners = CollectionRacePreviewWinners,
             Objectives =
             [
                 new CollectionRaceObjective { Kind = CollectionRaceObjectiveKind.Monster, TargetId = 150, Name = "Kecoon", Count = 15, Current = completed ? 15 : 4 },
@@ -1042,7 +1213,7 @@ public partial class World
             dlg.HeaderText = "Choose your reward.";
             dlg.Buttons.Clear();
             dlg.Buttons.Add((0, 0, "1,500,000 experience"));
-            dlg.Buttons.Add((1, 0, "100,000 coins"));
+            dlg.Buttons.Add((1, 0, "100,000 gold"));
             dlg.Buttons.Add((2, 0, "Cancel"));
         }
         OnNpcDialog(dlg);
@@ -1064,29 +1235,118 @@ public partial class World
         return DetachPreviewControl(_vendorPanel);
     }
 
-    internal Control? HoverVendorRowUiPreview(bool sell, int index)
+    internal string SetVendorSearchUiPreview(string query)
     {
-        var rows = (sell ? _vendorSellList : _vendorBuyList).GetChildren();
-        if (index < 0 || index >= rows.Count || rows[index] is not Control row) return null;
-        row.EmitSignal(Control.SignalName.MouseEntered);
+        _vendorSearch.Text = query;
+        OnVendorSearch();
+        return $"search={query} shown={_vendorResults.Count}";
+    }
+
+    internal string SetVendorGroupUiPreview(int group)
+    {
+        OpenVendor(group);
+        return $"group={group} pages={_vendorCatalogue.Pages.Count} items={_vendorCatalogue.Count}";
+    }
+
+    internal Control? HoverVendorCellUiPreview(int index)
+    {
+        if (index < 0 || index >= _vendorCells.Length) return null;
+        _vendorCells[index].EmitSignal(Control.SignalName.MouseEntered);
         return _itemTipPanel.Visible ? DetachPreviewControl(_itemTipPanel) : null;
     }
 
-    internal Control BuildBuyAmountUiPreview()
+    internal QuantityPrompt OpenVendorSellPromptUiPreview()
+    {
+        AskSell(GridStart);
+        return DetachTradePrompt();
+    }
+
+    internal QuantityPrompt OpenVendorBuyPromptUiPreview()
+    {
+        int stackable = System.Linq.Enumerable.FirstOrDefault(_vendorCellIds, id => ItemData.Get(id) is { Countable: not 0 });
+        AskBuy(stackable, -1);
+        return DetachTradePrompt();
+    }
+
+    private QuantityPrompt DetachTradePrompt()
+    {
+        RemoveChild(_tradePrompt);
+        foreach (var node in _tradePrompt.GetChildren())
+            if (node is Control control) control.Theme = HudTheme.Shared;
+        return _tradePrompt;
+    }
+
+    internal Control BuildFamiliarUiPreview(bool summoned)
     {
         ItemData.EnsureLoaded();
-        Sheet.SeedWealth(gold: 1_180_000, np: 2_450);
-        Sheet.SetMaxWeight(4_500);
-        Inv.EnsureLength(GridStart + GridCount);
-        Inv[GridStart] = PreviewItem(811182000, 35, 1);
-        BuildBuyAmountPrompt();
-        var entry = new ItemData.SellEntry { Id = 389013000, Line = 0, List = 0 };
-        OpenBuyAmount(entry, ItemData.Get(entry.Id)!);
-        SetBuyAmount(25);
-        var box = DetachPreviewControl(_buyAmountBox);
-        Callable.From(() => box.Size = box.GetCombinedMinimumSize()).CallDeferred();
-        return box;
+        BuildPetPanel();
+        var sheet = new PetSheet
+        {
+            Index = 1, Name = "Kauly", Class = 101, Level = 12, ExpPercent = 4375,
+            MaxHp = 168, Hp = 131, MaxMp = 190, Mp = 190, Satisfaction = 7240, Attack = 51, Defence = 110,
+            Mode = PetSheet.ModeAttack,
+        };
+        sheet.Items[0] = new ItemSlot { ItemId = PreviewAutomaticLooting, Count = 1, Durability = 1 };
+        ShowPetSheet(summoned ? sheet : null);
+        if (summoned) SetPetStatus("50.00% satisfaction rate increase", false);
+        _petPanel.Visible = true;
+        return DetachPreviewControl(_petPanel);
     }
+
+    internal Control BuildFamiliarHatchUiPreview(bool transform)
+    {
+        ItemData.EnsureLoaded();
+        BuildPetHatchPanel();
+        if (transform)
+        {
+            Net.I.PetItems[PreviewPetIndex] = new PetItemInfo(PreviewPetIndex, "Kauly", 101, 12, 4200, 7300);
+            Inv.ApplySlotUpdate(GridStart + 1, new ItemSlot
+            {
+                ItemId = PreviewKaulItem, Count = 1, Durability = 1, UniqueId = PreviewPetIndex,
+            });
+            Inv.ApplySlotUpdate(GridStart + 4, new ItemSlot { ItemId = PreviewImageChange, Count = 1, Durability = 1 });
+            Inv.ApplySlotUpdate(GridStart + 9, new ItemSlot { ItemId = PreviewEtarothScroll, Count = 1, Durability = 1 });
+        }
+        else
+        {
+            Inv.ApplySlotUpdate(GridStart + 2, new ItemSlot { ItemId = PreviewEggItem, Count = 1, Durability = 1 });
+            Inv.ApplySlotUpdate(GridStart + 6, new ItemSlot { ItemId = PreviewEggItem, Count = 1, Durability = 1 });
+        }
+        OpenPetHatch(PreviewTrainerNpc);
+        _petHatchName.Text = "Kauly";
+        RefreshPetHatchUI();
+        return DetachPreviewControl(_petHatchPanel);
+    }
+
+    internal Control BuildFamiliarBarUiPreview(int page)
+    {
+        ItemData.EnsureLoaded();
+        SkillData.EnsureLoaded();
+        _petBarLayer = new CanvasLayer();
+        AddChild(_petBarLayer);
+        BuildPetBar();
+        var sheet = new PetSheet
+        {
+            Index = 1, Name = "Kauly", Class = 101, Level = 32, MaxHp = 420, Hp = 400, MaxMp = 190, Mp = 150,
+        };
+        Net.I.SeedPreviewPet(sheet);
+        OnPetBarSummoned(sheet);
+        _petBarPage = page;
+        RefreshPetBar();
+        double now = Now();
+        _petSkillReadyAt[PetSkills.DesignatedAttack] = now + 0.6;
+        if (_petBarSkills.Count > 1) _petSkillReadyAt[_petBarSkills[1]] = now + 2.5;
+        PetBarTick(now);
+        return DetachPreviewControl(_petBar);
+    }
+
+    private const int PreviewEggItem = 600001000;
+    private const int PreviewKaulItem = 610001000;
+    private const int PreviewPetIndex = 1;
+    private const int PreviewImageChange = 700017000;
+    private const int PreviewEtarothScroll = 700019001;
+    private const int PreviewAutomaticLooting = 700012000;
+    private const int PreviewTrainerNpc = 13016;
 
     internal Control BuildClassChangeUiPreview()
     {

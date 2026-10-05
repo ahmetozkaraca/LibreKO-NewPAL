@@ -27,5 +27,7 @@ public interface ICharacterRepository
 
     Task<int> GetLoyaltyRank(AccountNation nation, int loyalty);
 
+    Task<IReadOnlyList<int>> GetPlayerIdsByLoyalty(AccountNation nation, int count, bool monthly);
+
     Task<int> ResetDailyLoyaltyAll();
 }

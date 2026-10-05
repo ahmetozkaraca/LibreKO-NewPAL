@@ -37,7 +37,7 @@ public partial class ItemShineLight : OmniLight3D, IFxCapped
     bool IFxCapped.CapForced => _capForced;
     bool IFxCapped.CapExcluded => _forcedFar || !_bodyVisible || !IsInstanceValid(_body);
 
-    public static void Refresh(Node3D body)
+    public static void Refresh(Node3D body, bool shadow = false)
     {
         ItemShineLight? light = null;
         foreach (var child in body.Kids())
@@ -59,7 +59,7 @@ public partial class ItemShineLight : OmniLight3D, IFxCapped
                 LightColor = Warmth,
                 LightSpecular = 0f,
                 LightCullMask = SceneryLayer,
-                ShadowEnabled = false,
+                ShadowCasterMask = SceneryLayer,
                 OmniAttenuation = Attenuation,
                 DistanceFadeEnabled = true,
                 DistanceFadeBegin = FadeBegin,
@@ -68,6 +68,7 @@ public partial class ItemShineLight : OmniLight3D, IFxCapped
             };
             body.AddChild(light);
         }
+        light.ShadowEnabled = shadow && Config.Shadows;
         light._sources.Clear();
         light._sources.AddRange(sources);
     }
@@ -112,7 +113,7 @@ public partial class ItemShineLight : OmniLight3D, IFxCapped
     internal static void Select(Vector3 eye)
     {
         if (Live.Count == 0) return;
-        Cap.Select(eye, LitLimit, float.PositiveInfinity);
+        Cap.Select(eye, Mathf.Min(LitLimit, Config.ShineLightBudget), float.PositiveInfinity);
         foreach (var light in Live)
             if (light._lit) light.Evaluate();
             else light.SetShown(false);
@@ -138,8 +139,10 @@ public partial class ItemShineLight : OmniLight3D, IFxCapped
         foreach (var source in _sources)
         {
             if (!IsInstanceValid(source) || source.IsQueuedForDeletion()
-                || source.GetParent() is not MeshInstance3D mesh || !mesh.IsVisibleInTree()) continue;
-            float alpha = 1f - mesh.Transparency;
+                || source.GetParent() is not MeshInstance3D part) continue;
+            var shown = CharacterMerge.ShownAs(part);
+            if (!shown.IsVisibleInTree()) continue;
+            float alpha = 1f - shown.Transparency;
             if (alpha <= 0f) continue;
             if (_strongest == null || source.Level > _strongest.Level
                 || (source.Level == _strongest.Level && source.PartIndex < _strongest.PartIndex))

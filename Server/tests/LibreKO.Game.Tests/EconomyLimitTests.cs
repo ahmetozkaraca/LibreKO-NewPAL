@@ -63,10 +63,10 @@ public class EconomyLimitTests : EconomyTestBase
     }
 
     [Fact]
-    public async Task KillRewardGoldNeverPassesTheCoinCap()
+    public async Task KillCoinsThatWouldPassTheCoinCapStayInTheLootBox()
     {
         using var provider = CreateProvider(_ => { });
-        var killer = Player(provider, 9302, out _, money: CoinMax - 10);
+        var killer = Player(provider, 9302, out var sent, money: CoinMax - 10);
         var npc = new NpcInstance
         {
             UniqueId = 10_500, NpcId = 750, ZoneId = Zone, X = StandX, Z = StandZ, IsMonster = true, GoldDrop = 1_000,
@@ -75,8 +75,19 @@ public class EconomyLimitTests : EconomyTestBase
         npc.TopDamagerCharId = killer.CharacterId;
 
         await provider.GetRequiredService<ICombatRewardService>().AwardNpcKillAsync(npc, killer);
+        var drop = sent.Single(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_ITEM_DROP);
+        drop.ResetOffset();
+        drop.ReadInt();
+        var bundleId = drop.ReadInt();
+        var packet = new Packet(GameOpcodes.GS_ITEM_GET);
+        packet.WriteInt(bundleId);
+        packet.WriteInt(InventoryConstants.ItemGold);
+        packet.WriteUShort(0);
+        await provider.GetRequiredService<ILootPacketCoordinator>().HandleItemGetAsync(killer.Client, packet);
 
-        killer.Money.Should().Be(CoinMax);
+        killer.Money.Should().Be(CoinMax - 10);
+        provider.GetRequiredService<SessionManager>().Regions.GetBundle(bundleId)!.Items
+            .Should().ContainSingle(item => item.ItemId == InventoryConstants.ItemGold);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
-﻿using LibreKO.Common.Domain.Entities.GameData;
+﻿using Microsoft.Extensions.Hosting;
+using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
@@ -23,8 +24,14 @@ public class AdminPanelPacketCoordinator(
     IUserNotificationService userNotificationService,
     ICombatNotificationService combatNotificationService,
     IZoneTransitionService zoneTransitionService,
+    IWorldMovementService worldMovementService,
+    INpcSpawnRowService spawnRows,
+    INpcSpawnRowStore spawnStore,
+    IHostEnvironment hostEnvironment,
     ICollectionRaceService collectionRaceService,
     IPlayerProgressionService playerProgressionService,
+    ILoyaltyService loyaltyService,
+    IItemGrantService itemGrantService,
     IServiceScopeFactory scopeFactory,
     IOptions<GameServerSettings> settings,
     ILogger<AdminPanelPacketCoordinator> logger) : IAdminPanelPacketCoordinator
@@ -42,6 +49,17 @@ public class AdminPanelPacketCoordinator(
     private const byte ReqSetLevel = 11;
     private const byte ReqSetSkill = 12;
     private const byte ReqSetLook = 13;
+    private const byte ReqFind = 14;
+    private const byte ReqGo = 15;
+    private const byte ReqSpawnRow = 16;
+    private const byte ReqSpawnSet = 17;
+    private const byte ReqSpawnPersist = 18;
+
+    private static readonly HashSet<byte> GameMasterOnlySubs =
+    [
+        ReqCollectionRaces, ReqCollectionRaceStart, ReqCollectionRaceClose,
+        ReqFind, ReqGo, ReqSpawnRow, ReqSpawnSet, ReqSpawnPersist,
+    ];
 
     private const byte KeepProgress = 0;
     private const byte ResetProgress = 1;
@@ -51,6 +69,12 @@ public class AdminPanelPacketCoordinator(
     private const byte AckResult = 0x11;
     private const byte AckGrant = 0x12;
     private const byte AckCollectionRaces = 0x14;
+    private const byte AckFind = 0x15;
+    private const byte AckSpawnRow = 0x16;
+
+    private const int FindRowCap = 200;
+    private const int SpawnCountCeiling = 50;
+    private const int SpawnEditBodySize = 4 + 4 + 4 + 4 + 1 + 2 + 2;
 
     private const byte StatFloor = 1;
     private const byte StatCeiling = 255;
@@ -80,6 +104,14 @@ public class AdminPanelPacketCoordinator(
                 "Admin-panel sub {Sub} refused for non-GM {Name} (character {CharacterId})",
                 sub, session.Name, session.CharacterId);
             await SendStateAsync(session, granted: false);
+            return;
+        }
+
+        if (!session.IsGM && GameMasterOnlySubs.Contains(sub))
+        {
+            logger.LogWarning(
+                "Admin-panel sub {Sub} is GM-only, refused for public-demo grant {Name} (character {CharacterId})",
+                sub, session.Name, session.CharacterId);
             return;
         }
 
@@ -119,6 +151,26 @@ public class AdminPanelPacketCoordinator(
 
             case ReqZone:
                 await HandleZoneAsync(session, packet);
+                break;
+
+            case ReqFind:
+                await HandleFindAsync(session, packet);
+                break;
+
+            case ReqGo:
+                await HandleGoAsync(session, packet);
+                break;
+
+            case ReqSpawnRow:
+                await HandleSpawnRowAsync(session, packet);
+                break;
+
+            case ReqSpawnSet:
+                await HandleSpawnEditAsync(session, packet, persist: false);
+                break;
+
+            case ReqSpawnPersist:
+                await HandleSpawnEditAsync(session, packet, persist: true);
                 break;
 
             case ReqCollectionRaces:
@@ -161,7 +213,7 @@ public class AdminPanelPacketCoordinator(
 
         PersistInBackground(session);
         await SendStateAsync(session, granted: true);
-        await SendResultAsync(session, true, $"Coins {(delta >= 0 ? "+" : "")}{delta:n0} — now {total:n0}.");
+        await SendResultAsync(session, true, $"Gold {(delta >= 0 ? "+" : "")}{delta:n0} — now {total:n0}.");
         logger.LogInformation("GM {Name} adjusted own coins by {Delta} (now {Total})", session.Name, delta, total);
     }
 
@@ -176,6 +228,8 @@ public class AdminPanelPacketCoordinator(
         session.Intelligence = ClampStat(packet.ReadByte());
         session.Magic = ClampStat(packet.ReadByte());
         session.StatPoints = Math.Clamp(packet.ReadShort(), (short)0, StatPointsCeiling);
+        if (packet.RemainingBytes >= sizeof(int))
+            await loyaltyService.SetAsync(session, packet.ReadInt());
 
         Recalculate(session);
         await RefillVitalsAsync(session);
@@ -185,11 +239,11 @@ public class AdminPanelPacketCoordinator(
         await SendStateAsync(session, granted: true);
         await SendResultAsync(session, true,
             $"Stats set — STR {session.Strength} STA {session.Stamina} DEX {session.Dexterity} " +
-            $"INT {session.Intelligence} MP {session.Magic}, {session.StatPoints} free.");
+            $"INT {session.Intelligence} MP {session.Magic}, {session.StatPoints} free, NP {session.Loyalty:n0}.");
         logger.LogInformation(
-            "GM {Name} set own stats: str={Str} sta={Sta} dex={Dex} int={Int} mag={Mag} points={Points}",
+            "GM {Name} set own stats: str={Str} sta={Sta} dex={Dex} int={Int} mag={Mag} points={Points} np={Np}",
             session.Name, session.Strength, session.Stamina, session.Dexterity,
-            session.Intelligence, session.Magic, session.StatPoints);
+            session.Intelligence, session.Magic, session.StatPoints, session.Loyalty);
     }
 
     private async Task HandleGiveItemAsync(UserSession session, Packet packet)
@@ -207,38 +261,15 @@ public class AdminPanelPacketCoordinator(
             return;
         }
 
-        var outcome = session.WithLock(s =>
-        {
-            var slotIndex = s.FindSlotForItem(itemId, gameDataService, (ushort)count);
-            if (slotIndex < 0)
-                return (Placed: false, SlotIndex: 0, ItemId: 0, Count: (ushort)0, Durability: (short)0, IsNew: false);
-
-            var slot = s.Inventory[slotIndex];
-            var isNew = slot.IsEmpty;
-            if (isNew)
-            {
-                slot.ItemId = itemId;
-                slot.Count = 0;
-                slot.Durability = itemData.Duration;
-            }
-            slot.Count = (ushort)Math.Min(GiveCountCeiling, slot.Count + count);
-
-            s.RecalculateStatsWithBuffs(gameDataService);
-            return (Placed: true, SlotIndex: slotIndex, ItemId: slot.ItemId, Count: slot.Count,
-                Durability: slot.Durability, IsNew: isNew);
-        });
-
-        if (!outcome.Placed)
+        var placed = await itemGrantService.GrantAsync(session, itemData, count);
+        if (placed <= 0)
         {
             await SendResultAsync(session, false, "Inventory full.");
             return;
         }
 
-        await userNotificationService.SendStackChangeAsync(
-            session, (byte)outcome.SlotIndex, outcome.ItemId, outcome.Count, outcome.Durability, outcome.IsNew);
-        await userNotificationService.SendWeightChangeAsync(session);
-        await SendResultAsync(session, true, $"Received {itemData.Name} x{count}.");
-        logger.LogInformation("GM {Name} granted self item {ItemId} x{Count}", session.Name, itemId, count);
+        await SendResultAsync(session, true, $"Received {itemData.Name} x{placed}.");
+        logger.LogInformation("GM {Name} granted self item {ItemId} x{Count}", session.Name, itemId, placed);
     }
 
     private async Task HandleSetClassAsync(UserSession session, Packet packet)
@@ -438,6 +469,167 @@ public class AdminPanelPacketCoordinator(
             "GM {Name} used the panel to change zone {From} -> {To}", session.Name, from, target);
     }
 
+    private async Task HandleFindAsync(UserSession session, Packet packet)
+    {
+        if (packet.RemainingBytes < 3)
+            return;
+
+        var kind = packet.ReadByte();
+        var query = packet.ReadUtf8String().Trim();
+        if (query.Length == 0)
+        {
+            await SendResultAsync(session, false, "Type a name or an id to search for.");
+            return;
+        }
+
+        var byId = int.TryParse(query, out var wanted);
+        IEnumerable<AdminPanelPacketWriter.FindRow> rows = kind == AdminPanelPacketWriter.FindPlayers
+            ? sessionManager.GetAll()
+                .Where(s => FindMatches(s.Name, s.CharacterId, query, byId, wanted))
+                .Select(s => new AdminPanelPacketWriter.FindRow(
+                    s.CharacterId, 0, s.Name, s.Level, s.ZoneId, WireCoordinate(s.X), WireCoordinate(s.Z), false, s.IsBot))
+            : sessionManager.Regions.GetAllNpcs()
+                .Where(n => n.Room == 0 && !n.IsDead && n.IsMonster == (kind == AdminPanelPacketWriter.FindMonsters)
+                            && FindMatches(n.Name, n.NpcId, query, byId, wanted))
+                .Select(n => new AdminPanelPacketWriter.FindRow(
+                    n.NpcId, n.SpawnRow, n.Name, n.Level, n.ZoneId, WireCoordinate(n.X), WireCoordinate(n.Z), n.IsMonster, false));
+        var found = rows
+            .OrderBy(r => r.ZoneId)
+            .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.X)
+            .ToList();
+        await session.Client.SendPacket(AdminPanelPacketWriter.FindResults(
+            AckFind, kind, found.Count, found.Take(FindRowCap).ToList()));
+    }
+
+    private static bool FindMatches(string name, int id, string query, bool byId, int wanted) =>
+        (byId && id == wanted) || name.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    private static ushort WireCoordinate(float value) => (ushort)Math.Clamp(value, 0, ushort.MaxValue);
+
+    private static ushort WarpUnits(ushort coordinate) => (ushort)Math.Min(coordinate * 10, ushort.MaxValue);
+
+    private async Task HandleGoAsync(UserSession session, Packet packet)
+    {
+        if (packet.RemainingBytes < 5)
+            return;
+
+        var zone = packet.ReadByte();
+        var x = packet.ReadUShort();
+        var z = packet.ReadUShort();
+        if (!gameDataService.ZoneInfoTable.TryGetValue(zone, out var zoneInfo))
+        {
+            await SendResultAsync(session, false, $"Zone {zone} is not on this server.");
+            return;
+        }
+
+        if (session.IsWarping)
+        {
+            await SendResultAsync(session, false, "A zone change is already under way.");
+            return;
+        }
+
+        var name = string.IsNullOrWhiteSpace(zoneInfo.MapName) ? $"zone {zone}" : zoneInfo.MapName;
+        if (zone == session.ZoneId)
+        {
+            await SendResultAsync(session, true, $"Moving to {x}, {z}.");
+            await worldMovementService.WarpAsync(session, WarpUnits(x), WarpUnits(z));
+            logger.LogInformation("GM {Name} used the panel to warp to {X}, {Z} in zone {Zone}", session.Name, x, z, zone);
+            return;
+        }
+
+        await SendResultAsync(session, true, $"Moving to {name} at {x}, {z}.");
+        await zoneTransitionService.ChangeZoneAsync(session, zone, x, z);
+        logger.LogInformation("GM {Name} used the panel to go to zone {Zone} at {X}, {Z}", session.Name, zone, x, z);
+    }
+
+    private async Task HandleSpawnRowAsync(UserSession session, Packet packet)
+    {
+        if (packet.RemainingBytes < 4)
+            return;
+
+        var index = packet.ReadInt();
+        var row = spawnRows.Find(index);
+        if (row == null)
+        {
+            await SendResultAsync(session, false, $"No spawn row {index}.");
+            return;
+        }
+
+        await SendSpawnRowAsync(session, row);
+    }
+
+    private async Task SendSpawnRowAsync(UserSession session, NpcPosData row)
+    {
+        var name = gameDataService.GetSpawnProto(row)?.Name ?? $"npc {row.NpcId}";
+        var height = sessionManager.Maps?.GetHeight(row.ZoneId, row.LeftX, row.TopZ) ?? 0f;
+        await session.Client.SendPacket(AdminPanelPacketWriter.SpawnRow(AckSpawnRow, new AdminPanelPacketWriter.SpawnRowInfo(
+            CanPersist(row), row.Index, row.NpcId, name, (byte)row.ZoneId, row.ActType < NpcPosData.NpcSpawnActTypeBase,
+            row.LeftX, row.TopZ, (int)MathF.Round(height * 10f), row.Direction, row.NumNPC, row.RegTime, row.SpawnRange,
+            spawnRows.AliveCount(row))));
+    }
+
+    private bool CanPersist(NpcPosData row) =>
+        hostEnvironment.IsDevelopment() && NpcPositionSeedFile.PathFor(hostEnvironment.ContentRootPath, row.ZoneId) != null;
+
+    private async Task HandleSpawnEditAsync(UserSession session, Packet packet, bool persist)
+    {
+        if (packet.RemainingBytes < SpawnEditBodySize)
+            return;
+
+        var index = packet.ReadInt();
+        var x = packet.ReadInt();
+        var z = packet.ReadInt();
+        var direction = packet.ReadInt();
+        var count = packet.ReadByte();
+        var respawn = packet.ReadShort();
+        var range = packet.ReadShort();
+        var row = spawnRows.Find(index);
+        if (row == null)
+        {
+            await SendResultAsync(session, false, $"No spawn row {index}.");
+            return;
+        }
+
+        if (x < 0 || z < 0 || direction < 0 || direction >= 360 || count < 1 || count > SpawnCountCeiling || respawn < 0 || range < 0)
+        {
+            await SendResultAsync(session, false, "Spawn values out of range.");
+            return;
+        }
+
+        if (persist && !CanPersist(row))
+        {
+            await SendResultAsync(session, false, "Persisting is only available on a local development server.");
+            return;
+        }
+
+        spawnRows.Edit(row, x, z, direction, count, respawn, range);
+        var spawned = await spawnRows.RespawnRowAsync(row);
+
+        if (!persist)
+        {
+            await SendResultAsync(session, true, $"Spawn row {index} set ({spawned} spawned); not persisted.");
+            await SendSpawnRowAsync(session, row);
+            return;
+        }
+
+        var path = NpcPositionSeedFile.PathFor(hostEnvironment.ContentRootPath, row.ZoneId)!;
+        if (!NpcPositionSeedFile.TryUpdate(path, spawnRows.LastPersisted(row), row, out var error))
+        {
+            await SendResultAsync(session, false, $"Spawn row {index} set ({spawned} spawned) but not persisted: {error}");
+            await SendSpawnRowAsync(session, row);
+            return;
+        }
+
+        var stored = await spawnStore.UpdateAsync(row);
+        spawnRows.MarkPersisted(row);
+        await SendResultAsync(session, true,
+            $"Spawn row {index} persisted to {Path.GetFileName(path)}{(stored ? " and the database" : "")} ({spawned} spawned).");
+        logger.LogInformation("GM {Name} persisted spawn row {Index} ({NpcId} in zone {Zone} at {X}, {Z})",
+            session.Name, index, row.NpcId, row.ZoneId, x, z);
+        await SendSpawnRowAsync(session, row);
+    }
+
     private async Task SendCollectionRacesAsync(UserSession session)
     {
         var active = collectionRaceService.ActiveRaces.ToDictionary(a => a.Race.Id);
@@ -455,7 +647,8 @@ public class AdminPanelPacketCoordinator(
                 race.AutoStart,
                 running != null,
                 running?.RemainingSeconds ?? 0,
-                running?.Progress.Values.Count(p => p.IsCompleted) ?? 0,
+                running?.Winners ?? 0,
+                race.MaxWinners,
                 DescribeSchedule(gameDataService.CollectionRaceSchedulesByRace[race.Id]),
                 DescribeObjectives(gameDataService.CollectionRaceObjectivesByRace[race.Id])));
         }
@@ -557,7 +750,7 @@ public class AdminPanelPacketCoordinator(
             session.StatPoints, session.MaxHp, session.MaxMp,
             (short)session.Stats.TotalHit, session.Stats.TotalAc,
             session.Money, session.SkillPoints, ClassOptionsFor(session),
-            (byte)session.Nation, session.Race);
+            (byte)session.Nation, session.Race, session.Loyalty);
 
         await session.Client.SendPacket(AdminPanelPacketWriter.StateGranted(AckState, state));
     }
@@ -604,6 +797,7 @@ public class AdminPanelPacketCoordinator(
             character.Magic = session.Magic;
             character.StatPoints = session.StatPoints;
             character.Money = session.Money;
+            character.Loyalty = session.Loyalty;
             character.SkillPointData = session.SkillPoints;
             await characters.UpdateAsync(character);
         }

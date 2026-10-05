@@ -174,8 +174,10 @@ public partial class World
     private const float StepUp = 0.7f;
     private const float EntityFloorProbeUp = 2f;
     private const float EntityFloorProbeDown = 0.5f;
+    private const float ObjectFloorProbeDown = 2f;
+    private const float PitFloorProbeDown = 60f;
+    private const byte JuraidZone = 87;
     private const float GroundNormalProbe = 0.6f;
-    private const float SelfFloorProbeDown = 2f;
 
     private bool MayHaveObjectFloor(float koX, float koZ) => _walkable != null && _walkable.MayHaveFloor(koX, koZ);
 
@@ -185,7 +187,7 @@ public partial class World
         if (_grid == null || !MayHaveObjectFloor(koX, koZ)) return onTerrain;
         float terrainFeetY = onTerrain.Y - lift;
         float anchorY = Mathf.Max(terrainFeetY, _grid.KoToWorld(koX, serverY, koZ).Y);
-        var probe = _entityFloorProbe ??= RayProbe.Attach(this, WorldCollisionLayer, null);
+        var probe = _entityFloorProbe ??= RayProbe.Attach(this, WorldCollisionLayer, _selfBody);
         if (!probe.Cast(new Vector3(onTerrain.X, anchorY + EntityFloorProbeUp, onTerrain.Z),
                 new Vector3(onTerrain.X, terrainFeetY - EntityFloorProbeDown, onTerrain.Z), out var point, out var normal)
             || normal.Y < WalkableCells.FloorMinNormalY) return onTerrain;
@@ -220,8 +222,9 @@ public partial class World
         var (koX, koZ) = WorldToKo(atGodot);
         if (!MayHaveObjectFloor(koX, koZ)) return float.NegativeInfinity;
         var probe = _selfFloorProbe ??= RayProbe.Attach(this, WorldCollisionLayer, _selfBody);
+        float bottomOffset = _zone == JuraidZone ? PitFloorProbeDown : ObjectFloorProbeDown;
         if (!probe.Cast(new Vector3(atGodot.X, feetY + StepUp, atGodot.Z),
-                new Vector3(atGodot.X, Mathf.Min(atGodot.Y, feetY) - SelfFloorProbeDown, atGodot.Z),
+                new Vector3(atGodot.X, Mathf.Min(atGodot.Y, feetY) - bottomOffset, atGodot.Z),
                 out var point, out var normal))
             return float.NegativeInfinity;
         if (normal.Y < WalkableCells.FloorMinNormalY) return float.NegativeInfinity;
@@ -267,7 +270,7 @@ public partial class World
         var info = _mapFx[best];
         string where = AimTestCamera(info.Origin, dist, heightAbove, yawDeg);
         return $"fx[{best}] {info.Fx} ko=({info.KoPos.X:F1},{info.KoPos.Z:F1}) " +
-               $"visible={info.Node.Visible} {where} cull={MapFxCullDist:F0}{DescribeFxParts(info.Node)}";
+               $"awake={info.Awake} {where} cull={MapFxCullDist:F0}{DescribeFxParts(info.Node)}";
     }
 
     internal string AimTestCameraKo(Vector3 koPos, float dist, float heightAbove, float yawDeg = float.NaN)
@@ -329,6 +332,7 @@ public partial class World
         _scenery = new SceneryBuilder { Name = "Objects" };
         AddChild(_scenery);
         _objects.Clear();
+        _gateColliders.Clear();
         KoTextureAnim.Reset();
         _pickedObject = null; ClearPickCandidates();
         var items = new List<SceneryBuilder.Item>(objs.Names.Length);
@@ -352,6 +356,7 @@ public partial class World
         RebuildAnvils();
         await _scenery.BuildAsync(items);
         if (!Alive) return;
+        AddGateColliders();
         ObjectsPending = false;
     }
 
@@ -404,8 +409,9 @@ public partial class World
                 node.Quaternion = q.Normalized();
             if (pl.Scale > 0f && !Mathf.IsEqualApprox(pl.Scale, 1f))
                 node.Scale = Vector3.One * pl.Scale;
-            node.Visible = false;
+            Fx.SetShown(node, false);
             node.ProcessMode = ProcessModeEnum.Disabled;
+            if (node is FxInstance mapRoot) mapRoot.Asleep = true;
             AttachFxAmbience(node, pl.Fx);
             FxLampLight.Attach(node, pl.Fx);
             _mapFxIndex[node] = _mapFx.Count;
@@ -470,6 +476,7 @@ public partial class World
             }
             SetMapFxAwake(info, false);
         }
+        FxLampLight.Rank(cp);
         if (_fxWakeQueue.Count == 0) return;
         _fxWakeQueue.Sort(MapFxRules.NearestFirst.Instance);
         int wake = Mathf.Min(wakeBudget, _fxWakeQueue.Count);
@@ -481,8 +488,9 @@ public partial class World
     private void SetMapFxAwake(FxInfo info, bool awake)
     {
         info.Awake = awake;
-        info.Node.Visible = awake;
+        Fx.SetShown(info.Node, awake);
         info.Node.ProcessMode = awake ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
+        if (info.Node is FxInstance root) root.Asleep = !awake;
         SetFxAmbience(info.Node, awake);
     }
 

@@ -31,6 +31,8 @@ public partial class World
     private const float LootClickPickRadius = 56f;
     private const float LootPromptBottom = 132f;
     private const float LootBoxPickHeight = 0.4f;
+    private const int LootFailNoRoom = -11;
+    private const int LootNoRoomText = 1708;
     private PackedScene? _itemBoxScene;
     private bool _itemBoxLoaded;
 
@@ -102,6 +104,7 @@ public partial class World
 
     private void LootTick(double now)
     {
+        AutoLootTick();
         if (_boxes.Count == 0) { if (_lootPrompt.Visible) _lootPrompt.Visible = false; return; }
 
         _despawnScratch.Clear();
@@ -135,6 +138,7 @@ public partial class World
             if (GodotObject.IsInstanceValid(box.Node)) box.Node.QueueFree();
             _boxes.Remove(bundleId);
         }
+        _autoLootTried.Remove(bundleId);
         if (_openBundleId == bundleId) CloseLoot();
     }
 
@@ -154,6 +158,37 @@ public partial class World
         }
         if (best < 0)
             return false;
+        _openBundleId = best;
+        Net.I.SendBundleOpen(best);
+        return true;
+    }
+
+    private bool HasNearbyLootBox()
+    {
+        if (_self == null || _selfDead || _boxes.Count == 0) return false;
+        Vector3 me = _self.Position;
+        foreach (var (_, box) in _boxes)
+            if (box.BasePos.DistanceSquaredTo(me) <= LootRangeSq)
+                return true;
+        return false;
+    }
+
+    public bool OpenNearestLootBox()
+    {
+        if (_self == null || _selfDead || _boxes.Count == 0) return false;
+        Vector3 me = _self.Position;
+        int best = -1;
+        float bestDistSq = LootRangeSq;
+        foreach (var (id, box) in _boxes)
+        {
+            float d = box.BasePos.DistanceSquaredTo(me);
+            if (d <= bestDistSq)
+            {
+                bestDistSq = d;
+                best = id;
+            }
+        }
+        if (best < 0) return false;
         _openBundleId = best;
         Net.I.SendBundleOpen(best);
         return true;
@@ -224,6 +259,7 @@ public partial class World
 
         _lootEntries.Clear();
         _lootEntries.AddRange(entries);
+        if (AutoLootNext()) return;
         RefreshLootWindow();
         _lootLayer.Visible = true;
     }
@@ -299,21 +335,30 @@ public partial class World
     private void OnLootTaken(int bundleId, int bundleSlot, int itemId)
     {
         if (bundleId != _openBundleId) return;
-        if (bundleSlot >= 0 && bundleSlot < _lootEntries.Count) _lootEntries.RemoveAt(bundleSlot);
+        int taken = bundleSlot >= 0 ? bundleSlot : _lootEntries.FindIndex(entry => entry.ItemId == itemId);
+        if (taken >= 0 && taken < _lootEntries.Count) _lootEntries.RemoveAt(taken);
         // The floater comes from ItemGainedEvent, which knows the real stack delta.
         Audio.PlayUi(itemId != Net.GoldItemId ? Sfx.GetItem : Sfx.CoinGet);
         if (_lootEntries.Count == 0) { DespawnBox(bundleId); return; }
+        if (AutoLootNext()) return;
         RefreshLootWindow();
     }
 
-    private void OnLootFail(byte code)
+    private void OnLootFail(int reason)
     {
-        if (code == 7) return;
+        if (reason == LootFailNoRoom)
+        {
+            CombatNotice(ItemData.Text(LootNoRoomText, "You cannot trade or pick up items because you have either exceeded the possible quantity or the weight."));
+            if (_autoLooting) StopAutoLoot();
+            return;
+        }
+        if (_autoLooting) { StopAutoLoot(); return; }
         if (_openBundleId >= 0) Net.I.SendBundleOpen(_openBundleId);
     }
 
     private void CloseLoot()
     {
+        _autoLooting = false;
         _openBundleId = -1;
         _lootEntries.Clear();
         if (_lootLayer != null) _lootLayer.Visible = false;

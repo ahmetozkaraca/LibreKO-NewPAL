@@ -20,7 +20,7 @@ public partial class Net
 
     public event Action<int, int, int>? LootTakenEvent;
 
-    public event Action<byte>? LootFailEvent;
+    public event Action<int>? LootFailEvent;
 
     public event Action<int>? LootRefusedEvent;
 

@@ -28,7 +28,7 @@ public class MagicSecondTypeTests
         await combat.Received(1).ExecuteAsync(
             Arg.Any<UserSession>(), magic, MagicSkillType.OverTime, SkillId, TargetId, Arg.Any<int[]>(), Arg.Any<MagicCharge>());
         await status.Received(1).ExecuteAsync(
-            Arg.Any<UserSession>(), magic, MagicSkillType.Buff, SkillId, TargetId, Arg.Any<int[]>(), Arg.Any<MagicCharge>());
+            Arg.Any<UserSession>(), magic, MagicSkillType.Buff, SkillId, TargetId, Arg.Any<int[]>(), Arg.Any<MagicCharge>(), false);
         await movement.DidNotReceiveWithAnyArgs().ExecuteAsync(default!, default!, 0, 0, default!, default!);
     }
 
@@ -54,9 +54,9 @@ public class MagicSecondTypeTests
         await execution.ExecuteAsync(null!, magic, SkillId, TargetId, new int[7], MagicCharge.Prepaid);
 
         await status.Received(1).ExecuteAsync(
-            Arg.Any<UserSession>(), magic, MagicSkillType.Transform, SkillId, TargetId, Arg.Any<int[]>(), Arg.Any<MagicCharge>());
+            Arg.Any<UserSession>(), magic, MagicSkillType.Transform, SkillId, TargetId, Arg.Any<int[]>(), Arg.Any<MagicCharge>(), true);
         await status.Received(1).ExecuteAsync(
-            Arg.Any<UserSession>(), magic, MagicSkillType.Buff, SkillId, TargetId, Arg.Any<int[]>(), Arg.Any<MagicCharge>());
+            Arg.Any<UserSession>(), magic, MagicSkillType.Buff, SkillId, TargetId, Arg.Any<int[]>(), Arg.Any<MagicCharge>(), false);
         await combat.DidNotReceiveWithAnyArgs().ExecuteAsync(default!, default!, 0, 0, 0, default!, default!);
     }
 
@@ -78,6 +78,7 @@ public class MagicSecondTypeTests
         var sessions = new SessionManager();
         var policy = new InterestPolicy(Options.Create(new GameServerSettings()), TimeProvider.System);
         var execution = new MagicExecutionService(
+            sessions,
             new WorldEventFanout(sessions, policy),
             gameData,
             combat,

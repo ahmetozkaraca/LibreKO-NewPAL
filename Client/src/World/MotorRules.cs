@@ -1,18 +1,7 @@
-﻿using System;
-using Godot;
+﻿using Godot;
+using LibreKO.Domain;
 
 namespace LibreKO;
-
-[Flags]
-public enum MoveKeys
-{
-    None = 0,
-    Forward = 1,
-    Backward = 2,
-    TurnLeft = 4,
-    TurnRight = 8,
-    Walk = Forward | Backward,
-}
 
 public static class MotorRules
 {
@@ -30,8 +19,6 @@ public static class MotorRules
         | (backward ? MoveKeys.Backward : MoveKeys.None)
         | (turnLeft ? MoveKeys.TurnLeft : MoveKeys.None)
         | (turnRight ? MoveKeys.TurnRight : MoveKeys.None);
-
-    public static bool PressedEdge(MoveKeys now, MoveKeys previous) => (now & ~previous) != MoveKeys.None;
 
     public static bool WalkHeld(MoveKeys mask) => (mask & MoveKeys.Walk) != MoveKeys.None;
 

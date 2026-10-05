@@ -1,10 +1,13 @@
 ﻿using Godot;
+using LibreKO.Domain;
 using LibreKO.Network;
 
 namespace LibreKO;
 
 public partial class World
 {
+    private const int TextTownRecallLowHp = 1903;
+
     private CanvasLayer _townRecallLayer = null!;
     private ConfirmationDialog _townRecallDialog = null!;
 
@@ -17,22 +20,29 @@ public partial class World
         _townRecallDialog.DialogText = "Recall to town?\n(You must be above 50% HP.)";
         _townRecallDialog.GetOkButton().Text = "Recall";
         _townRecallDialog.GetCancelButton().Text = "Cancel";
-        _townRecallDialog.Confirmed += TownRecallConfirm;
+        _townRecallDialog.Confirmed += TownRecallPress;
         _townRecallLayer.AddChild(_townRecallDialog);
     }
 
     public void TownRecallTryOpen()
     {
-        if (!_worldReady) return;
-        if (Chat.IsActive) return;
-        if (_selfDead) return;
-        if (Vitals.BelowHalfHp)
-        {
-            Chat.Info("Town recall failed — heal above 50% HP first.");
-            return;
-        }
-
+        if (!TownRecallReady()) return;
         _townRecallDialog.PopupCentered();
+    }
+
+    private void TownRecallPress()
+    {
+        if (!TownRecallReady()) return;
+        TownRecallConfirm();
+    }
+
+    private bool TownRecallReady()
+    {
+        if (!_worldReady || _selfDead) return false;
+        if (!Vitals.BelowHalfHp) return true;
+        CombatNotice(ItemData.Text(TextTownRecallLowHp,
+            "You cannot teleport back to town when you have half the HP or less"));
+        return false;
     }
 
     private void TownRecallConfirm()

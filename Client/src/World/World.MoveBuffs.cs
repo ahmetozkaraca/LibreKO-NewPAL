@@ -14,6 +14,8 @@ public partial class World
 
     private MoveKeys _movePrevMask;
     private bool _movePressedEdge;
+    private bool _walkPressedEdge;
+    private bool _clickMovePressedEdge;
     private bool _walkKeyHeld;
     private bool _moveInputHeld;
     private const double CastHoldCancelGraceSeconds = 0.15;
@@ -41,10 +43,13 @@ public partial class World
         return _moveBuffPercent / BuffKind.NeutralPercent;
     }
 
-    private void ApplyMoveSpeedBuff(SkillData.Skill s, int duration)
+    private void ApplyMoveSpeedBuff(SkillData.Skill s, int duration) =>
+        ApplyMoveSpeedBuff(s.MoveSpeedPercent, duration);
+
+    private void ApplyMoveSpeedBuff(int pct, int duration)
     {
-        int pct = s.MoveSpeedPercent;
-        if (pct == BuffKind.NeutralPercent || duration <= 0) return;
+        if (pct <= 0 || pct == BuffKind.NeutralPercent || duration <= 0) return;
+        if (HasActiveFragmentOfManes() && pct > BuffKind.NeutralPercent) return;
 
         _moveBuffPercent = pct;
         _moveBuffUntil = Now() + duration;
@@ -107,11 +112,14 @@ public partial class World
         int skillId = _castingSkillId;
         if (skillId == 0) return;
         var s = SkillData.Get(skillId);
-        if (s is not { HasCastPhase: true }) return;
-        if (s.NeedsFlying && Now() >= _castingUntil - s.CastSeconds + RangedCommitSeconds)
-            ReleaseSelfCastEarly(skillId);
-        else
-            CancelSelfCast(skillId);
+        if (s == null) return;
+        bool pastCommit = Now() >= _castingUntil - s.CastSeconds + RangedCommitSeconds;
+        bool released = CastInterrupt.IsReleased(Now(), _castingUntil, PendingCastPreEffect(skillId));
+        switch (CastInterrupt.OnMove(s.HasCastPhase, released, s.NeedsFlying, pastCommit))
+        {
+            case CastInterruptAction.ReleaseEarly: ReleaseSelfCastEarly(skillId); break;
+            case CastInterruptAction.Cancel: CancelSelfCast(skillId); break;
+        }
     }
 
     private void ReleaseSelfCastEarly(int skillId)

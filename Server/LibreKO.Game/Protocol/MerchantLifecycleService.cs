@@ -19,6 +19,7 @@ public interface IMerchantLifecycleService
 
 public class MerchantLifecycleService(
     SessionManager sessionManager,
+    IMerchantBotService merchantBotService,
     ILogger<MerchantLifecycleService> logger) : IMerchantLifecycleService
 {
     private const short OpenAccepted = 1;
@@ -100,6 +101,7 @@ public class MerchantLifecycleService(
     {
         var advertMessage = packet.ReadString();
         var staged = 0;
+        var cloneForGm = false;
         var refusal =
             advertMessage.Length > MerchantPacketConstants.MaxAdvertLength ? $"advert is {advertMessage.Length} characters"
             : !session.Trade.IsSellingMerchantPreparing || session.Trade.IsMerchanting ? "the stall setup is not open"
@@ -114,6 +116,10 @@ public class MerchantLifecycleService(
 
             if (s.Trade.MerchantItems.Any(item => item is { IsEmpty: false } && !item.IsStillHeldIn(s.Inventory[item.OriginalSlot])))
                 return "a staged item is no longer where it was listed";
+
+            cloneForGm = s.IsGM;
+            if (cloneForGm)
+                return null;
 
             s.Trade.MerchantState = MerchantMode.Selling;
             s.Trade.IsSellingMerchantPreparing = true;
@@ -131,6 +137,14 @@ public class MerchantLifecycleService(
         logger.LogDebug(
             "Merchant insert accepted for {Name}: advert \"{Advert}\", {Staged} staged, character {CharacterId}",
             session.Name, advertMessage, staged, session.CharacterId);
+
+        if (cloneForGm)
+        {
+            await merchantBotService.CloneFromGmAsync(session, advertMessage);
+            await session.Client.SendPacket(MerchantPacketWriter.StallClosed(session.CharacterId));
+            await CloseAsync(session, null);
+            return;
+        }
 
         var broadcast = MerchantPacketWriter.StallInserted(
             MerchantPacketWriter.Succeeded, advertMessage, session.CharacterId,

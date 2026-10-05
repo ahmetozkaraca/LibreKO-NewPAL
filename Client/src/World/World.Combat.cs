@@ -15,6 +15,15 @@ public partial class World
     private const int PendingFlying = 2;
     private const int PendingEffecting = 3;
     private const double PendingReplyTimeout = 5.0;
+    private const short ArrowMissedMarker = -101;
+    private const int MissMarkerSlot = 3;
+
+    private static short[] ArrowMissedData()
+    {
+        var data = new short[7];
+        data[MissMarkerSlot] = ArrowMissedMarker;
+        return data;
+    }
 
     internal Vitals Vitals => Net.I.Vitals;
     private bool _autoAttack;
@@ -26,7 +35,6 @@ public partial class World
     private double _nextSwingIfCancelled;
 
     private const double VolleyHitGapSeconds = 0.12;
-    private const float VolleyLateralSpacing = 0.35f;
     private const double ComboLen = 1.0;
     private const double ComboGrace = 1.0;
     private double _comboStepLen = ComboLen;
@@ -42,8 +50,11 @@ public partial class World
         public double EffectTime, ReplyDeadline;
         public int SkillId, TargetId, Stage;
         public short[]? Data;
+        public bool Straight;
+        public Vector3 From, To;
     }
     private readonly List<PendingCast> _pendingCasts = new();
+    private readonly List<PendingCast> _launches = new();
     private readonly Dictionary<(int Caster, int Skill, int Phase), List<FxInstance>> _skillFx = new();
 
     private static double Now() => FrameClock.Now;
@@ -58,13 +69,33 @@ public partial class World
         RestoreBuffs();
     }
 
+    private readonly List<(double At, int Caster, int Skill, int Phase)> _skillFxStops = new();
+    private const double CastFxGraceSeconds = 3.0;
+
+    private void ScheduleSkillFxStop(int casterId, int skillId, int phase, double at) =>
+        _skillFxStops.Add((at, casterId, skillId, phase));
+
+    private void TickSkillFxStops(double now)
+    {
+        for (int i = _skillFxStops.Count - 1; i >= 0; i--)
+        {
+            var stop = _skillFxStops[i];
+            if (now < stop.At) continue;
+            _skillFxStops.RemoveAt(i);
+            StopSkillFx(stop.Caster, stop.Skill, stop.Phase);
+        }
+    }
+
     private void CombatTick(double now)
     {
         FxSystem.LocalBody = _self;
         if (_loadingLayer == null) FxSystem.Budget.Resume();
         PruneSkillFx(now);
         if (!_selfDead && Vitals.Known && Vitals.Hp <= 0) EnterSelfDeath();
+        TickSkillFxStops(now);
 
+        AdvancedGenieTick(now);
+        _launches.Clear();
         for (int i = _pendingCasts.Count - 1; i >= 0; i--)
         {
             var pc = _pendingCasts[i];
@@ -77,22 +108,44 @@ public partial class World
             }
             if (now < pc.EffectTime) continue;
             if (pc.Stage == PendingFlying)
+            {
                 Net.I.SendMagic(2, pc.SkillId, pc.TargetId, pc.Data);
+                _launches.Add(pc);
+            }
             else
+            {
+                if (pc.Straight)
+                {
+                    pc.TargetId = FirstHostileAlong(pc.From, pc.To);
+                    if (pc.TargetId < 0)
+                    {
+                        Net.I.SendMagic(4, pc.SkillId, AreaImpactTarget, ArrowMissedData());
+                        _pendingCasts.RemoveAt(i);
+                        if (!HasPendingCast(pc.SkillId)) EndCast(pc.SkillId);
+                        continue;
+                    }
+                }
                 Net.I.SendMagic(3, pc.SkillId, pc.TargetId, pc.Data);
+            }
             pc.Stage = PendingAwaitServer;
             pc.EffectTime = double.PositiveInfinity;
             pc.ReplyDeadline = now + PendingReplyTimeout;
             _pendingCasts[i] = pc;
         }
+        foreach (var launch in _launches)
+            if (SkillData.Get(launch.SkillId) is { } launched)
+                LaunchFlight(_myId, launch.TargetId, launched, launch.Data ?? new short[7], own: true);
 
         if (_comboBuffered && !_selfDead && now >= _comboPlayingUntil) ComboHit(now);
         TickSwingCommit(now);
         TickAutoAttack(now);
 
         ReapCorpses(now);
+        CueReadySkills(now);
         UpdateHotbarReady(now);
+        PetBarTick(now);
         BuffBarTick(now);
+        BlindTick(now);
         PotionBarTick(now);
         _touchActions?.SetAutoAttack(CanAutoAttack(), _autoAttack);
         ExpBarStatsTick(now);
@@ -175,7 +228,7 @@ public partial class World
         if (_swingTarget < 0 || now < _swingCommitAt) return;
         int target = _swingTarget;
         _swingTarget = -1;
-        if (_selfDead) return;
+        if (_selfDead || IsStunned()) return;
         if (!_ents.TryGetValue(target, out var t) || t.Dead || !t.Attackable) return;
         Net.I.SendAttack(target, SwingDelay());
     }
@@ -315,12 +368,6 @@ public partial class World
         _comboBuffered = false;
     }
 
-    private int SelfWeaponItem()
-    {
-        var g = SelfGear();
-        return g.Length > 6 ? g[6] : 0;
-    }
-
     private bool InRange(int id, float radius) =>
         _ents.TryGetValue(id, out var e) && e.Pos.DistanceTo(_self.GlobalPosition) <= radius;
 
@@ -353,7 +400,7 @@ public partial class World
                 if (Diag.SlowLog) GD.Print($"[fx] casting skill={skillId} caster={casterId} selfFx1={s?.SelfFx1} part={s?.SelfPart1}");
                 if (targetId < 0) FaceTowardImpact(casterId, data);
                 else FaceToward(casterId, targetId);
-                StopSkillFx(casterId, skillId);
+                if (casterId != _myId) StopSkillFx(casterId, skillId);
                 if (casterId == _myId && s != null)
                 {
                     EnsureSkillCooldown(s);
@@ -362,51 +409,48 @@ public partial class World
                 }
                 if (s != null)
                 {
-                    PlaySkillAction(casterId, SkillAnim(casterId, s, false), ClipsForCast(s), ActionRankSkill);
+                    bool remoteUse = casterId != _myId;
+                    if (remoteUse) _remoteCastingSkill[casterId] = skillId;
+                    PlaySkillAction(casterId, SkillAnim(casterId, s, false), ClipsForCast(s), ActionRankSkill, restart: remoteUse);
+                    if (remoteUse) HoldEntityCastPose(casterId, s);
                     LatchStrikeTarget(casterId, s.IsMelee ? targetId : -1);
                 }
-                if (s?.SelfFx1 != null)
-                {
-                    SpawnOwnedFx(casterId, SkillFxCastPhase, s.SelfFx1, s.SelfPart1, cast);
-                    if (s.HasCastPhase) AudioFxAt(s.SelfFx1Id, casterId);
-                }
+                if (casterId != _myId && s != null) StartCastFx(casterId, s);
                 break;
 
             case 2:
-                if (s?.NeedsFlying == true) StopSkillFx(casterId, skillId, SkillFxCastPhase);
-                int arrows = s is { NeedsFlying: true } ? Mathf.Max(1, s.NeedArrow) : 1;
-                if (s?.FlyingFx != null)
-                {
-                    for (int k = 0; k < arrows; k++)
-                        SpawnFxProjectile(cast, targetId, s.FlyingFx, (k - (arrows - 1) * 0.5f) * VolleyLateralSpacing);
-                    AudioFxAt(s.FlyingFxId, casterId);
-                }
-                if (casterId == _myId && s?.NeedsFlying == true)
-                {
-                    double travel = ProjectileTravelTime(casterId, targetId, s.FlyingFx);
-                    for (int k = 0; k < arrows; k++)
-                        QueuePendingStage(skillId, targetId, PendingEffecting, travel + k * VolleyHitGapSeconds, replace: k == 0);
-                }
+                if (casterId != _myId && s != null) LaunchFlight(casterId, targetId, s, data, own: false);
                 break;
 
             case 3:
+                if (s != null && SecondaryBuff.IsEcho(s, data))
+                {
+                    OnSecondaryBuffLanded(s, targetId == 0 ? casterId : targetId, SecondaryBuff.Seconds(data),
+                        SecondaryBuff.SpeedPercent(data));
+                    break;
+                }
                 bool miss = data.Length > 3 && data[3] <= -100;
                 int affected = targetId == 0 ? casterId : targetId;
                 if (Diag.SlowLog) GD.Print($"[fx] effecting skill={skillId} caster={casterId} target={targetId} miss={miss} targetFx={s?.TargetFx} part={s?.TargetPart} data3={(data.Length > 3 ? data[3] : 0)}");
                 StopSkillFx(casterId, skillId, SkillFxCastPhase);
-                if (s != null && (s.IsMelee || s.SelfAnim2 != 0))
+                bool castFollowUp = _remoteCastingSkill.Remove(casterId, out int castingSkill) && castingSkill == skillId;
+                if (s != null && !s.HasFlyingStage && (s.IsMelee || s.SelfAnim2 != 0))
                 {
-                    PlaySkillAction(casterId, SkillAnim(casterId, s, true), ClipsForCast(s), ActionRankSkill);
+                    PlaySkillAction(casterId, SkillAnim(casterId, s, true), ClipsForCast(s), ActionRankSkill,
+                                    restart: casterId != _myId && !castFollowUp);
                     LatchStrikeTarget(casterId, !miss && s.IsMelee ? targetId : -1);
                 }
                 if (s?.SelfFx2 != null)
                 {
-                    SpawnOwnedFx(casterId, SkillFxEffectPhase, s.SelfFx2, s.SelfPart2, cast);
+                    double buff = BuffSeconds(s, data);
+                    bool loops = Fx.LoopsForever(s.SelfFx2) && buff > 0;
+                    SpawnOwnedFx(casterId, SkillFxEffectPhase, s.SelfFx2, s.SelfPart2, cast, oneShot: !loops);
+                    if (loops) ScheduleSkillFxStop(casterId, skillId, SkillFxEffectPhase, Now() + buff);
                     AudioFxAt(s.SelfFx2Id, casterId);
                 }
                 if (!miss && s?.TargetFx != null)
                 {
-                    if (SpawnFxAtImpact(cast, targetId, s.TargetFx, s.TargetPart, data)
+                    if (SpawnFxAtImpact(cast, targetId, s.TargetFx, s.TargetPart, data, s.IsAreaCast)
                         && !(casterId == _myId && s.IsPotion))
                         AudioFxAt(s.TargetFxId, targetId > 0 ? targetId : casterId);
                 }
@@ -424,19 +468,25 @@ public partial class World
                 if (!miss && s != null && affected == _myId)
                     ApplyMoveSpeedBuff(s, BuffSeconds(s, data));
                 if (!miss && s != null)
+                {
                     RegisterBuff(s, affected, BuffSeconds(s, data));
+                    if (affected == _myId && s.Type1 == MagicType.Buff)
+                        ApplySelfStatus(s.BuffType, SecondaryBuff.SpeedPercent(data), BuffSeconds(s, data));
+                }
                 if (!miss && s?.IsResurrect == true) Revive(affected);
                 break;
 
             case 4:
             case 6:
                 StopSkillFx(casterId, skillId);
+                if (casterId != _myId) EndEntityCastPose(casterId);
                 if (casterId == _myId)
                 {
                     bool awaited = HasPendingCast(skillId);
                     ClearPendingCast(skillId);
                     EndCast(skillId);
                     if (s != null) CancelSkillCooldown(s);   // a refused cast must not eat the cooldown
+                    if (sub == MagicSub.Fail) NoteGenieRefusal(skillId);
                     if (awaited && s != null) LogSkillRefused(s, sub);
                     _castLogged.Remove(skillId);
                 }
@@ -484,6 +534,9 @@ public partial class World
 
     private SkillData.Skill? ConflictingBuff(SkillData.Skill s)
     {
+        if (HasActiveFragmentOfManes() && (IsSpeedBuff(s) || s.IsBlink))
+            return SkillData.Get(FragmentOfManesSkillId);
+
         if (s.Type1 != MagicType.Buff || s.BuffType == 0) return null;
         double now = Now();
         foreach (var (skillId, end) in Net.I.BuffEnds)
@@ -519,6 +572,7 @@ public partial class World
     {
         if (_selfDead) return;
         _selfDead = true;
+        ClearStun();
         StopAutoAttack();
         Deselect();
         _pendingCasts.Clear();

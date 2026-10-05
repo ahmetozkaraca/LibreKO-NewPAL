@@ -8,6 +8,7 @@ public class SessionManager
     private readonly ConcurrentDictionary<int, UserSession> _sessionsByCharacterId = new();
     private readonly ConcurrentDictionary<Guid, UserSession> _sessionsByClientId = new();
     private readonly Lock _snapshotSync = new();
+    private readonly TimeProvider _time;
     private UserSession[] _snapshot = [];
 
     public SessionManager() : this(TimeProvider.System)
@@ -16,6 +17,7 @@ public class SessionManager
 
     public SessionManager(TimeProvider time)
     {
+        _time = time;
         Regions = new RegionManager(time);
     }
 
@@ -39,15 +41,23 @@ public class SessionManager
 
     public UserSession CreateSession(IClient client, int characterId, int accountId)
     {
-        var session = new UserSession(client, characterId, accountId);
+        var session = new UserSession(client, characterId, accountId) { Clock = _time };
         _sessionsByCharacterId[characterId] = session;
         _sessionsByClientId[client.Id] = session;
         RebuildSnapshot();
         return session;
     }
 
+    public void RegisterSession(UserSession session)
+    {
+        _sessionsByCharacterId[session.CharacterId] = session;
+        _sessionsByClientId[session.Client.Id] = session;
+        RebuildSnapshot();
+    }
+
     public void RemoveSession(UserSession session)
     {
+        session.GenieTime.Pause();
         Regions.RemoveFromRegion(session);
         session.Interest.Visible.Release();
         _sessionsByCharacterId.TryRemove(new KeyValuePair<int, UserSession>(session.CharacterId, session));

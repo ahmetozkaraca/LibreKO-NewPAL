@@ -14,6 +14,10 @@ public partial class Net
         return v;
     }
 
+    public const byte MoveEchoFinish = MoveWire.EchoFinish;
+    public const byte MoveEchoStart = MoveWire.EchoStart;
+    public const byte MoveEchoMove = MoveWire.EchoMove;
+
     private void HandleMove(Packet p)
     {
         var move = MoveWire.ReadPlayer(p, out int id);
@@ -76,7 +80,12 @@ public partial class Net
         if (type == 2)
             RaiseOut(id);
         else
-            RaiseSpawn(ReadNpcInfo(p, id));
+            RaiseNpcSpawn(ReadNpcInfo(p, id));
+    }
+
+    private void RaiseNpcSpawn(EntitySnapshot npc)
+    {
+        if (!npc.Vacant) RaiseSpawn(npc);
     }
 
     private void HandleNpcMove(Packet p)
@@ -148,7 +157,6 @@ public partial class Net
         return ids;
     }
 
-    // A full list is the whole visible set, so anything else we hold is a lost-OUT ghost.
     private void ApplyRegionList(List<int> listed, bool npcs, GameOpcodes request)
     {
         var roster = RegionRoster.Diff(listed, listed.Count < RegionListMax, _known, npcs, MyCharId, _deadNpcs);
@@ -180,7 +188,7 @@ public partial class Net
         for (int i = 0; i < count && p.RemainingBytes > 0; i++)
         {
             int id = p.ReadInt();
-            RaiseSpawn(ReadNpcInfo(p, id));
+            RaiseNpcSpawn(ReadNpcInfo(p, id));
         }
     }
 
@@ -198,7 +206,7 @@ public partial class Net
             p.ReadShort();
             e.ClanName = p.ReadSByteString();
             e.ClanGrade = p.ReadByte();
-            p.ReadByte();
+            e.ClanRanking = p.ReadByte();
             p.ReadShort();
             e.CapeId = p.ReadShort();
             e.CapeR = p.ReadByte(); e.CapeG = p.ReadByte(); e.CapeB = p.ReadByte();
@@ -226,9 +234,10 @@ public partial class Net
         p.ReadByte();
         p.ReadInt();
         p.ReadByte();
-        e.IsGm = p.ReadByte() == 0;
+        e.IsGm = p.ReadByte() == GameMasterAuthority;
         p.ReadByte();
-        e.Invisible = p.ReadByte() != 0;
+        e.Invisibility = p.ReadByte();
+        e.Invisible = e.Invisibility != 0;
         p.ReadByte();
         p.ReadByte();
         p.ReadByte();
@@ -236,7 +245,8 @@ public partial class Net
         p.ReadByte();
         p.ReadByte();
         p.ReadShort();
-        p.ReadByte(); p.ReadByte();
+        e.KnightsRank = p.ReadByte();
+        e.PersonalRank = p.ReadByte();
         e.Gear = new int[InventoryConstants.VisualSlotCount];
         for (int i = 0; i < InventoryConstants.VisualSlotCount; i++)
         {
@@ -267,21 +277,50 @@ public partial class Net
         e.Size = p.ReadShort();
         int w1 = p.ReadInt();
         int w2 = p.ReadInt();
+        string petName = "";
+        if (e.NpcType == NpcTypes.Pet)
+        {
+            e.PetOwner = p.ReadSByteString();
+            petName = p.ReadSByteString();
+            p.ReadInt();
+        }
         e.Nation = p.ReadByte();
         e.Level = p.ReadByte();
         e.X = p.ReadShort() / 10f;
         e.Z = p.ReadShort() / 10f;
         e.Y = p.ReadShort() / 10f;
-        p.ReadInt();
+        e.GateOpen = p.ReadInt();
         e.ObjectType = p.ReadByte();
         p.ReadShort(); p.ReadShort();
         e.Dir = p.ReadByte();
         p.ReadByte();
         if (w1 > 0 || w2 > 0)
             e.Gear = new[] { 0, 0, 0, 0, 0, 0, w1, w2 };
-        e.Name = GameData.I != null
-            ? GameData.I.NpcName(e.NpcId, e.IsMonster)
-            : (e.IsMonster ? "Mob #" : "NPC #") + e.NpcId;
+        e.Name = e.NpcType == NpcTypes.Pet
+            ? petName
+            : GameData.I != null
+                ? GameData.I.NpcName(e.NpcId, e.IsMonster)
+                : (e.IsMonster ? "Mob #" : "NPC #") + e.NpcId;
+        if (RankerStatue.Is(e.NpcType))
+            ReadStatue(p, e);
         return e;
+    }
+
+    private static void ReadStatue(Packet p, EntitySnapshot e)
+    {
+        string ranker = p.ReadString();
+        if (ranker.Length == 0)
+        {
+            e.Vacant = true;
+            return;
+        }
+        e.Name = ranker;
+        e.Race = p.ReadByte();
+        e.Class = p.ReadShort();
+        e.Face = p.ReadByte();
+        e.Hair = p.ReadInt();
+        int head = p.ReadInt(), breast = p.ReadInt(), leg = p.ReadInt(), glove = p.ReadInt(), foot = p.ReadInt();
+        int right = p.ReadInt(), left = p.ReadInt();
+        e.Gear = RankerStatue.Dress(e.Class, head, breast, leg, glove, foot, right, left);
     }
 }

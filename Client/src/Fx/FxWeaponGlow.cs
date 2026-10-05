@@ -14,11 +14,11 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
     private const float ScatterSpan = 0.49f;
     private const float PhaseMax = 10f;
     private const float ScaleFactor = 0.7f;
-    private const float ShineDim = 0.3f;
     private const float MinFps = 0.01f;
     private const float NormalEpsilon = 1e-6f;
+    private const int SingleLayer = 1;
     private const string ShaderInclude = "res://shaders/fx/fx_weapon_glow.gdshaderinc";
-    private const string GuideRoot = "res://assets/items/weapon/fxguide/";
+    private const string WeaponGuideDir = "res://assets/items/weapon/fxguide";
     private const string GuideExtension = ".glb";
     private const string ShellName = "shine";
     private const string GlowKind = "weapon glow";
@@ -39,6 +39,7 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
     private bool _visible = true;
     private bool _allowed = true;
     private bool _capForced;
+    private bool _layerUser;
     private int _capSlot = -1;
 
     int IFxCapped.CapSlot { get => _capSlot; set => _capSlot = value; }
@@ -46,9 +47,9 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
     bool IFxCapped.CapForced => _capForced;
     bool IFxCapped.CapExcluded => _forcedFar || !_visible;
 
-    public static Node3D? Create(string fxName, string tailFxName, string guideStem)
+    public static Node3D? Create(string fxName, string tailFxName, string guideStem, string guideDir = WeaponGuideDir)
     {
-        if (BuildShine(fxName, guideStem) is not { } root) return null;
+        if (BuildShine(fxName, guideStem, guideDir) is not { } root) return null;
         root._tailFx = tailFxName;
         root.AddTails();
         return FxRegistry.Track(root, fxName, GlowKind);
@@ -79,9 +80,18 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
         _capForced = body != null && IsInstanceValid(body) && body.IsAncestorOf(this);
         _visible = IsVisibleInTree();
         FxSystem.Capped.Add(this);
+        if (_shell == null || _layerUser) return;
+        _layerUser = true;
+        FxLayer.Users++;
     }
 
-    public override void _ExitTree() => FxSystem.Capped.Remove(this);
+    public override void _ExitTree()
+    {
+        FxSystem.Capped.Remove(this);
+        if (!_layerUser) return;
+        _layerUser = false;
+        FxLayer.Users--;
+    }
 
     public override void _Notification(int what)
     {
@@ -89,13 +99,13 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
         else if (what == NotificationPredelete) FxRegistry.Untrack(this);
     }
 
-    private static Mesh? GuideShell(string guideStem)
+    private static Mesh? GuideShell(string guideStem, string guideDir)
     {
-        if (ShellCache.TryGetValue(guideStem, out var cached)) return cached;
-        string guidePath = GuideRoot + guideStem + GuideExtension;
+        string guidePath = $"{guideDir}/{guideStem}{GuideExtension}";
+        if (ShellCache.TryGetValue(guidePath, out var cached)) return cached;
         if (!ResourceLoader.Exists(guidePath) || ResourceLoader.Load(guidePath) is not PackedScene guideScene)
         {
-            ShellCache[guideStem] = null;
+            ShellCache[guidePath] = null;
             return null;
         }
 
@@ -106,13 +116,13 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
 
         var shell = FindMesh(guide)?.Mesh;
         guide.QueueFree();
-        if (shell != null) ShellCache[guideStem] = shell;
+        if (shell != null) ShellCache[guidePath] = shell;
         return shell;
     }
 
-    private static FxWeaponGlow? BuildShine(string fxName, string guideStem)
+    private static FxWeaponGlow? BuildShine(string fxName, string guideStem, string guideDir)
     {
-        if (GuideShell(guideStem) is not { } shell || FxLibrary.Definition(fxName) is not { } descriptor)
+        if (GuideShell(guideStem, guideDir) is not { } shell || FxLibrary.Definition(fxName) is not { } descriptor)
             return null;
 
         FxPartDef? part = null;
@@ -131,6 +141,7 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
             Mesh = Layered(shell),
             MaterialOverride = material,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Layers = FxShading.LayerBit,
         };
         root._shell.SetInstanceShaderParameter(PhaseParameter, GD.Randf() * PhaseMax);
         root.AddChild(root._shell);
@@ -150,15 +161,14 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
     private static ShaderMaterial? Material(FxPartDef part, Vector3 wobble)
     {
         if (Materials.TryGetValue((part, wobble), out var cached)) return cached;
-        bool add = part.Additive || part.SrcColorOverInv;
         var first = FxTextures.Frame(part, 0);
         if (first == null) return null;
-        var frames = FxMaterials.Sequence(part.Textures, part.Textures.Length, first, add, part.SrcBlend, part.DestBlend);
-        var mat = new ShaderMaterial { Shader = ShaderFor(add) };
+        var frames = FxMaterials.Sequence(part.Textures, part.Textures.Length, first);
+        var mat = new ShaderMaterial { Shader = ShaderFor(part.NoDepthTest) };
         mat.SetShaderParameter("frames", frames);
         mat.SetShaderParameter("frame_count", (float)part.Textures.Length);
         mat.SetShaderParameter("fps", Mathf.Max(MinFps, part.TexFps));
-        mat.SetShaderParameter("tint", new Color(ShineDim, ShineDim, ShineDim, 1f));
+        mat.SetShaderParameter(FxShading.BlendParam, (float)part.BlendWord(forceAdditive: false, SingleLayer));
         mat.SetShaderParameter("wobble_dir", wobble);
         mat.SetShaderParameter("wobble_hz", WobbleHz);
         mat.SetShaderParameter("wobble_span", WobbleSpan);
@@ -167,16 +177,17 @@ public partial class FxWeaponGlow : Node3D, IFxCapped
         return mat;
     }
 
-    private static Shader ShaderFor(bool add)
+    private static Shader ShaderFor(bool noDepthTest)
     {
-        if (Shaders.TryGetValue(add, out var cached)) return cached;
+        if (Shaders.TryGetValue(noDepthTest, out var cached)) return cached;
         FxClock.Register();
         var shader = new Shader
         {
-            Code = "shader_type spatial;\nrender_mode unshaded, shadows_disabled, cull_disabled, depth_draw_never, "
-                + (add ? "blend_add, fog_disabled" : "blend_mix") + ";\n#include \"" + ShaderInclude + "\"\n",
+            Code = "shader_type spatial;\nrender_mode " + FxShading.RenderModes(doubleSided: true, noDepthTest) + ";\n"
+                + FxShading.Header() + FxShading.DepthTestedConstant(noDepthTest)
+                + "#include \"" + ShaderInclude + "\"\n",
         };
-        Shaders[add] = shader;
+        Shaders[noDepthTest] = shader;
         return shader;
     }
 

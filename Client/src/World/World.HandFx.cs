@@ -27,8 +27,16 @@ public partial class World
     {
         var skel = body.FindFirst<Skeleton3D>();
         if (skel == null) return;
-        RecycleFxGroup(skel, FxGroup.HandFx);
+        var worn = new Dictionary<string, FxInstance>();
+        foreach (var child in skel.Kids())
+            if (child is FxInstance { Group: FxGroup.HandFx, Holder: string look } fx) worn[look] = fx;
 
+        AddHandFx(skel, gear, race, zone, worn);
+        foreach (var fx in worn.Values) Fx.Recycle(fx);
+    }
+
+    private static void AddHandFx(Skeleton3D skel, int[]? gear, int race, int zone, Dictionary<string, FxInstance> worn)
+    {
         if (gear == null || gear.Length <= InventoryConstants.VisCosGloveLeft) return;
         if (System.Array.IndexOf(HandFxSuppressedZones, zone) >= 0) return;
 
@@ -47,21 +55,20 @@ public partial class World
                 ? (kurian ? HandFxVariant.RightKurian : HandFxVariant.Right)
                 : (kurian ? HandFxVariant.LeftKurian : HandFxVariant.Left);
 
-            foreach (var part in variants[variant])
+            var parts = variants[variant];
+            for (int index = 0; index < parts.Length; index++)
             {
+                var part = parts[index];
                 if (part.Bone < 0 || part.Bone >= bones) continue;
+                string look = $"{hand}/{itemId}/{variant}/{index}";
+                if (worn.Remove(look)) continue;
                 if (Fx.Spawn(part.Fx, skel, Vector3.Zero, oneShot: false, sizeScale: part.Scale) is not FxInstance fx) continue;
                 fx.Group = FxGroup.HandFx;
                 fx.DetailOnly = true;
+                fx.Holder = look;
                 fx.PinBoneFixed(skel, part.Bone, part.Pos);
             }
         }
-    }
-
-    private static void RecycleFxGroup(Node parent, FxGroup group)
-    {
-        foreach (var child in parent.Kids())
-            if (child is FxInstance fx && fx.Group == group) Fx.Recycle(fx);
     }
 
     private static Dictionary<int, FxPlugDef[][]> LoadHandFxIndex()

@@ -11,12 +11,15 @@ const uint FX_RAND_STEP = 0x9e3779b9u;
 const int FX_ORIENT_UPRIGHT = 1;
 const int FX_ORIENT_FIXED = 2;
 const float FX_TINY = 0.0001;
+const float FX_NO_TRAVEL = 1e-10;
+const float FX_NO_DIRECTION = 1e-12;
+const float FX_PARALLEL = 0.9999;
 
 #ifdef FX_LAYERS
-uniform sampler2DArray texture_albedo : source_color, filter_linear, repeat_enable;
+uniform sampler2DArray texture_albedo : filter_linear, repeat_enable;
 varying flat float texture_layer;
 #else
-uniform sampler2D texture_albedo : source_color, filter_linear, repeat_enable;
+uniform sampler2D texture_albedo : filter_linear, repeat_enable;
 #endif
 #ifdef FX_RAMP
 uniform sampler2D color_ramp : filter_linear, repeat_disable;
@@ -40,13 +43,14 @@ uniform vec3 emit_centre;
 uniform sampler2D shape_keys : filter_nearest;
 uniform vec3 key_counts;
 uniform vec3 key_rates = vec3(30.0);
-uniform vec3 direction = vec3(0.0, 1.0, 0.0);
+uniform vec3 emit_axis;
 uniform float spread;
 uniform float speed;
 uniform bool gather;
+uniform vec3 gather_point;
 uniform vec3 box_centre;
-uniform vec3 gather_offset;
 uniform vec3 box_extent;
+uniform float orbit_rate;
 uniform vec3 gravity;
 uniform float scale_min = 1.0;
 uniform float scale_max = 1.0;
@@ -71,20 +75,24 @@ float fx_rand(inout uint state) {
 	return float(state >> FX_RAND_SHIFT) * FX_RAND_SCALE;
 }
 
-vec3 fx_spread_direction(inout uint state) {
-	float spread_rad = radians(spread);
-	float angle1 = (fx_rand(state) * 2.0 - 1.0) * spread_rad;
-	float angle2 = (fx_rand(state) * 2.0 - 1.0) * spread_rad;
-	vec3 direction_xz = vec3(sin(angle1), 0.0, cos(angle1));
-	vec3 direction_yz = vec3(0.0, sin(angle2), cos(angle2));
-	direction_yz.z = direction_yz.z / max(FX_TINY, sqrt(abs(direction_yz.z)));
-	vec3 spread_direction = vec3(direction_xz.x * direction_yz.z, direction_yz.y, direction_xz.z * direction_yz.z);
-	vec3 direction_nrm = length(direction) > 0.0 ? normalize(direction) : vec3(0.0, 0.0, 1.0);
-	vec3 binormal = cross(vec3(0.0, 1.0, 0.0), direction_nrm);
-	if (length(binormal) < FX_TINY) binormal = vec3(0.0, 0.0, 1.0);
-	binormal = normalize(binormal);
-	vec3 normal = cross(binormal, direction_nrm);
-	return normalize(binormal * spread_direction.x + normal * spread_direction.y + direction_nrm * spread_direction.z);
+mat3 fx_spawn_basis(vec3 dir) {
+	float len2 = dot(dir, dir);
+	if (len2 < FX_NO_DIRECTION) return mat3(1.0);
+	vec3 n = dir * inversesqrt(len2);
+	if (n.z > FX_PARALLEL) return mat3(1.0);
+	if (n.z < -FX_PARALLEL) return mat3(-1.0);
+	vec3 k = normalize(vec3(-n.y, n.x, 0.0));
+	float c = n.z;
+	float s = sqrt(max(0.0, 1.0 - c * c));
+	mat3 cross_k = mat3(vec3(0.0, k.z, -k.y), vec3(-k.z, 0.0, k.x), vec3(k.y, -k.x, 0.0));
+	mat3 outer_k = mat3(k * k.x, k * k.y, k * k.z);
+	return mat3(c) + cross_k * s + outer_k * (1.0 - c);
+}
+
+vec3 fx_turn(vec3 v, vec3 k, float a) {
+	float c = cos(a);
+	float s = sin(a);
+	return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c);
 }
 
 vec3 fx_emitter_offset(float t) {
@@ -94,6 +102,15 @@ vec3 fx_emitter_offset(float t) {
 	vec4 rot = key_counts.y > 0.5 ? fx_shape_key(shape_keys, FX_ROT_ROW, key_counts.y, key_rates.y, frame) : vec4(0.0, 0.0, 0.0, 1.0);
 	vec3 scale = key_counts.z > 0.5 ? fx_shape_key(shape_keys, FX_SCALE_ROW, key_counts.z, key_rates.z, frame).xyz : vec3(1.0);
 	return pos + fx_quat_basis(rot) * (scale * emit_centre);
+}
+
+vec3 fx_emitter_at(float t) {
+	return emitter_origin + emitter_vel * t + 0.5 * emitter_accel * (t * t) + fx_emitter_offset(t);
+}
+
+vec3 fx_emitter_travel(float t) {
+	if (emitter_frames <= 0.0) return emitter_vel + emitter_accel * t;
+	return fx_emitter_at(t) - fx_emitter_at(t - 1.0 / max(emitter_fps, FX_TINY));
 }
 
 void vertex() {
@@ -117,19 +134,28 @@ void vertex() {
 	alive = alive && age < particle_life;
 	VERTEX = fx_hidden_vertex();
 	particle_color = vec4(0.0);
+	fx_keep = 0.0;
 	if (alive) {
 		vec3 box = vec3(fx_rand(state), fx_rand(state), fx_rand(state)) * 2.0 - 1.0;
-		vec3 dir = fx_spread_direction(state);
+		float tilt = (fx_rand(state) * 2.0 - 1.0) * radians(spread);
+		float roll = fx_rand(state) * TAU;
 		float scale_rand = fx_rand(state);
-		vec3 emitter = emitter_origin + emitter_vel * birth + 0.5 * emitter_accel * (birth * birth) + fx_emitter_offset(birth);
-		vec3 start = (box_centre + box * box_extent) * fx_scale - gather_offset;
-		vec3 travel;
+		float orbit_phase = one_shot ? 0.0 : fx_rand(state) * TAU;
+		vec3 emitter = fx_emitter_at(birth);
+		vec3 axis = emit_axis;
+		if (dot(axis, axis) > FX_NO_TRAVEL) axis = fx_spawn_basis(fx_emitter_travel(birth)) * axis;
+		bool aimed = dot(axis, axis) > FX_NO_TRAVEL;
+		mat3 arc = aimed ? fx_spawn_basis(axis) : mat3(1.0);
+		vec3 start = arc * (box_centre + box * box_extent) * fx_scale;
+		vec3 velocity = vec3(0.0);
 		if (gather) {
-			float reach = length(start);
-			travel = reach > FX_TINY ? start * max(0.0, 1.0 - speed * fx_scale * age / reach) : start;
-		} else {
-			travel = start + dir * speed * fx_scale * age;
+			vec3 toward = arc * gather_point - start;
+			if (dot(toward, toward) > FX_NO_TRAVEL) velocity = normalize(toward) * speed * fx_scale;
+		} else if (aimed) {
+			velocity = arc * vec3(sin(tilt) * cos(roll), sin(tilt) * sin(roll), cos(tilt)) * speed * fx_scale;
 		}
+		vec3 travel = start + velocity * age;
+		if (abs(orbit_rate) > 0.0) travel = fx_turn(travel, aimed ? normalize(axis) : vec3(0.0, 0.0, 1.0), orbit_phase + orbit_rate * age);
 		vec3 centre = (MODEL_MATRIX * vec4(emitter + travel, 1.0)).xyz + 0.5 * gravity * (age * age) - drift * age;
 		vec3 node_scale = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
 		float scale = mix(scale_min, scale_max, scale_rand) * fx_scale;
@@ -160,9 +186,10 @@ void vertex() {
 #endif
 		if (fade_in > 0.0) particle_color.a *= clamp(age / fade_in, 0.0, 1.0);
 		if (fade_out > 0.0) particle_color.a *= clamp((particle_life - age) / fade_out, 0.0, 1.0);
-		particle_color.a *= inst_alpha * fx_coverage_fade(centre, max(size.x, size.y) * 0.5, INV_VIEW_MATRIX[3].xyz);
+		fx_keep = inst_alpha * fx_coverage_fade(centre, max(size.x, size.y) * 0.5, INV_VIEW_MATRIX[3].xyz);
 		VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
 	}
+	fx_clip = fx_view_clip(VERTEX, INV_VIEW_MATRIX);
 }
 
 void fragment() {
@@ -171,6 +198,8 @@ void fragment() {
 #else
 	vec4 tex = texture(texture_albedo, UV);
 #endif
-	ALBEDO = tex.rgb * particle_color.rgb;
-	ALPHA = tex.a * particle_color.a;
+	vec4 fx_out = fx_shade(tex, particle_color, fx_blend, fx_clip, CAMERA_VISIBLE_LAYERS, FX_DEPTH_TESTED);
+	if (fx_out.a < 0.0) discard;
+	ALBEDO = fx_out.rgb * fx_keep;
+	ALPHA = fx_out.a * fx_keep;
 }

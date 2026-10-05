@@ -19,15 +19,17 @@ public class GmSanctionTests : GameTestBase
     private const string OfflineAltName = "TargetAlt";
     private const byte OperatorCutoff = 5;
     private const short SavedHp = 77;
+    private static readonly TimeSpan DisconnectWait = TimeSpan.FromSeconds(5);
 
     [Fact]
     public async Task KickDisconnectsTheTargetAfterSavingIt()
     {
-        using var provider = CreateProvider(Seed);
+        using var provider = CreateProvider(Seed, configureServices: ElapseRemovalGrace);
         var (gm, target) = await CreateOnlinePairAsync(provider);
 
         await provider.GetRequiredService<IAdminPacketCoordinator>().HandleGmCommandAsync(gm, $"+kick {TargetName}");
 
+        WaitForDisconnect(target.Client);
         target.Client.Received(1).Disconnect();
         provider.GetRequiredService<SessionManager>().GetByName(TargetName).Should().BeNull();
         (await ReadTargetCharacterAsync(provider)).Hp.Should().Be(SavedHp);
@@ -51,11 +53,12 @@ public class GmSanctionTests : GameTestBase
     [Fact]
     public async Task BanDisconnectsAnOnlineTarget()
     {
-        using var provider = CreateProvider(Seed);
+        using var provider = CreateProvider(Seed, configureServices: ElapseRemovalGrace);
         var (gm, target) = await CreateOnlinePairAsync(provider);
 
         await provider.GetRequiredService<IAdminPacketCoordinator>().HandleGmCommandAsync(gm, $"+ban {TargetName}");
 
+        WaitForDisconnect(target.Client);
         target.Client.Received(1).Disconnect();
         (await ReadTargetAccountAsync(provider)).Authority.Should().Be(AccountAuthority.Banned);
     }
@@ -109,6 +112,20 @@ public class GmSanctionTests : GameTestBase
         Items = new byte[InventoryConstants.InventoryTotal * UserSessionBinaryState.BytesPerItem],
         SkillPointData = new byte[MyInfoSkillDataSize],
     };
+
+    private static void ElapseRemovalGrace(IServiceCollection services) =>
+        services.AddSingleton<TimeProvider>(new ElapsedTimers());
+
+    private static void WaitForDisconnect(IClient client) =>
+        SpinWait.SpinUntil(
+            () => client.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IClient.Disconnect)),
+            DisconnectWait);
+
+    private sealed class ElapsedTimers : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            System.CreateTimer(callback, state, TimeSpan.Zero, period);
+    }
 
     private static IClient CreateClient()
     {

@@ -22,6 +22,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ICharacterRepository, CharacterRepository>();
         services.AddScoped<IWarehouseRepository, WarehouseRepository>();
         services.AddScoped<IUserDailyOpRepository, UserDailyOpRepository>();
+        services.AddScoped<IPetRepository, PetRepository>();
         services.AddScoped<IKnightsRepository, KnightsRepository>();
         services.AddScoped<IKnightsAllianceRepository, KnightsAllianceRepository>();
         services.AddScoped<IKingElectionRepository, KingElectionRepository>();
@@ -48,6 +49,7 @@ public static class ServiceCollectionExtensions
         // Packet coordinators
         services.AddSingleton<IAdminPacketCoordinator, AdminPacketCoordinator>();
         services.AddSingleton<IAdminPanelPacketCoordinator, AdminPanelPacketCoordinator>();
+        services.AddSingleton<IItemGrantService, ItemGrantService>();
         services.AddSingleton<ICharacterDevelopmentPacketCoordinator, CharacterDevelopmentPacketCoordinator>();
         services.AddSingleton<IJobChangeService, JobChangeService>();
         services.AddSingleton<IClanNtsService, ClanNtsService>();
@@ -59,7 +61,6 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IItemPacketCoordinator, ItemPacketCoordinator>();
         services.AddSingleton<IKnightsPacketCoordinator, KnightsPacketCoordinator>();
         services.AddSingleton<IKnightsCapePacketCoordinator, KnightsCapePacketCoordinator>();
-        services.AddSingleton<IRebirthPacketCoordinator, RebirthPacketCoordinator>();
         services.AddSingleton<ILootPacketCoordinator, LootPacketCoordinator>();
         services.AddSingleton<IMagicPacketCoordinator, MagicPacketCoordinator>();
         services.AddSingleton<IMerchantPacketCoordinator, MerchantPacketCoordinator>();
@@ -96,6 +97,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IGlobalMapPacketCoordinator, GlobalMapPacketCoordinator>();
         services.AddSingleton<IGeniePacketCoordinator, GeniePacketCoordinator>();
         services.AddSingleton<IGenieSystemPacketCoordinator, GenieSystemPacketCoordinator>();
+        services.AddSingleton<IGenieHammerService, GenieHammerService>();
         services.AddSingleton<IDailyQuestPacketCoordinator, DailyQuestPacketCoordinator>();
         services.AddSingleton<ICollectionRacePacketCoordinator, CollectionRacePacketCoordinator>();
         services.AddSingleton<ILotteryPacketCoordinator, LotteryPacketCoordinator>();
@@ -136,6 +138,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IZoneTransitionService, ZoneTransitionService>();
         services.AddSingleton<InstanceRoomRegistry>();
         services.AddSingleton<IInstanceEntryService, InstanceEntryService>();
+        services.AddSingleton<IMonsterStoneService, MonsterStoneService>();
+        services.AddSingleton<IJuraidMountainService, JuraidMountainService>();
+        services.AddSingleton<IBorderDefenseWarService, BorderDefenseWarService>();
         services.AddSingleton<ISessionTerminationService, SessionTerminationService>();
         services.AddSingleton<IAccountLockService, AccountLockService>();
         services.AddSingleton<IUserNotificationService, UserNotificationService>();
@@ -241,6 +246,10 @@ public static class ServiceCollectionExtensions
         // NPC AI
         services.AddSingleton<INpcAiBehaviorService, NpcAiBehaviorService>();
         services.AddSingleton<INpcAiCombatService, NpcAiCombatService>();
+        services.AddSingleton<IGuardSummonAiService, GuardSummonAiService>();
+        services.AddSingleton<IPetService, PetService>();
+        services.AddSingleton<IPetAiService, PetAiService>();
+        services.AddSingleton<IPetSkillService, PetSkillService>();
         services.AddSingleton<INpcAiDeathService, NpcAiDeathService>();
         services.AddSingleton<INpcAiMagicService, NpcAiMagicService>();
         services.AddSingleton<INpcAiMovementService, NpcAiMovementService>();
@@ -252,11 +261,14 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ILotteryService, LotteryService>();
         services.AddSingleton<PhantomCrowd>();
         services.AddSingleton<PhantomCrowdCommands>();
+        services.AddSingleton<IMerchantBotService, MerchantBotService>();
         services.AddSingleton<IScriptEffectApplier, ScriptEffectApplier>();
         services.AddSingleton<LibreKO.Quests.Localization.IQuestTranslations>(provider =>
             QuestTranslationLoader.Load(provider));
         services.AddSingleton<INpcLifecycleService, NpcLifecycleService>();
         services.AddSingleton<SummonQuota>();
+        services.AddSingleton<INpcSpawnRowService, NpcSpawnRowService>();
+        services.AddSingleton<INpcSpawnRowStore, NpcSpawnRowStore>();
         services.AddSingleton<INpcSummonService, NpcSummonService>();
         services.AddSingleton<QuestScriptEngine>();
         services.AddSingleton<IQuestDefinitionSource>(p => p.GetRequiredService<QuestScriptEngine>());
@@ -287,9 +299,14 @@ public static class ServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<TimeWeatherBroadcastService>());
         services.AddHostedService<HeartbeatProbeService>();
         services.AddHostedService<DailyLoyaltyResetService>();
-        services.AddHostedService<ClanGradeRecalcService>();
+        services.AddSingleton<ClanStandingService>();
+        services.AddSingleton<IClanStandingService>(sp => sp.GetRequiredService<ClanStandingService>());
+        services.AddHostedService(sp => sp.GetRequiredService<ClanStandingService>());
+        services.AddSingleton<IRankerStatueService, RankerStatueService>();
+        services.AddSingleton<NationRankService>();
+        services.AddSingleton<INationRankService>(sp => sp.GetRequiredService<NationRankService>());
+        services.AddHostedService(sp => sp.GetRequiredService<NationRankService>());
         services.AddHostedService<ConcurrentPopulationUpdateService>();
-        services.AddHostedService<PetSatisfactionTickService>();
         services.AddHostedService<GenieTickService>();
         services.AddHostedService(sp => sp.GetRequiredService<BifrostEventService>());
         services.AddHostedService(sp => sp.GetRequiredService<SocketServer>());
@@ -311,7 +328,8 @@ public static class ServiceCollectionExtensions
             return new SocketServer(settings.BindHost, settings.BindPort, extraPorts: 0, clientFactory, handler, logger,
                 maxConnectionsPerIp: settings.Connections.MaxConnectionsPerIp,
                 connectionRateWindowSeconds: settings.Connections.ConnectionRateWindowSeconds,
-                maxConnectionAttemptsPerWindow: settings.Connections.MaxConnectionAttemptsPerWindow);
+                maxConnectionAttemptsPerWindow: settings.Connections.MaxConnectionAttemptsPerWindow,
+                exemptLoopback: settings.Connections.ExemptLoopback);
         });
         return services;
     }

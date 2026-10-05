@@ -19,6 +19,7 @@ public static class NpcTypes
     public const int Boss = 3;
     public const int Guard = 11;
     public const int WarGuard = 14;
+    public const int Pet = 15;
     public const int Merchant = 21;
     public const int Tinker = 22;
     public const int Anvil = 24;
@@ -26,8 +27,10 @@ public static class NpcTypes
     public const int Warehouse = 31;
     public const int Captain = 35;
     public const int Gate = 50;
+    public const int Lever = 55;
 
     public const int Scarecrow = 171;
+    public const int GuardSummon = 255;
 
     public const int FixedPose = 178;
 

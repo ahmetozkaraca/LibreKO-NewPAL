@@ -62,7 +62,12 @@ public partial class FxSystem : Node
     internal static float DensityFor(FxAudience audience, bool budgeted) =>
         CrowdSettings.ParticleDensity * (budgeted ? Budget.Density(audience) : 1f);
 
-    internal static void ShownChanged(bool shown) => ShownEffects += shown ? 1 : -1;
+    internal static void ShownChanged(bool shown)
+    {
+        int step = shown ? 1 : -1;
+        ShownEffects += step;
+        FxLayer.Users += step;
+    }
 
     public static void SetCharacterDetail(Node body, bool near)
     {
@@ -191,7 +196,7 @@ public partial class FxSystem : Node
             WeaponTrail.Select(CameraPosition);
             ItemShineDriver.Select(CameraPosition);
             ItemShineLight.Select(CameraPosition);
-            FxLampLight.Select(CameraPosition);
+            FxLampLight.Rank(CameraPosition);
         }
         CrowdStats.LiveEffects = ShownEffects;
         FxRenderer.Flush(now);

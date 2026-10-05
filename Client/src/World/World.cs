@@ -52,11 +52,12 @@ public partial class World : Node3D, IWorldContext
         _myId = info.CharId;
         _zone = info.Zone;
         _myKoX = info.X; _myKoZ = info.Z; _myKoY = info.Y;
-        _isGm = info.Authority == 0;
+        _isGm = info.Authority == Net.GameMasterAuthority;
         _collisionsOff = _isGm;
 
         _loadStartedAt = Now();
         BuildLoading();
+        GlyphWarmer.Warm(this);
         if (!await LoadStep("Preparing…", LoadPrepare, "Lighting and sky")) return;
 
         BuildEnvironment();
@@ -124,14 +125,17 @@ public partial class World : Node3D, IWorldContext
         _self.Position = GroundPos(info.X, info.Z, info.Y, _selfLift);
         _lastFreePos = _self.Position;
         _entities.AddChild(_self);
+        ApplySelfClan(MyClan.InClan ? MyClan.Name : "");
         if (selfScene != null)
         {
             AttachWeapons(_self, info.Gear);
-            AttachClanGauntlet(_self, info.Race, _myClan.InClan ? _myClan.Grade : 0);
-            _selfWingAnims = AttachWings(_self, info.Gear, info.Race, _zone);
+            AttachClanGauntlet(_self, info.Race, MyClan.InClan ? MyClan.Grade : 0, MyClan.InClan ? MyClan.Ranking : 0);
+            _selfWingAnims = AttachWings(_self, info.Gear, info.Race, _zone, shineShadow: true);
             System.Array.Clear(_selfWingClips);
             AttachHandFx(_self, info.Gear, info.Race, _zone);
         }
+        _selfPersonalRank = info.PersonalRank;
+        RefreshRankAuraFor(_myId, _stealthIds.Contains(_myId));
         _selfVisual = selfVisual;
         ApplySelfShadows();
         DressSelfCape();
@@ -160,6 +164,8 @@ public partial class World : Node3D, IWorldContext
         BuildEscapeStack();
         BuildHotkeys();
         ApplyHudTheme();
+        GlyphWarmer.Warm(this);
+        Floaters?.WarmText();
 
         if (_selfAnim != null) { PlayClipOn(_selfAnim, ref _selfClip, "idle"); _selfAnim.Advance(0.0); }
         _worldReady = true;
@@ -217,12 +223,6 @@ public partial class World : Node3D, IWorldContext
                 if (k.Keycode == Key.Escape) { Chat.Close(); GetViewport().SetInputAsHandled(); }
                 return;
             }
-            if (_buyAmountShown && k.Keycode is Key.Escape or Key.Enter or Key.KpEnter)
-            {
-                if (k.Keycode == Key.Escape) CloseBuyAmount(); else ConfirmBuyAmount();
-                GetViewport().SetInputAsHandled();
-                return;
-            }
             if (k.Keycode == Key.Escape && TryMinimizeFocusedWhisper())
             { GetViewport().SetInputAsHandled(); return; }
             if (GetViewport().GuiGetFocusOwner() is LineEdit or TextEdit or SpinBox) return;
@@ -266,46 +266,48 @@ public partial class World : Node3D, IWorldContext
     {
         _framePlan
             .Add(FramePhase.Input, () => { if (!Net.I.ReconnectBlocking) UpdateHeldMoveTarget(_frameDelta); })
-            .Add(FramePhase.Input, TickPadTriggers)
+            .Add(FramePhase.Input, Measured(Perf.Section.Combat, TickPadTriggers))
             .Add(FramePhase.Motor, () => { if (!Net.I.ReconnectBlocking) HandleInput(_frameDelta); })
-            .Add(FramePhase.Motor, SelfLocomotionTick)
-            .Add(FramePhase.Motor, CombatStanceTick)
-            .Add(FramePhase.Motor, ApplySelfAnimSpeed)
-            .Add(FramePhase.Camera, () => UpdateCamera(_frameDelta))
+            .Add(FramePhase.Motor, Measured(Perf.Section.SelfAnim, SelfLocomotionTick))
+            .Add(FramePhase.Motor, Measured(Perf.Section.SelfAnim, CombatStanceTick))
+            .Add(FramePhase.Motor, Measured(Perf.Section.SelfAnim, ApplySelfAnimSpeed))
+            .Add(FramePhase.Camera, Measured(Perf.Section.Camera, () => UpdateCamera(_frameDelta)))
             .Add(FramePhase.Camera, CaptureFrameView)
-            .Add(FramePhase.Entities, ProcessSpawnQueue)
-            .Add(FramePhase.Entities, () => StealthTick(_frameSelfPos))
-            .Add(FramePhase.Entities, () => TickEntities(
-                (float)_frameDelta, _frameNow, _frameSelfPos, _frameCamera.Origin, -_frameCamera.Basis.Z))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Spawn, ProcessSpawnQueue))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Spawn, TickNestTimer))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Entities, () => StealthTick(_frameSelfPos)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Entities, () => TickEntities(
+                (float)_frameDelta, _frameNow, _frameSelfPos, _frameCamera.Origin, -_frameCamera.Basis.Z)))
             .Add(FramePhase.Entities, () => CapeBudgetTick(_frameDelta, _frameCamera.Origin))
-            .Add(FramePhase.Entities, () => WingTick(_frameNow))
-            .Add(FramePhase.Entities, AudioFootstepTick)
-            .Add(FramePhase.Entities, () => CombatTick(_frameNow))
-            .Add(FramePhase.Entities, () => AreaCastTick(_frameDelta, _frameNow))
-            .Add(FramePhase.Entities, CastMoveCancelTick)
-            .Add(FramePhase.Entities, () => LootTick(_frameNow))
-            .Add(FramePhase.Entities, () => GatherTick(_frameNow))
-            .Add(FramePhase.Entities, () => NpcTick(_frameDelta))
-            .Add(FramePhase.Entities, PvpTick)
-            .Add(FramePhase.Entities, MapInteractablesTick)
-            .Add(FramePhase.Entities, () => PieceChangeTick(_frameDelta))
-            .Add(FramePhase.Entities, () => KoTextureAnim.Tick(_frameDelta))
-            .Add(FramePhase.Entities, () => UpdateSky(_frameDelta, _frameCamera.Origin))
-            .Add(FramePhase.Entities, () => MapFxCullTick(_frameDelta))
-            .Add(FramePhase.Screen, StallSignTick)
-            .Add(FramePhase.Screen, UpdateSelectionRing)
-            .Add(FramePhase.Screen, () => TargetHpPollTick(_frameNow))
-            .Add(FramePhase.Screen, DriveSelfPlate)
-            .Add(FramePhase.Screen, UpdateTargetHud)
-            .Add(FramePhase.Screen, UpdateInfoPanel)
-            .Add(FramePhase.Screen, () => Chat.TickBubbles(_frameNow))
-            .Add(FramePhase.Screen, () => Floaters?.Tick(_frameNow))
-            .Add(FramePhase.Screen, () => CursorTick(_frameDelta))
-            .Add(FramePhase.Screen, () => TickQuestToast(_frameDelta))
-            .Add(FramePhase.Screen, () => MapHudTick(_frameDelta))
-            .Add(FramePhase.Screen, UpdateInventoryTooltip)
-            .Add(FramePhase.Screen, UpdateDeletePrompt)
-            .Add(FramePhase.Screen, () => PickMarkerTick(_frameDelta))
+            .Add(FramePhase.Entities, Measured(Perf.Section.SelfAnim, () => WingTick(_frameNow)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.SelfAnim, AudioFootstepTick))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, () => CombatTick(_frameNow)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, () => AreaCastTick(_frameDelta, _frameNow)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, CastMoveCancelTick))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, () => LootTick(_frameNow)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, () => GatherTick(_frameNow)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, () => NpcTick(_frameDelta)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, () => TouchInteractionTick(_frameDelta)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, PvpTick))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, MapInteractablesTick))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, () => PieceChangeTick(_frameDelta)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Combat, () => KoTextureAnim.Tick(_frameDelta)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.Sky, () => UpdateSky(_frameDelta, _frameCamera.Origin)))
+            .Add(FramePhase.Entities, Measured(Perf.Section.MapFx, () => MapFxCullTick(_frameDelta)))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Combat, StallSignTick))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Selection, UpdateSelectionRing))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Selection, () => TargetHpPollTick(_frameNow)))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Selection, DriveSelfPlate))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Selection, UpdateTargetHud))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Selection, UpdateInfoPanel))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Combat, () => Chat.TickBubbles(_frameNow)))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Hud, () => Floaters?.Tick(_frameNow)))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Hud, () => CursorTick(_frameDelta)))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Spawn, () => TickQuestToast(_frameDelta)))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Hud, () => MapHudTick(_frameDelta)))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Hud, UpdateInventoryTooltip))
+            .Add(FramePhase.Screen, Measured(Perf.Section.Hud, UpdateDeletePrompt))
+            .Add(FramePhase.Screen, Measured(Perf.Section.MapFx, () => PickMarkerTick(_frameDelta)))
             .Seal();
     }
 
@@ -315,6 +317,7 @@ public partial class World : Node3D, IWorldContext
         if (!_worldReady) return;
         _frameDelta = delta;
         _frameNow = Now();
+        using var worldScope = Perf.Measure(Perf.Section.World);
         _framePlan.Run();
     }
 
@@ -327,10 +330,11 @@ public partial class World : Node3D, IWorldContext
     private void SelfLocomotionTick()
     {
         if (_selfAnim == null || _selfDead) return;
+        bool clickMoveEdge = _clickMovePressedEdge;
+        _clickMovePressedEdge = false;
         if (_frameNow < _selfActionUntil
-            && _walkKeyHeld
             && !IsRootedByCast()
-            && (_selfActionRank != ActionRankSkill || _movePressedEdge))
+            && ((_walkKeyHeld && (_selfActionRank != ActionRankSkill || _walkPressedEdge)) || clickMoveEdge))
         {
             _selfActionUntil = 0;
             _selfClip = null;
@@ -344,6 +348,11 @@ public partial class World : Node3D, IWorldContext
                 ? "walk_reverse"
                 : _running ? "run" : "walk";
         if (_selfClip == locomotion) return;
+        if (locomotion == "sit" && _selfHover != null)
+        {
+            PlayClipOn(_selfAnim, ref _selfClip, WingSitLocomotion, _selfHover.Loop);
+            return;
+        }
         bool combatStance = locomotion == "idle" && SelfCombatStanceReady();
         var stanceGear = combatStance ? SelfGear() : null;
         PlayClipOn(
@@ -353,6 +362,19 @@ public partial class World : Node3D, IWorldContext
             combatStance ? StanceIdleClips(stanceGear) : null,
             combatStance ? StanceIdleSlot(stanceGear) : -1);
     }
+
+    private void TouchInteractionTick(double delta)
+    {
+        _touchInteractionAccum += delta;
+        if (_touchInteractionAccum < TouchInteractionInterval) return;
+        _touchInteractionAccum %= TouchInteractionInterval;
+        UpdateTouchInteractionVisibility();
+    }
+
+    private static Action Measured(Perf.Section section, Action step) => () =>
+    {
+        using (Perf.Measure(section)) step();
+    };
 
     private void MapHudTick(double delta)
     {

@@ -17,7 +17,7 @@ public class ScriptDialogService(
 
     public void ShowEffect(int effectId)
     {
-        queuedPackets.Add(NpcDialogPacketWriter.Effect((short)session.CharacterId, effectId));
+        queuedPackets.Add(NpcDialogPacketWriter.Effect(session.CharacterId, effectId));
     }
 
     public void ShowNpcEffect(int effectId)
@@ -25,7 +25,7 @@ public class ScriptDialogService(
         if (npc == null)
             return;
 
-        queuedPackets.Add(NpcDialogPacketWriter.Effect((short)npc.UniqueId, effectId));
+        queuedPackets.Add(NpcDialogPacketWriter.Effect(npc.UniqueId, effectId));
     }
 
     public void SendStatSkillDistribute()
@@ -46,5 +46,20 @@ public class ScriptDialogService(
     public void SendJobChangePanel()
     {
         queuedPackets.Add(ClassChangePacketWriter.OpenJobChangePanel());
+    }
+
+    public void SendRebirthPanel()
+    {
+        queuedPackets.Add(NpcDialogPacketWriter.RebirthPanel(session.Quest.EventNpcId, session.Quest.ActiveQuestScript));
+    }
+
+    public void SendFamiliarPanel()
+    {
+        queuedPackets.Add(NpcDialogPacketWriter.FamiliarPanel(session.Quest.EventNpcId, session.Quest.ActiveQuestScript));
+    }
+
+    public void SendFamiliarShop()
+    {
+        queuedPackets.Add(NpcDialogPacketWriter.FamiliarShop(session.Quest.EventNpcId, session.Quest.ActiveQuestScript));
     }
 }

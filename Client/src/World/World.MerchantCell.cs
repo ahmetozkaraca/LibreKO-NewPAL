@@ -61,7 +61,8 @@ public partial class World
             else
             {
                 _icon.Texture = ItemData.Icon(item.ItemId);
-                _count.Text = item.Count > 1 ? item.Count.ToString() : "";
+                int shown = ItemData.ShownCount(ItemData.Get(item.ItemId), item);
+                _count.Text = shown > 1 ? shown.ToString() : "";
                 _plus.Set(item.ItemId);
             }
             Notify();
@@ -100,7 +101,7 @@ public partial class World
                 StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             };
             UpgradeBadge.Show(preview, Item.ItemId);
-            SetDragPreview(preview);
+            DragLayer.Show(this, GmItemId.Wrap(preview, Item.ItemId));
 
             return new Godot.Collections.Dictionary
             {

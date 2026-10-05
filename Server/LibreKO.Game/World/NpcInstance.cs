@@ -1,8 +1,7 @@
 ﻿using System.Collections.Concurrent;
 using LibreKO.Common.Domain.Entities.GameData;
-using LibreKO.Game.Protocol.Writers;
-
 using LibreKO.Common.Enums;
+using LibreKO.Game.Protocol.Writers;
 
 namespace LibreKO.Game.World;
 
@@ -97,6 +96,7 @@ public class NpcInstance
     public ushort Room { get; set; }
 
     // Spawn (home) position for returning after combat or patrol
+    public int SpawnRow { get; set; }
     public float SpawnX { get; set; }
     public float SpawnY { get; set; }
     public float SpawnZ { get; set; }
@@ -186,6 +186,10 @@ public class NpcInstance
     public Dictionary<int, int> DamageMap { get; } = []; // CharacterId → totalDamage
     public int TopDamagerCharId { get; set; }
     public ConcurrentDictionary<int, ActiveOverTimeEffect> ActiveOverTimeEffects { get; } = new();
+    public NpcDebuffs Debuffs { get; } = new();
+
+    public int TotalAc => Debuffs.ScaleAc(Ac, DateTime.UtcNow.Ticks);
+    public int TotalHit => Debuffs.ScaleAttack(Attack1 > 0 ? Attack1 : Attack2, DateTime.UtcNow.Ticks);
 
     // Group behavior
     public byte Family { get; set; } // NPC family type for group calling
@@ -214,6 +218,12 @@ public class NpcInstance
             if (TopDamagerCharId == 0 || DamageMap[charId] > (DamageMap.TryGetValue(TopDamagerCharId, out var topDmg) ? topDmg : 0))
                 TopDamagerCharId = charId;
         });
+
+        if (attacker != null)
+        {
+            attacker.LastStruckNpcId = UniqueId;
+            attacker.LastStruckTicks = DateTime.UtcNow.Ticks;
+        }
 
         // Scarecrows (training dummies) never aggro or chase attackers
         if (IsScarecrow)
@@ -342,12 +352,18 @@ public class NpcInstance
     public bool IsNpc => !IsMonster;
     public bool IsBoss => NpcType == NpcData.TypeBoss;
     public bool IsScarecrow => NpcType == NpcData.TypeScarecrow;
-    public bool IsAttackable => IsMonster || IsScarecrow; // Anything players can hit
+    public bool IsGuardSummon => NpcType == NpcData.TypeGuardSummon;
+    public bool IsPet => NpcType == NpcData.TypePet;
+    public int OwnerCharId { get; set; }
+    public string PetOwnerName { get; set; } = string.Empty;
+    public NpcSpawnPacketWriter.StatueLook? StatueLook { get; set; }
+    public ConcurrentDictionary<int, int> PetDamage { get; } = new();
+    public bool IsAttackable => (IsMonster && !IsGuardSummon) || IsScarecrow; // Anything players can hit
     public bool IsGuard => NpcType is >= NpcData.TypeGuard and <= NpcData.TypeWarGuard;
     public bool IsNationOwned => Nation is EntityNation.Karus or EntityNation.ElMorad;
-    public bool HasAi => IsMonster || IsGuard || IsScarecrow || IsNationOwned || FollowsAPath(MoveType);
+    public bool HasAi => IsMonster || IsGuard || IsScarecrow || IsNationOwned || IsPet || FollowsAPath(MoveType);
     public EntityNation Nation { get; set; }
-    public bool GateOpen { get; set; }
+    public int GateOpen { get; set; }
     public bool IsGate => NpcType == NpcData.TypeGate;
     public const byte MapObjectType = 1;
     public byte ObjectType { get; set; }
@@ -387,6 +403,7 @@ public class NpcInstance
         DamageMap.Clear();
         TopDamagerCharId = 0;
         ActiveOverTimeEffects.Clear();
+        Debuffs.Clear();
         MoveType = InitMoveType;
         CurrentWaypoint = 0;
     }
@@ -490,6 +507,7 @@ public class NpcInstance
             SpawnY = 0,
             SpawnZ = spawnZ,
             ZoneId = (byte)pos.ZoneId,
+            SpawnRow = pos.Index,
             Direction = (short)pos.Direction,
             MoveType = moveType,
             InitMoveType = moveType,
@@ -566,7 +584,7 @@ public class NpcInstance
             InitMoveType = NpcMoveType.Stationary,
             Waypoints = [],
             ObjectType = MapObjectType,
-            GateOpen = evt.Status != 0,
+            GateOpen = evt.Status,
             Nation = (EntityNation)npc.Group
         };
 

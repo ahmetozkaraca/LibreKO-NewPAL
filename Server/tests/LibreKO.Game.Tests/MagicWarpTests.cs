@@ -17,8 +17,12 @@ public class MagicWarpTests : GameTestBase
     private const int EscapeId = 109035;
     private const int SummonFriendId = 109004;
     private const int DescentId = 105650;
+    private const short DescentRadius = 60;
     private const int WildAdventId = 108770;
+    private const int BlinkId = 110774;
+    private const short BlinkRadius = 20;
     private const short MageNovice = 109;
+    private const short MageMaster = 110;
     private const short WarriorNovice = 105;
     private const short RogueMaster = 108;
     private const byte Moradon = 21;
@@ -125,10 +129,43 @@ public class MagicWarpTests : GameTestBase
     }
 
     [Fact]
-    public async Task DescentMovesTheCasterToTheTarget()
+    public async Task DescentMovesTheCasterToThePartyMember()
     {
         using var provider = CreateProvider(_ => { }, gameData =>
-            Warp(gameData, DescentId, SkillMoral.Party, MagicWarpType.MoveToTarget));
+            Warp(gameData, DescentId, SkillMoral.Party, MagicWarpType.MoveToTarget, DescentRadius));
+
+        var (sessionManager, caster, client) = CreateCaster(provider);
+        caster.Class = WarriorNovice;
+        var friend = CreateOther(sessionManager, AccountNation.Karus, x: 130, z: 140);
+        PartyUp(sessionManager, caster, friend);
+
+        await Cast(provider, client, DescentId, caster, friend.CharacterId);
+
+        caster.X.Should().BeApproximately(130, 0.5f);
+        caster.Z.Should().BeApproximately(140, 0.5f);
+        friend.X.Should().BeApproximately(130, 0.5f, "the target does not move");
+    }
+
+    [Fact]
+    public async Task DescentRefusesAPlayerOutsideTheParty()
+    {
+        using var provider = CreateProvider(_ => { }, gameData =>
+            Warp(gameData, DescentId, SkillMoral.Party, MagicWarpType.MoveToTarget, DescentRadius));
+
+        var (sessionManager, caster, client) = CreateCaster(provider);
+        caster.Class = WarriorNovice;
+        var stranger = CreateOther(sessionManager, AccountNation.Karus, x: 130, z: 140);
+
+        await Cast(provider, client, DescentId, caster, stranger.CharacterId);
+
+        caster.X.Should().BeApproximately(100, 0.5f);
+    }
+
+    [Fact]
+    public async Task DescentRefusesAPartyMemberBeyondItsRadius()
+    {
+        using var provider = CreateProvider(_ => { }, gameData =>
+            Warp(gameData, DescentId, SkillMoral.Party, MagicWarpType.MoveToTarget, DescentRadius));
 
         var (sessionManager, caster, client) = CreateCaster(provider);
         caster.Class = WarriorNovice;
@@ -137,9 +174,7 @@ public class MagicWarpTests : GameTestBase
 
         await Cast(provider, client, DescentId, caster, friend.CharacterId);
 
-        caster.X.Should().BeApproximately(640, 0.5f);
-        caster.Z.Should().BeApproximately(480, 0.5f);
-        friend.X.Should().BeApproximately(640, 0.5f, "the target does not move");
+        caster.X.Should().BeApproximately(100, 0.5f, "the member stands far beyond the skill's reach");
     }
 
     [Fact]
@@ -165,7 +200,67 @@ public class MagicWarpTests : GameTestBase
         caster.X.Should().BeApproximately(640, 0.5f);
     }
 
-    private static void Warp(IGameDataService gameData, int skillId, SkillMoral moral, MagicWarpType warpType)
+    [Fact]
+    public async Task BlinkMovesTheCasterToThePointItSentAhead()
+    {
+        using var provider = CreateProvider(_ => { }, gameData =>
+            Warp(gameData, BlinkId, SkillMoral.Self, MagicWarpType.Blink, BlinkRadius));
+
+        var (_, caster, client) = CreateCaster(provider);
+        caster.Class = MageMaster;
+
+        await Cast(provider, client, BlinkId, caster, caster.CharacterId, [1180, 0, 1060, 0, 0, 0, 0]);
+
+        caster.X.Should().BeApproximately(118, 0.5f);
+        caster.Z.Should().BeApproximately(106, 0.5f);
+    }
+
+    [Fact]
+    public async Task BlinkRefusesAPointBeyondItsRadius()
+    {
+        using var provider = CreateProvider(_ => { }, gameData =>
+            Warp(gameData, BlinkId, SkillMoral.Self, MagicWarpType.Blink, BlinkRadius));
+
+        var (_, caster, client) = CreateCaster(provider);
+        caster.Class = MageMaster;
+
+        await Cast(provider, client, BlinkId, caster, caster.CharacterId, [4000, 0, 1000, 0, 0, 0, 0]);
+
+        caster.X.Should().BeApproximately(100, 0.5f, "a blink reaches only its radius");
+        caster.Z.Should().BeApproximately(100, 0.5f);
+    }
+
+    [Fact]
+    public async Task BlinkRefusesAPointOffTheMap()
+    {
+        using var provider = CreateProvider(_ => { }, gameData =>
+            Warp(gameData, BlinkId, SkillMoral.Self, MagicWarpType.Blink, BlinkRadius));
+
+        var (_, caster, client) = CreateCaster(provider);
+        caster.Class = MageMaster;
+
+        await Cast(provider, client, BlinkId, caster, caster.CharacterId, [-50, 0, 1000, 0, 0, 0, 0]);
+
+        caster.X.Should().BeApproximately(100, 0.5f);
+    }
+
+    [Fact]
+    public async Task BlinkReadsACoordinateBeyondAShortAsItsLowSixteenBits()
+    {
+        using var provider = CreateProvider(_ => { }, gameData =>
+            Warp(gameData, BlinkId, SkillMoral.Self, MagicWarpType.Blink, BlinkRadius));
+
+        var (_, caster, client) = CreateCaster(provider);
+        caster.Class = MageMaster;
+        caster.X = 3300;
+
+        await Cast(provider, client, BlinkId, caster, caster.CharacterId, [unchecked((short)33150), 0, 1000, 0, 0, 0, 0]);
+
+        caster.X.Should().BeApproximately(3315, 0.5f, "the client sends each coordinate as a sign-extended short");
+    }
+
+    private static void Warp(
+        IGameDataService gameData, int skillId, SkillMoral moral, MagicWarpType warpType, short radius = 0)
     {
         gameData.GetMagic(skillId).Returns(new MagicData
         {
@@ -179,7 +274,7 @@ public class MagicWarpTests : GameTestBase
         var rows = new Dictionary<int, MagicType8Data>(
             gameData.MagicType8Table ?? new Dictionary<int, MagicType8Data>())
         {
-            [skillId] = new MagicType8Data { Id = skillId, WarpType = (byte)warpType }
+            [skillId] = new MagicType8Data { Id = skillId, WarpType = (byte)warpType, Radius = radius }
         };
         gameData.MagicType8Table.Returns(rows);
     }

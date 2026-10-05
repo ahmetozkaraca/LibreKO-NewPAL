@@ -9,6 +9,7 @@ public partial class Audio : Node
     public const string BusSfx = "Sfx";
     public const string BusUi = "Ui";
     public const string BusVoice = "Voice";
+    public const string BusMaster = "Master";
 
     public const float MaxAudible = 60f;
     private const float UnitSize = 7f;
@@ -17,6 +18,7 @@ public partial class Audio : Node
     private const float BgmFade = 2.0f;
     private const double FinishGrace = 0.25;
     private const double UnknownLength = 5.0;
+    private const int FileSound = -1;
     private static readonly StringName UiClickMeta = "uiclick";
 
     public static Audio? I { get; private set; }
@@ -80,17 +82,21 @@ public partial class Audio : Node
 
     public static void ApplyVolumes()
     {
-        SetBus("Master", Config.MasterVolume, Config.AudioMuted || !Config.AudioEnabled);
+        SetBus(BusMaster, Config.MasterVolume, Config.AudioMuted || !Config.AudioEnabled);
         SetBus(BusMusic, Config.MusicVolume, false);
         SetBus(BusSfx, Config.SfxVolume, false);
         SetBus(BusUi, Config.UiVolume, false);
         SetBus(BusVoice, Config.VoiceVolume, false);
     }
 
+    public static void PreviewVolume(string bus, float linear) =>
+        SetBus(bus, linear, bus == BusMaster && (Config.AudioMuted || !Config.AudioEnabled));
+
     public static void SetListener(Node3D? node) { if (I != null) I._listener = node; }
 
     public static void Play(int soundId, Vector3 pos)
     {
+        if (Perf.SkipAudio) return;
         if (I == null || !Config.AudioEnabled) return;
         if (!SoundCatalog.TryGet(soundId, out var e)) return;
         if (e.Type == SoundCatalog.Kind.Stream) { Bgm(soundId); return; }
@@ -102,6 +108,12 @@ public partial class Audio : Node
     {
         if (I == null || !Config.AudioEnabled) return;
         if (SoundCatalog.TryGet(soundId, out var e)) I.Play2DInternal(soundId, e, Buses.Ui);
+    }
+
+    public static void PlayUiFile(string file)
+    {
+        if (I == null || !Config.AudioEnabled) return;
+        I.Play2DFile(file, Buses.Ui);
     }
 
     public static void PlayVoice(int soundId)
@@ -118,6 +130,7 @@ public partial class Audio : Node
 
     public static void PlayAt(int soundId, Node3D? node)
     {
+        if (Perf.SkipAudio) return;
         if (node != null && GodotObject.IsInstanceValid(node)) Play(soundId, node.GlobalPosition);
     }
 
@@ -152,6 +165,7 @@ public partial class Audio : Node
         var stream = I.LoopStream(e.File);
         if (stream == null) { I._ambience.Stop(); return; }
         I._ambience.Stream = stream;
+        I._ambience.VolumeDb = e.GainDb;
         I._ambience.Play();
     }
 
@@ -165,6 +179,7 @@ public partial class Audio : Node
         {
             Stream = stream,
             Bus = Buses.Sfx,
+            VolumeDb = e.GainDb,
             MaxDistance = MaxAudible,
             UnitSize = UnitSize,
             AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
@@ -227,6 +242,7 @@ public partial class Audio : Node
             _streams3[slot] = stream;
             p.Stream = stream;
         }
+        p.VolumeDb = e.GainDb;
         p.GlobalPosition = pos;
         _slots3.Occupy(slot, soundId, now + LengthOf(stream) + FinishGrace);
         p.Play();
@@ -250,7 +266,31 @@ public partial class Audio : Node
             _buses2[slot] = bus;
             p.Bus = bus;
         }
+        p.VolumeDb = e.GainDb;
         _slots2.Occupy(slot, soundId, now + LengthOf(stream) + FinishGrace);
+        p.Play();
+    }
+
+    private void Play2DFile(string file, StringName bus)
+    {
+        double now = _clock.Elapsed.TotalSeconds;
+        var stream = FileNow(file);
+        if (stream == null) return;
+        int slot = Take2D(now);
+        if (slot < 0) return;
+        var p = _pool2[slot];
+        if (_streams2[slot] != stream)
+        {
+            _streams2[slot] = stream;
+            p.Stream = stream;
+        }
+        if (_buses2[slot] != bus)
+        {
+            _buses2[slot] = bus;
+            p.Bus = bus;
+        }
+        p.VolumeDb = 0f;
+        _slots2.Occupy(slot, FileSound, now + LengthOf(stream) + FinishGrace);
         p.Play();
     }
 
@@ -320,6 +360,15 @@ public partial class Audio : Node
             state = _oneShots.State(file, out ready);
         }
         if (state == LoadState.Loading) _pending.Add(file, play, now);
+        return ready;
+    }
+
+    private AudioStream? FileNow(string file)
+    {
+        var state = _oneShots.State(file, out var ready);
+        if (state != LoadState.Missing) return ready;
+        ready = LoadNow(SoundCatalog.Dir + file);
+        _oneShots.Finish(file, ready);
         return ready;
     }
 
@@ -396,7 +445,7 @@ public partial class Audio : Node
             int idx = AudioServer.BusCount;
             AudioServer.AddBus(idx);
             AudioServer.SetBusName(idx, name);
-            AudioServer.SetBusSend(idx, "Master");
+            AudioServer.SetBusSend(idx, BusMaster);
         }
     }
 

@@ -15,11 +15,12 @@ public partial class World : Node3D
     {
         EscapeCloses(() => AimingAreaSkill, () => CancelAreaCast());
         EscapeCloses(() => _fullMapShown, () => ToggleFullMap());
-        EscapeCloses(() => _buyAmountShown, () => CloseBuyAmount());
         EscapeCloses(() => _questNotifications.Count > 0, () => DismissQuestNotifications());
         EscapeCloses(() => _npcDialogShown, () => CloseNpcDialog());
+        EscapeCloses(() => _tradePrompt.Visible, () => _tradePrompt.Close());
         EscapeCloses(() => _vendorShown, () => CloseVendor());
         EscapeCloses(() => _repairShown, () => CloseRepair());
+        EscapeCloses(() => _whAmount.Visible, () => _whAmount.Close());
         EscapeCloses(() => _whShown, () => CloseWarehouse());
         EscapeCloses(() => _upgradeShown, () => CloseUpgrade());
         EscapeCloses(() => _classChangeShown, () => CloseClassChange());
@@ -33,12 +34,14 @@ public partial class World : Node3D
         EscapeCloses(() => _wantedShown, CloseWantedStall);
         EscapeCloses(() => _sellStallShown, CloseSellStall);
         EscapeCloses(() => _merchantMenuShown, CloseMerchantMenu);
-        EscapeCloses(() => _clanShown, () => CloseClan());
+        EscapeCloses(() => _clanCreateShown, () => CloseClanCreate());
+        EscapeCloses(() => _clanPointsShown, () => CloseClanPoints());
         EscapeCloses(() => _warpShown, () => CloseWarp());
         EscapeCloses(() => _rankShown, () => ToggleRank());
         EscapeCloses(() => _petShown, () => TogglePet());
         EscapeCloses(() => _shoppingmallShown, () => ToggleShoppingMall());
         EscapeCloses(() => _rebirthShown, () => CloseRebirth());
+        EscapeCloses(() => _admSpawnShown, CloseAdminSpawn);
         EscapeCloses(() => _kingShown, () => CloseKing());
         EscapeCloses(() => _siegeShown, () => CloseSiege());
         EscapeCloses(() => _capeShown, () => CloseCape());

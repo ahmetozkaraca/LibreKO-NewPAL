@@ -751,8 +751,8 @@ public class WorldAuthorityTests : GameTestBase
         packet.WriteInt(decoy.UniqueId);
         await World(provider).HandleObjectEventAsync(player.Client, packet);
 
-        decoy.GateOpen.Should().BeFalse();
-        gate.GateOpen.Should().BeTrue();
+        decoy.GateOpen.Should().Be(0);
+        gate.GateOpen.Should().NotBe(0);
     }
 
     [Fact]
@@ -898,7 +898,7 @@ public class WorldAuthorityTests : GameTestBase
         packet.WriteInt(roomGate.UniqueId);
         await World(provider).HandleObjectEventAsync(player.Client, packet);
 
-        roomGate.GateOpen.Should().BeFalse();
+        roomGate.GateOpen.Should().Be(0);
     }
 
     private static int Notices(Player player)

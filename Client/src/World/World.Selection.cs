@@ -12,6 +12,7 @@ public partial class World
     private const float ClickPickRadius = 48f;
     private const float BodyPickPadPx = 3f;
     private const float BodyPickMinPx = 14f;
+    private const float BodyPickDist = 40f;
     private VBoxContainer _targetBox = null!;
     private Label _targetName = null!;
     private StatBar _targetHp = null!;
@@ -152,7 +153,7 @@ public partial class World
         return box;
     }
 
-    private static bool Selectable(Ent e) => !e.Dead || !e.IsNpc;
+    private bool Selectable(Ent e) => (!e.Dead || !e.IsNpc) && !HiddenFromMe(e) && !_othersHidden;
 
     private void UpdateSelectionRing()
     {
@@ -188,7 +189,7 @@ public partial class World
                 _pickBodies.Add(new PickBody(kv.Key, kv.Value.Pos, kv.Value.Yaw, kv.Value.BoundRadius));
 
         var hit = _picker.Pick(CameraView(), mouse, radius, _pickBodies,
-            _pickBoxOf ??= entityId => EntityLocalBox(_ents[entityId]), BodyPickPadPx, BodyPickMinPx);
+            _pickBoxOf ??= entityId => EntityLocalBox(_ents[entityId]), BodyPickPadPx, BodyPickMinPx, BodyPickDist);
         pixels = hit.Pixels;
         if (hit.Id < 0 || !_ents.TryGetValue(hit.Id, out var picked)) return null;
         id = hit.Id;
@@ -475,7 +476,7 @@ public partial class World
         foreach (var kv in _ents)
         {
             var e = kv.Value;
-            if (e.Dead || e.Attackable != hostile) continue;
+            if (e.Dead || e.Attackable != hostile || !Selectable(e)) continue;
             if (!hostile && !e.IsNpc) continue;
             float d = e.Pos.DistanceTo(_self.Position);
             if (d < bestD) { bestD = d; best = e; bestId = kv.Key; }
@@ -495,6 +496,7 @@ public partial class World
     {
         if (_autoAttack && _autoTargetId != id)
             StopAutoAttack();
+        if (_selectedId != id) _targetHpPollAt = 0;
         _selectedId = id;
         _selfClip = null;
         _pickedObject = null;
@@ -543,6 +545,7 @@ public partial class World
     {
         var layer = new CanvasLayer { Layer = HudLayerIndex };
         AddChild(layer);
+        PluginHudSeam(layer, LibreKO.Plugins.HudPart.TargetFrame);
         _targetBox = new VBoxContainer { Visible = false };
         _targetBox.AddThemeConstantOverride("separation", TargetHudGap);
         layer.AddChild(_targetBox);
@@ -626,9 +629,9 @@ public partial class World
     private const double SelfPlateSyncInterval = 0.5;
     private double _selfPlateSyncAt;
 
-    private int _targetHudId = -1;
-    private string _targetHudName = "";
-    private int _targetHudLevel;
+    private int _targetHudId = -1, _targetHudLevel;
+    private string? _targetHudName;
+    private bool _targetBoxShown;
 
     private void UpdateTargetHud()
     {
@@ -637,16 +640,22 @@ public partial class World
             : (_lastHitId >= 0 && Now() <= _lastHitAt + LastHitHudDur ? _lastHitId : -1);
         if (show >= 0 && _ents.TryGetValue(show, out var e))
         {
-            if (show != _targetHudId || e.Name != _targetHudName || e.Level != _targetHudLevel)
+            if (show != _targetHudId || e.Level != _targetHudLevel || e.Name != _targetHudName)
             {
                 _targetHudId = show;
-                _targetHudName = e.Name;
                 _targetHudLevel = e.Level;
+                _targetHudName = e.Name;
                 _targetName.Text = e.Level > 0 ? $"{e.Name}   Lv {e.Level}" : e.Name;
             }
             if (e.MaxHp > 0) _targetHp.Set(e.Hp, e.MaxHp); else _targetHp.SetFull();
-            if (!_targetBox.Visible) _targetBox.Visible = true;
+            if (!_targetBoxShown) { _targetBoxShown = true; _targetBox.Visible = true; }
         }
-        else if (_targetBox.Visible) _targetBox.Visible = false;
+        else if (_targetBoxShown)
+        {
+            _targetBoxShown = false;
+            _targetHudId = -1;
+            _targetBox.Visible = false;
+        }
+        PluginNotifyTarget();
     }
 }

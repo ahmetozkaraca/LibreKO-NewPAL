@@ -19,6 +19,7 @@ public class ItemMoveService(
     IItemInventoryRuleService itemInventoryRuleService,
     IItemEquipmentEffectService itemEquipmentEffectService,
     IUserNotificationService userNotificationService,
+    IPetService petService,
     ILogger<ItemMoveService> logger) : IItemMoveService
 {
     private enum ItemMoveRequest : byte
@@ -120,6 +121,24 @@ public class ItemMoveService(
             return;
         }
 
+        if (direction is ItemMoveDirection.InventoryToPet or ItemMoveDirection.PetToInventory)
+        {
+            var moved = await petService.MoveItemAsync(
+                session, direction == ItemMoveDirection.InventoryToPet, itemId, sourcePosition, destinationPosition);
+            await SendItemMoveResponseAsync(session, moved ? (byte)1 : (byte)0);
+            if (moved)
+                await userNotificationService.SendWeightChangeAsync(session);
+            return;
+        }
+
+        if (direction is ItemMoveDirection.InventoryToSlot or ItemMoveDirection.SlotToSlot
+            && EquipRequirements.Check(session, itemData) is var refusal and not EquipRefusal.None)
+        {
+            logger.LogDebug("Rejected equip for {Name}: item {ItemId} refused ({Refusal})", session.Name, itemId, refusal);
+            await SendItemMoveResponseAsync(session, 0);
+            return;
+        }
+
         var outcome = session.WithLock(s =>
         {
             if (ItemTransfer.IsInventoryLocked(s)
@@ -133,6 +152,10 @@ public class ItemMoveService(
                     out var destinationIndex))
                 return default;
 
+            if (s.Pet is { IsSummoned: true }
+                && (sourceIndex == InventoryConstants.Pet || destinationIndex == InventoryConstants.Pet))
+                return default;
+
             var sourceItem = s.Inventory[sourceIndex];
             var destinationItem = s.Inventory[destinationIndex];
             if (sourceItem.IsEmpty || sourceItem.ItemId != itemId)
@@ -140,7 +163,9 @@ public class ItemMoveService(
 
             var sourceItemIdBeforeMove = sourceItem.ItemId;
             var destinationItemIdBeforeMove = destinationItem.ItemId;
-            if (destinationItem.IsEmpty)
+            if (ItemStackRule.Merges(direction, sourceItem, destinationItem, itemData))
+                ItemTransfer.Put(destinationItem, ItemTransfer.Take(sourceItem, sourceItem.Count));
+            else if (destinationItem.IsEmpty)
                 ItemTransfer.Move(sourceItem, destinationItem);
             else
                 ItemTransfer.Swap(sourceItem, destinationItem);

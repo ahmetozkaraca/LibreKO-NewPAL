@@ -1,18 +1,18 @@
-using LibreKO.Common.Domain.Entities.GameData;
+﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.World;
 
 namespace LibreKO.Game.Protocol.Writers;
 
 public sealed class MyInfoPacketWriter
 {
     private const int SkillPointDataSize = 9;
-    private const byte AuthorityTrailer = byte.MaxValue;
-    private const int ReservedItemRecords = 4;
 
     private readonly int[] _itemIds = new int[InventoryConstants.InventoryTotal];
     private readonly short[] _itemDurability = new short[InventoryConstants.InventoryTotal];
     private readonly short[] _itemCount = new short[InventoryConstants.InventoryTotal];
     private readonly byte[] _itemFlags = new byte[InventoryConstants.InventoryTotal];
+    private readonly PetItemInfo?[] _itemPets = new PetItemInfo?[InventoryConstants.InventoryTotal];
     private byte[] _skillPointData = new byte[SkillPointDataSize];
 
     public int CharacterId { get; set; }
@@ -36,6 +36,7 @@ public sealed class MyInfoPacketWriter
     public long Experience { get; set; }
     public int Loyalty { get; set; }
     public int LoyaltyMonthly { get; set; }
+    public NationRanks Ranks { get; set; } = NationRanks.None;
 
     public short KnightsId { get; set; }
     public byte ClanFame { get; set; }
@@ -94,6 +95,11 @@ public sealed class MyInfoPacketWriter
     public byte MoradonMilitary { get; set; }
     public short GenieTime { get; set; }
     public byte RebirthLevel { get; set; }
+    public byte RebirthStrength { get; set; }
+    public byte RebirthStamina { get; set; }
+    public byte RebirthDexterity { get; set; }
+    public byte RebirthIntelligence { get; set; }
+    public byte RebirthMagic { get; set; }
     public long SealedExperience { get; set; }
     public short CoverTitle { get; set; }
     public short SkillTitle { get; set; }
@@ -179,6 +185,14 @@ public sealed class MyInfoPacketWriter
         _itemDurability[storageSlot] = durability;
         _itemCount[storageSlot] = count;
         _itemFlags[storageSlot] = flag;
+    }
+
+    public void SetPetItem(int storageSlot, PetItemInfo pet)
+    {
+        if (storageSlot < 0 || storageSlot >= InventoryConstants.InventoryTotal)
+            return;
+
+        _itemPets[storageSlot] = pet;
     }
 
     public Packet Build()
@@ -269,8 +283,9 @@ public sealed class MyInfoPacketWriter
 
         packet.WriteInt(Money);
         packet.WriteByte(Authority);
-        packet.WriteByte(AuthorityTrailer);
-        packet.WriteByte(AuthorityTrailer);
+        var shownRanks = Ranks.Shown;
+        packet.WriteByte(shownRanks.Knights);
+        packet.WriteByte(shownRanks.Personal);
 
         packet.WriteBytes(_skillPointData);
 
@@ -290,11 +305,11 @@ public sealed class MyInfoPacketWriter
         packet.WriteByte(0);
         packet.WriteShort(GenieTime);
         packet.WriteByte(RebirthLevel);
-        packet.WriteByte(0);
-        packet.WriteByte(0);
-        packet.WriteByte(0);
-        packet.WriteByte(0);
-        packet.WriteByte(0);
+        packet.WriteByte(RebirthStrength);
+        packet.WriteByte(RebirthStamina);
+        packet.WriteByte(RebirthDexterity);
+        packet.WriteByte(RebirthIntelligence);
+        packet.WriteByte(RebirthMagic);
         packet.WriteLong(SealedExperience);
         packet.WriteShort(CoverTitle);
         packet.WriteShort(SkillTitle);
@@ -311,27 +326,16 @@ public sealed class MyInfoPacketWriter
         for (var wireIndex = 0; wireIndex < InventoryConstants.MyInfoWireTotal; wireIndex++)
         {
             var storageSlot = InventoryConstants.MyInfoWireSlot(wireIndex);
-            WriteItemRecord(
+            ItemRecordWriter.Write(
                 packet,
                 _itemIds[storageSlot],
                 _itemDurability[storageSlot],
                 _itemCount[storageSlot],
-                _itemFlags[storageSlot]);
+                _itemFlags[storageSlot],
+                _itemPets[storageSlot]);
         }
 
-        for (var reserved = 0; reserved < ReservedItemRecords; reserved++)
-            WriteItemRecord(packet, 0, 0, 0, 0);
-    }
-
-    private static void WriteItemRecord(
-        Packet packet, int itemId, short durability, short count, byte flag)
-    {
-        packet.WriteInt(itemId);
-        packet.WriteShort(durability);
-        packet.WriteShort(count);
-        packet.WriteByte(flag);
-        packet.WriteShort(0);
-        packet.WriteInt(0);
-        packet.WriteInt(0);
+        for (var reserved = 0; reserved < InventoryConstants.MyInfoReservedItemRecords; reserved++)
+            ItemRecordWriter.Write(packet, 0, 0, 0, 0, null);
     }
 }

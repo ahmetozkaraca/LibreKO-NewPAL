@@ -22,6 +22,7 @@ public static partial class CharacterPreview
         var scene = ResolveBody(race);
         if (scene == null) return null;
         var body = scene.Instantiate<Node3D>();
+        SkinShare.ShareUnder(body);
         Graft(body, race, face, gear, hair, hairColour, enableShine);
         AttachWeapons(body, gear, enableShine);
         foreach (var wingAnim in World.AttachWings(body, gear, race, 0, enableShine))
@@ -89,7 +90,12 @@ public static partial class CharacterPreview
         string? faceStem = FacePartStem(race, face);
         if (faceStem != null) GraftPart(parts, 4, faceStem, "characters");
 
-        bool helmet = gear != null && gear.Length > 2 && gear[2] > 0;
+        var costume = gear != null
+            ? Domain.CostumeLook.Dress(gear, false, ArmorResource,
+                (part, resource, itemId) => GraftArmor(parts, part, itemId, resource, race))
+            : null;
+        bool helmet = costume?.Contains(Domain.CostumeLook.HeadPart) == true
+                      || gear != null && gear.Length > 2 && gear[2] > 0;
         if (!helmet && HairPartStem(race, hair) is { } hairStem
             && GraftPart(parts, 5, hairStem, "characters") && hairColour is { } tint)
             TintHair(parts[5], tint);
@@ -98,8 +104,9 @@ public static partial class CharacterPreview
             foreach (var (gi, pn) in ArmorSlotToPart)
             {
                 if (gi >= gear.Length || gear[gi] <= 0) continue;
-                string? stem = ArmorPartStem(gear[gi], race);
-                if (stem != null && GraftPart(parts, pn, stem, "items/armor") && enableShine)
+                if (costume?.Contains(pn) == true) continue;
+                int resource = ArmorResource(gear[gi]);
+                if (resource != 0 && GraftArmor(parts, pn, gear[gi], resource, race) && enableShine)
                     ItemShine.Apply(parts[pn], gear[gi], pn);
             }
     }
@@ -112,7 +119,14 @@ public static partial class CharacterPreview
         var inst = scene.Instantiate<Node3D>();
         var src = inst.FindFirst<MeshInstance3D>();
         bool ok = false;
-        if (src?.Mesh != null) { target.Mesh = src.Mesh; target.Skin = src.Skin; target.Visible = true; ok = true; }
+        if (src?.Mesh != null)
+        {
+            target.Mesh = src.Mesh;
+            target.Skin = SkinShare.Canonical(src.Skin);
+            SkinShare.FixBounds(target);
+            target.Visible = true;
+            ok = true;
+        }
         inst.QueueFree();
         return ok;
     }
@@ -124,14 +138,17 @@ public static partial class CharacterPreview
         return int.TryParse(nodeName.AsSpan(i + 5), out int n) ? n : -1;
     }
 
-    private static string? ArmorPartStem(int itemId, int race)
+    private static int ArmorResource(int itemId) =>
+        _armorItems != null
+        && (_armorItems.TryGetValue(itemId, out int r) || _armorItems.TryGetValue(Domain.ItemData.BaseId(itemId), out r))
+            ? r : 0;
+
+    private static bool GraftArmor(Dictionary<int, MeshInstance3D> parts, int partNode, int itemId, int resource, int race)
     {
-        if (_armorItems == null) return null;
-        if (!_armorItems.TryGetValue(itemId, out int r)
-            && !_armorItems.TryGetValue(itemId / 1000 * 1000, out r))
-            return null;
-        int cat = r / 10000000, mid = (r / 1000) % 10000 + race, type = (r / 10) % 100, variant = r % 10;
-        return $"{cat}_{mid:D4}_{type:D2}_{variant}";
+        int prefix = Domain.CostumeLook.PartPrefix(itemId, Domain.ItemData.Get(itemId)?.SaleType ?? 0);
+        foreach (string stem in Domain.CostumeLook.PartStems(prefix, resource, race))
+            if (GraftPart(parts, partNode, stem, "items/armor")) return true;
+        return false;
     }
 
     private static string? FacePartStem(int race, int face)

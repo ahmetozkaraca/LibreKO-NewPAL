@@ -7,7 +7,6 @@ public partial class World
 {
     private static float LauncherButtonSize => HudPlacement.LauncherButtonSize;
     private const float LauncherGap = 4f;
-    private const int LauncherSlots = 7;
 
     private CanvasLayer _hudLauncherLayer = null!;
     private HBoxContainer _hudLauncher = null!;
@@ -18,6 +17,7 @@ public partial class World
     {
         _hudLauncherLayer = new CanvasLayer { Layer = 67 };
         AddChild(_hudLauncherLayer);
+        PluginHudSeam(_hudLauncherLayer, HudPart.Launcher);
 
         _hudLauncher = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Stop };
         _hudLauncher.AddThemeConstantOverride("separation", (int)LauncherGap);
@@ -27,7 +27,7 @@ public partial class World
         if (Platform.TouchUi) BuildTownButton();
         else
             _hudLauncher.AddChild(LauncherButton(
-                "system/home", "Go to town", () => Net.I.SendGoTown(), town: true));
+                "system/home", "Go to town", TownRecallPress, town: true));
         _hudLauncher.AddChild(LauncherButton(
             "game/helmet", "Character Info", () => ToggleMainWindow("Character")));
         _hudLauncher.AddChild(LauncherButton(
@@ -35,11 +35,9 @@ public partial class World
         _hudLauncher.AddChild(LauncherButton(
             "system/bag", "Inventory", () => ToggleMainWindow("Inventory")));
         _hudLauncher.AddChild(LauncherButton(
-            "system/pus", "Power-Up Store", OpenPowerUpStore));
-        _hudLauncher.AddChild(LauncherButton(
-            "system/gift", "Lottery Event", ToggleLottery));
-        _hudLauncher.AddChild(LauncherButton(
             "system/users-three", "Party", ToggleParty));
+        _hudLauncher.AddChild(LauncherButton(
+            "system/sparkle", "Genie", ToggleGenie));
 
         if (Platform.TouchUi)
         {
@@ -63,7 +61,7 @@ public partial class World
     private void BuildTownButton()
     {
         _townButton = LauncherButton("system/home", "Go to town",
-                                     () => Net.I.SendGoTown(), town: true);
+                                     TownRecallPress, town: true);
         _hudLauncherLayer.AddChild(_townButton);
         HudPlacement.TownButton.ApplyTo(_townButton);
     }

@@ -147,6 +147,7 @@ public partial class World
 
     private static void BeginEntityAction(Ent e, double len, int rank, double now, int anim = NoActionAnim)
     {
+        ResetEntityActionScale(e);
         e.ActionUntil = now + Mathf.Min((float)len, ActionClipCap);
         e.ActionRank = rank;
         e.ActionAnim = anim;
@@ -154,7 +155,36 @@ public partial class World
         e.Clip = null;
     }
 
-    private void PlaySkillAction(int entityId, int action, string[] fallback, int rank, bool loop = false)
+    private readonly System.Collections.Generic.Dictionary<int, int> _remoteCastingSkill = new();
+
+    private static void ResetEntityActionScale(Ent e)
+    {
+        if (e.ActionTimeScale == 1f) return;
+        e.ActionTimeScale = 1f;
+        if (e.Anim != null && e.Anim.SpeedScale != 1f) e.Anim.SpeedScale = 1f;
+    }
+
+    private void HoldEntityCastPose(int casterId, SkillData.Skill s)
+    {
+        if (!s.RootsCaster || s.CastSeconds <= CastStretchMinSeconds) return;
+        if (!_ents.TryGetValue(casterId, out var e) || e.Anim == null || e.Dead) return;
+        double now = Now();
+        double clipLeft = e.ActionUntil - now;
+        if (clipLeft <= 0) return;
+        e.ActionUntil = now + s.CastSeconds;
+        e.ActionTimeScale = (float)(clipLeft / s.CastSeconds);
+        e.Anim.SpeedScale = e.ActionTimeScale;
+    }
+
+    private void EndEntityCastPose(int casterId)
+    {
+        if (!_ents.TryGetValue(casterId, out var e) || e.ActionTimeScale == 1f) return;
+        ResetEntityActionScale(e);
+        e.ActionUntil = 0;
+    }
+
+    private void PlaySkillAction(int entityId, int action, string[] fallback, int rank, bool loop = false,
+                                 bool restart = false)
     {
         if (action < 0) return;
         double now = Now();
@@ -167,26 +197,36 @@ public partial class World
             string? back = ReturnClip(deck);
             double len = loop ? StartHold(deck, action, fallback) : PlayActionOn(deck, action, fallback);
             if (len <= 0) return;
+            if (rank == ActionRankSkill && Net.I.GenieRunning) len *= GenieClipScale();
             BeginSelfAction(len, rank, now, action);
             if (!loop) QueueReturn(deck, back, rank);
         }
         else if (_ents.TryGetValue(entityId, out var e) && !e.Dead)
         {
-            if (e.Anim != null) PlayEntitySkill(e, new PlayerDeck(e.Anim), action, fallback, rank, loop, now);
-            else if (CrowdDeckOf(e, now) is { } crowd) PlayEntitySkill(e, crowd, action, fallback, rank, loop, now);
+            if (e.Anim != null) PlayEntitySkill(e, new PlayerDeck(e.Anim), action, fallback, rank, loop, restart, now);
+            else if (CrowdDeckOf(e, now) is { } crowd) PlayEntitySkill(e, crowd, action, fallback, rank, loop, restart, now);
         }
     }
 
-    private static void PlayEntitySkill<T>(Ent e, T deck, int action, string[] fallback, int rank, bool loop, double now)
+    private static void PlayEntitySkill<T>(Ent e, T deck, int action, string[] fallback, int rank, bool loop, bool restart,
+                                           double now)
         where T : IClipDeck
     {
-        if (now < e.ActionUntil && action == e.ActionAnim) return;
+        if (!restart && now < e.ActionUntil && action == e.ActionAnim) return;
         if (!CanPlayEntityAction(e, rank, now)) return;
         string? back = ReturnClip(deck);
         double len = loop ? StartHold(deck, action, fallback) : PlayActionOn(deck, action, fallback);
         if (len <= 0) return;
         BeginEntityAction(e, len, rank, now, action);
         if (!loop) QueueReturn(deck, back, rank);
+    }
+
+    private double GenieClipScale()
+    {
+        var gear = SelfGear();
+        int right = gear.Length > InventoryConstants.VisRightHand ? ItemData.Get(gear[InventoryConstants.VisRightHand])?.Kind ?? WeaponAnimation.None : WeaponAnimation.None;
+        int left = gear.Length > InventoryConstants.VisLeftHand ? ItemData.Get(gear[InventoryConstants.VisLeftHand])?.Kind ?? WeaponAnimation.None : WeaponAnimation.None;
+        return GenieClip.Scale(right, left);
     }
 
     private void SelfAction(string[] candidates, int rank)
@@ -346,15 +386,15 @@ public partial class World
 
     private void FaceNodeToward(Node3D node, Vector3 from, Vector3 to)
     {
-        if (HeadingToward(from, to) is { } yaw) node.RotationDegrees = new Vector3(0, yaw, 0);
+        if (YawToward(from, to) is { } yaw) node.RotationDegrees = new Vector3(0, yaw, 0);
     }
 
     private void FaceEntityToward(Ent e, Vector3 to)
     {
-        if (HeadingToward(e.Pos, to) is { } yaw) SetEntityYaw(e, yaw);
+        if (YawToward(e.Pos, to) is { } yaw) SetEntityYaw(e, yaw);
     }
 
-    private float? HeadingToward(Vector3 from, Vector3 to)
+    private float? YawToward(Vector3 from, Vector3 to)
     {
         var (fx, fz) = WorldToKo(from);
         var (tx, tz) = WorldToKo(to);

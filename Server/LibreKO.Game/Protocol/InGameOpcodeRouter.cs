@@ -29,7 +29,6 @@ public class InGameOpcodeRouter : IInGameOpcodeRouter
         IItemPacketCoordinator item,
         IKnightsPacketCoordinator knights,
         IKnightsCapePacketCoordinator knightsCape,
-        IRebirthPacketCoordinator rebirth,
         ILootPacketCoordinator loot,
         IMerchantPacketCoordinator merchant,
         IMiscPacketCoordinator misc,
@@ -158,7 +157,6 @@ public class InGameOpcodeRouter : IInGameOpcodeRouter
 
             // Knights/Clan
             [GameOpcodes.GS_KNIGHTS_PROCESS] = knights.HandleProcessAsync,
-            [GameOpcodes.GS_KNIGHTS_LIST] = knights.HandleListAsync,
             // GS_CAPE is routed to knightsCape.HandleAsync below (the real cape-purchase
             // handler with clan validation). The earlier stub `knights.HandleCapeAsync`
             // was a no-op and was being overwritten by this dictionary key.
@@ -220,7 +218,6 @@ public class InGameOpcodeRouter : IInGameOpcodeRouter
             [GameOpcodes.GS_REPORT] = misc.HandleReportAsync,
             [GameOpcodes.GS_PET] = pet.HandleAsync,
             [GameOpcodes.GS_CAPE] = knightsCape.HandleAsync,
-            [GameOpcodes.GS_REBIRTH] = rebirth.HandleAsync,
 
             // No-ops (acknowledged but no server action)
             // (title sub-system), NOT GenderChange. Sending a real S2C response causes

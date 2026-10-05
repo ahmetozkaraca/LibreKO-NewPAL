@@ -43,10 +43,14 @@ public class PreGameService(
     IGameDataService gameData,
     SessionManager sessionManager,
     TimeWeatherBroadcastService timeWeather,
+    IKnightsRuntimeService knightsRuntime,
+    IPetService petService,
+    INationRankService nationRanks,
     IOptions<GameServerSettings> settings,
     ILogger<PreGameService> logger) : IPreGameService
 {
     private const byte NewCharacterStartZone = (byte)ZoneId.Moradon;
+    private const string ClanNoticeTitle = "Clan Notice";
     private const int MaxSocialNumberLength = 15;
 
     public async Task<GameLoginResult> LoginAsync(string login, string password)
@@ -348,7 +352,7 @@ public class PreGameService(
 
         if (subOpcode == (byte)GameStartSubOpcode.Load)
         {
-            var myInfo = await BuildMyInfoPacket(characterId, accountId);
+            var myInfo = await BuildMyInfoPacket(characterId, accountId, session);
             if (myInfo != null)
                 packets.Add(myInfo);
 
@@ -360,6 +364,13 @@ public class PreGameService(
             {
                 packets.Add(BuildQuestClockPacket());
                 packets.Add(BuildQuestStatePacket(session));
+
+                var clan = session.KnightsId > 0 ? sessionManager.Knights.GetClan(session.KnightsId) : null;
+                if (clan != null)
+                    packets.Add(KnightsPacketWriter.ClanUpdate(
+                        clan.Id, clan.Flag, clan.Cape, clan.CapeR, clan.CapeG, clan.CapeB, clan.ClanPointFund));
+                if (clan != null && clan.Notice.Length > 0)
+                    packets.Add(NoticePacketWriter.Login([(ClanNoticeTitle, clan.Notice)]));
             }
 
             packets.Add(PreGamePacketWriter.GameStart());
@@ -373,6 +384,9 @@ public class PreGameService(
                 character.LastOnlineTime = DateTime.UtcNow;
                 await characterRepository.UpdateAsync(character);
             }
+
+            if (session != null)
+                await knightsRuntime.NotifyMemberOnlineAsync(session);
         }
 
         return packets;
@@ -398,7 +412,7 @@ public class PreGameService(
 
     // --- Private helpers ---
 
-    private async Task<Packet?> BuildMyInfoPacket(int characterId, int accountId)
+    private async Task<Packet?> BuildMyInfoPacket(int characterId, int accountId, UserSession? session)
     {
         var character = await characterRepository.GetById(characterId);
         var account = await accountRepository.GetById(accountId);
@@ -409,14 +423,14 @@ public class PreGameService(
 
         var inventory = DeserializeInventory(character.Items);
         var coefficient = gameData.GetCoefficient(character.Class);
-        var stats = coefficient != null
+        var stats = session?.Stats ?? (coefficient != null
             ? AbilityCalculator.Calculate(
                 character.Level, character.Strength, character.Stamina,
                 character.Dexterity, character.Intelligence,
                 character.Class, coefficient, inventory, gameData, null, null,
                 new RebirthBonus(character.RebStr, character.RebSta, character.RebDex,
                     character.RebIntel, character.RebMagic))
-            : new DerivedStats();
+            : new DerivedStats());
 
         var clan = character.KnightsId > 0 ? sessionManager.Knights.GetClan(character.KnightsId) : null;
         var clanFame = ResolveClanFame(character, clan);
@@ -426,9 +440,18 @@ public class PreGameService(
             ? (short)(sessionManager.Knights.GetAllianceForClan(character.KnightsId)?.MainClanId ?? 0)
             : (short)0;
 
+        var pets = await petService.DescribeAsync(inventory);
+        var petsBySlot = new Dictionary<int, PetItemInfo>();
+        for (var slot = 0; slot < inventory.Length; slot++)
+            if (inventory[slot].IsLinked && pets.TryGetValue(inventory[slot].UniqueId, out var pet))
+                petsBySlot[slot] = pet;
+
+        var ranks = nationRanks.Of(character.Id);
+        if (session != null) session.NationRanks = ranks;
+
         return CharacterPacketMapper.BuildMyInfo(new MyInfoPacketContext(
-            character, account, gameData.GetMaxExpForLevel(character.Level),
-            stats, clan, allianceId, clanFame, zoneId, posX, posZ, posY, premiumHours));
+            character, account, RebirthBonus.RequiredExperience(gameData.GetMaxExpForLevel(character.Level), character.RebirthLevel),
+            stats, clan, allianceId, clanFame, zoneId, posX, posZ, posY, premiumHours, petsBySlot, ranks));
     }
 
     private async Task RepairReconnectZoneIfNeededAsync(Character character, AccountNation nation)

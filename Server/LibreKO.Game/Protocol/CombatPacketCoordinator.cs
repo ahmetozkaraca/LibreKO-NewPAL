@@ -58,6 +58,7 @@ public class CombatPacketCoordinator(
         }
 
         await stealthService.RevealAsync(session, InvisibilityType.None);
+        session.MarkCombat();
 
         var isBowAttack = CombatReach.HeldWeapon(session, gameDataService)?.IsBow() == true;
         if (isBowAttack && !magicItemUsageService.HasArrows(session))
@@ -96,6 +97,7 @@ public class CombatPacketCoordinator(
         if (outcome.Dealt <= 0)
             return AttackResult.Failed;
 
+        target.MarkCombat();
         await combatLifecycleService.SendHpChangeAsync(target, session.CharacterId);
         await combatLifecycleService.SendPlayerTargetHpAsync(session, target, outcome.Dealt);
         if (!outcome.Killed)

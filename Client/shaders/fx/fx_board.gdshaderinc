@@ -4,10 +4,10 @@
 #endif
 
 #ifdef FX_LAYERS
-uniform sampler2DArray texture_albedo : source_color, filter_linear, repeat_enable;
+uniform sampler2DArray texture_albedo : filter_linear, repeat_enable;
 varying flat float texture_layer;
 #else
-uniform sampler2D texture_albedo : source_color, filter_linear, repeat_enable;
+uniform sampler2D texture_albedo : filter_linear, repeat_enable;
 #endif
 
 uniform vec3 init_pos;
@@ -21,20 +21,20 @@ uniform bool explicit_rot;
 uniform mat3 fixed_basis;
 uniform float gap;
 
-varying vec4 tint;
+varying float part_a;
 
 void vertex() {
 	float spawn = INSTANCE_CUSTOM.x;
 	float fx_scale = INSTANCE_CUSTOM.y;
 	float inst_alpha = INSTANCE_CUSTOM.z;
 	float t = fx_time - spawn - start_time;
-	tint = part_tint(t);
+	part_a = part_alpha(t);
 	UV = part_uv(UV, t);
 #ifdef FX_LAYERS
 	texture_layer = part_layer(t);
 #endif
 	vec2 base = max(vec2(0.01), size * fx_scale);
-	vec2 extent = max(vec2(0.001), base + size_vel * t + 0.5 * size_accel * (t * t));
+	vec2 extent = max(vec2(0.001), base + (size_vel * t + 0.5 * size_accel * (t * t)) * fx_scale);
 	vec3 pos = init_pos + init_vel * t + 0.5 * accel * (t * t);
 	vec3 eye = INV_VIEW_MATRIX[3].xyz;
 #ifdef FX_GROUND
@@ -71,8 +71,9 @@ void vertex() {
 	vec3 world = basis * vec3(VERTEX.xy * extent, VERTEX.z) + centre;
 	float radius = max(extent.x, extent.y) * 0.5 * length(parent[0]);
 #endif
-	tint.a *= inst_alpha * fx_coverage_fade(centre, radius, eye);
+	fx_keep = inst_alpha * fx_coverage_fade(centre, radius, eye);
 	VERTEX = part_shown(t) && inst_alpha > 0.0 ? (VIEW_MATRIX * vec4(world, 1.0)).xyz : fx_hidden_vertex();
+	fx_clip = fx_view_clip(VERTEX, INV_VIEW_MATRIX);
 }
 
 void fragment() {
@@ -81,6 +82,8 @@ void fragment() {
 #else
 	vec4 tex = texture(texture_albedo, UV);
 #endif
-	ALBEDO = tex.rgb * tint.rgb;
-	ALPHA *= tex.a * tint.a;
+	vec4 fx_out = fx_shade(tex, vec4(1.0, 1.0, 1.0, part_a), fx_blend, fx_clip, CAMERA_VISIBLE_LAYERS, FX_DEPTH_TESTED);
+	if (fx_out.a < 0.0) discard;
+	ALBEDO = fx_out.rgb * fx_keep;
+	ALPHA = fx_out.a * fx_keep;
 }

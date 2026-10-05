@@ -50,7 +50,13 @@ public partial class World
             mi.VisibilityRangeEnd = CrowdSettings.CharacterDistance;
             mi.VisibilityRangeEndMargin = EntityRenderFade;
             mi.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Disabled;
+            SkinShare.FixBounds(mi);
         }
+    }
+
+    private static void MergeRigParts(Ent e)
+    {
+        if (Config.MergeCharacters && e.Anim != null) CharacterMerge.Apply(e.Body);
     }
 
     private void TickEntities(float dt, double now, Vector3 selfPos, Vector3 camPos, Vector3 camForward)
@@ -61,6 +67,8 @@ public partial class World
         float renderDist = CrowdSettings.CharacterDistance;
         var poses = _crowd != null ? _crowd.Entities : Span<float>.Empty;
         int players = 0, detailed = 0, crowd = 0;
+        int animFull = 0, animThrottled = 0, animOff = 0, close = 0;
+        float close2 = Perf.CloseEntityDist * Perf.CloseEntityDist;
         foreach (var e in _ents.Values)
         {
             if (e.HasTarget && e.Speed > 0f && !e.Dead && e.Pos != e.Target)
@@ -80,6 +88,7 @@ public partial class World
 
             var toEntity = e.Pos - camPos;
             float camDist2 = toEntity.LengthSquared();
+            if (camDist2 <= close2) close++;
             if (EntityLod.PassDue(e.LodSlot, _entityFrame)) UpdateEntityLod(e, Mathf.Sqrt(camDist2), selfPos);
             bool inView = EntityLod.InView(toEntity, camForward, e.BoundRadius);
             UpdateEntityAnimRate(e, camDist2, inView, renderDist);
@@ -97,6 +106,12 @@ public partial class World
             }
             if (e.CrowdSlot >= 0) WriteCrowdPose(e, now, poses, camDist2, renderDist, inView);
             if (e.WingAnims != null) TickEntityWings(e, now);
+            if (e.Anim != null)
+            {
+                if (e.AnimPaused) animOff++;
+                else if (e.Rate == AnimationRate.Full) animFull++;
+                else animThrottled++;
+            }
             if (e.Anim == null || e.AnimPaused || e.Rate == AnimationRate.Full) continue;
             e.AnimAccum += dt;
             if (e.Rate == AnimationRate.OffScreen || e.AnimAccum < EntityLod.ThrottledStep) continue;
@@ -109,6 +124,8 @@ public partial class World
         CrowdStats.NearbyPlayers = players;
         CrowdStats.DetailedCharacters = detailed;
         CrowdStats.CrowdCharacters = crowd;
+        Perf.EntityTiers = (_ents.Count, animFull, animThrottled, crowd, animOff);
+        Perf.CloseEntities = close;
     }
 
     private static string LocomotionState(Ent e) =>
@@ -132,7 +149,7 @@ public partial class World
     private static void UpdateEntityAnimRate(Ent e, float camDist2, bool inView, float renderDist)
     {
         if (e.Anim == null) return;
-        var rate = EntityLod.RateFor(camDist2, inView, renderDist, e.Rate);
+        var rate = Perf.SkipPoses ? AnimationRate.Paused : EntityLod.RateFor(camDist2, inView, renderDist, e.Rate);
         if (rate == e.Rate) return;
         if (rate == AnimationRate.Full && e.AnimAccum > 0)
         {

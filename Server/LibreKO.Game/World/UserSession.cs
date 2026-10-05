@@ -81,6 +81,7 @@ public class UserSession
     public int DailyLoyalty { get; set; }
     public bool IsGM { get; set; }
     public bool GmModeEnabled { get; set; } = true;
+    public virtual bool IsBot => false;
 
     // Knight Cash (account-scoped premium currency).
     public int KnightCash { get; set; }
@@ -220,16 +221,27 @@ public class UserSession
 
     // Visual
     public bool IsHidingHelmet { get; set; }
+    public NationRanks NationRanks { get; set; } = NationRanks.None;
     public InvisibilityType Invisibility { get; set; }
     public bool IsInvisible => Invisibility != InvisibilityType.None;
     public short SightRadius { get; set; }
+    public bool IsInfiltrating => Invisibility == InvisibilityType.Infiltration;
+
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+    public long LastCombatTicks { get; set; }
+    public void MarkCombat() => LastCombatTicks = Clock.GetTimestamp();
+    public bool IsInCombat =>
+        LastCombatTicks != 0 && Clock.GetElapsedTime(LastCombatTicks) < CombatState;
     public short TransformId { get; set; } // 0=none, NPC model ID when transformed
+    public NpcInstance? SummonedGuard { get; set; }
     public bool IsTransformed => TransformId > 0;
 
     // Clan/Knights
     public short KnightsId { get; set; }
     public int KnightsPoints { get; set; }
-    public byte KnightsFame { get; set; } // 1=chief, 2=vicechief, 5=trainee
+    public byte KnightsFame { get; set; }
+    public int ClanInviteFrom { get; set; }
+    public short ClanInviteClanId { get; set; }
     public string KnightsName { get; set; } = string.Empty;
     public byte Fame { get; set; } // authority/fame level (captain, etc.)
 
@@ -249,13 +261,23 @@ public class UserSession
     public const byte DrakiSubStageMin = 1;
     public const byte DrakiSubStageMax = 8;
 
-    public DateTime? GenieExpiry { get; set; }
+    public GenieTimeBalance GenieTime { get; } = new();
 
-    public short GenieHours => Character.RemainingGenieHours(GenieExpiry);
+    public short GenieHours => (short)Math.Min(Math.Ceiling(GenieTime.RemainingSeconds / 3600), short.MaxValue);
 
-    public ushort GenieMinutes => Character.RemainingGenieMinutes(GenieExpiry);
+    public ushort GenieMinutes => (ushort)Math.Min(Math.Ceiling(GenieTime.RemainingSeconds / 60), ushort.MaxValue);
 
-    public bool GenieActive { get; set; }
+    private bool _genieActive;
+    public bool GenieActive
+    {
+        get { using var scope = _sync.EnterScope(); return _genieActive; }
+        set
+        {
+            using var scope = _sync.EnterScope();
+            if (value) GenieTime.Resume(); else GenieTime.Pause();
+            _genieActive = value;
+        }
+    }
 
     public byte[] GenieOptions { get; set; } = [];
 
@@ -275,7 +297,8 @@ public class UserSession
 
     // Pet companion
     public PetState? Pet { get; set; }
-    public DateTime LastPetSatisfactionDecay { get; set; }
+    public int LastStruckNpcId { get; set; }
+    public long LastStruckTicks { get; set; }
 
     public int[] DailyOps { get; } = new int[UserDailyOp.Count];
 
@@ -331,6 +354,7 @@ public class UserSession
     public ConcurrentDictionary<int, PendingVolley> PendingArrowHits { get; } = new();
     public long SkillBurstTicks { get; set; }
     public long LastPotionTicks { get; set; }
+    public long MageStatusImmuneUntilTicks { get; set; }
 
     // Buff type-specific state flags (recalculated from ActiveBuffs)
     public bool IsBlinded { get; set; }
@@ -406,6 +430,8 @@ public class UserSession
     public int NewRegionX => (int)(X / RegionManager.RegionSize);
     public int NewRegionZ => (int)(Z / RegionManager.RegionSize);
 
+    private static readonly TimeSpan CombatState = TimeSpan.FromSeconds(GameConstants.CombatStateSeconds);
+
     public UserSession(IClient client, int characterId, int accountId)
     {
         Client = client;
@@ -426,8 +452,10 @@ public class UserSession
         Stats = AbilityCalculator.Calculate(
             Level, Strength, Stamina, Dexterity, Intelligence,
             Class, coefficient, Inventory, gameData, SkillPoints, TitleBonuses(gameData),
-            new RebirthBonus(RebStr, RebSta, RebDex, RebIntel, RebMagic));
-        UserSessionMagicState.ApplyBuffBonuses(this, gameData, coefficient);
+            new RebirthBonus(RebStr, RebSta, RebDex, RebIntel, RebMagic),
+            UserSessionMagicState.BuffStatBonus(this),
+            UserSessionMagicState.WeaponDamageBonus(this));
+        UserSessionMagicState.ApplyBuffBonuses(this);
         MaxHp = Stats.MaxHp;
         MaxMp = Stats.MaxMp;
     }

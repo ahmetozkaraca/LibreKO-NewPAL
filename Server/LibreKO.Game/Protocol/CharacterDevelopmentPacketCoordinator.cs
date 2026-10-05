@@ -22,6 +22,7 @@ public class CharacterDevelopmentPacketCoordinator(
     SessionManager sessionManager,
     IGameDataService gameDataService,
     IJobChangeService jobChangeService,
+    IPlayerProgressionService progression,
     IUserNotificationService userNotificationService,
     ILogger<CharacterDevelopmentPacketCoordinator> logger) : ICharacterDevelopmentPacketCoordinator
 {
@@ -31,8 +32,6 @@ public class CharacterDevelopmentPacketCoordinator(
     private const int RebirthResetCost = 100_000_000;
     private const int RebirthQualificationScroll = 900_579_000;
     private const int NoScrollSlot = -1;
-    private const short FirstRebirthQuest = 1119;
-    private const short LastRebirthQuest = 1122;
 
     private const int StatPresetBodyLength = 7;
     private const int SkillPresetBodyLength = 5;
@@ -310,7 +309,8 @@ public class CharacterDevelopmentPacketCoordinator(
             return;
 
         var subOpcode = (ClassChangeSubOpcode)packet.ReadByte();
-        if (subOpcode != ClassChangeSubOpcode.Eligibility && !IsAtRedistributionNpc(session))
+        if (subOpcode is not (ClassChangeSubOpcode.Eligibility or ClassChangeSubOpcode.RebirthStatChange)
+            && !IsAtRedistributionNpc(session))
             return;
 
         switch (subOpcode)
@@ -360,9 +360,8 @@ public class CharacterDevelopmentPacketCoordinator(
 
         var gained = new RebirthPoints(
             packet.ReadByte(), packet.ReadByte(), packet.ReadByte(), packet.ReadByte(), packet.ReadByte());
-        var levelExperience = gameDataService.GetMaxExpForLevel(session.Level);
         var scrollSlot = gained.Total == RebirthBonus.PointsPerRebirth
-            ? session.WithLock(player => ApplyRebirth(player, gained, levelExperience))
+            ? session.WithLock(player => ApplyRebirth(player, gained))
             : NoScrollSlot;
 
         if (scrollSlot == NoScrollSlot)
@@ -374,10 +373,8 @@ public class CharacterDevelopmentPacketCoordinator(
         var scroll = session.Inventory[scrollSlot];
         await userNotificationService.SendStackChangeAsync(
             session, (byte)scrollSlot, scroll.ItemId, scroll.Count, scroll.Durability);
-        await userNotificationService.SendGoldLossAsync(session, RebirthPacketCoordinator.RebirthGoldCost);
-        await session.Client.SendPacket(LoyaltyChangePacketWriter.Totals(session.Loyalty, session.MonthlyLoyalty));
-        await session.Client.SendPacket(ExperiencePacketWriter.Current(session.Experience));
         await SendRebResultAsync(session, ClassChangeSubOpcode.RebirthStatChange, 1);
+        await progression.CompleteRebirthAsync(session);
         logger.LogInformation(
             "{Name} rebirth +1 (now {Level}): +str={Str} sta={Sta} dex={Dex} int={Int} cha={Cha}",
             session.Name, session.RebirthLevel, gained.Strength, gained.Stamina, gained.Dexterity,
@@ -389,17 +386,17 @@ public class CharacterDevelopmentPacketCoordinator(
         public int Total => Strength + Stamina + Dexterity + Intelligence + Magic;
     }
 
-    private static int ApplyRebirth(UserSession player, RebirthPoints gained, long levelExperience)
+    private static int ApplyRebirth(UserSession player, RebirthPoints gained)
     {
-        if (!RebirthPacketCoordinator.MeetsRequirements(player, levelExperience))
+        if (player.Level < ProgressionTable.MaxLevel
+            || player.RebirthLevel >= RebirthBonus.MaxRebirthLevel
+            || ItemTransfer.IsInventoryLocked(player))
             return NoScrollSlot;
 
         var scrollSlot = FindRebirthScrollSlot(player);
         if (scrollSlot == NoScrollSlot)
             return NoScrollSlot;
 
-        player.Money -= RebirthPacketCoordinator.RebirthGoldCost;
-        player.Loyalty -= RebirthPacketCoordinator.RebirthLoyaltyCost;
         player.Inventory[scrollSlot].Count--;
         if (player.Inventory[scrollSlot].Count <= 0)
             player.Inventory[scrollSlot].Clear();
@@ -410,16 +407,6 @@ public class CharacterDevelopmentPacketCoordinator(
         player.RebIntel = (byte)Math.Min(byte.MaxValue, player.RebIntel + gained.Intelligence);
         player.RebMagic = (byte)Math.Min(byte.MaxValue, player.RebMagic + gained.Magic);
         player.RebirthLevel++;
-        player.Experience = 0;
-
-        if (player.RebirthLevel < RebirthBonus.MaxRebirthLevel)
-        {
-            for (var questId = FirstRebirthQuest; questId <= LastRebirthQuest; questId++)
-            {
-                player.Quest.QuestMap.Remove(questId);
-                player.Quest.RemoveQuestKillCounts(questId);
-            }
-        }
 
         return scrollSlot;
     }

@@ -12,6 +12,7 @@ public class EntityPickerTests
     private const float PickRadius = 48f;
     private const float PadPx = 3f;
     private const float MinPx = 14f;
+    private const float BoxDist = 40f;
 
     private static ScreenProjector View(Vector3 eye, Vector3 target)
     {
@@ -32,7 +33,8 @@ public class EntityPickerTests
         {
             var head = body.Xform.Origin + Vector3.Up;
             if (view.IsBehind(head)) continue;
-            if (EntityPicker.BodyRect(view, body.Xform, localBox(body.Id), PadPx, MinPx) is { } rect
+            if (view.Eye.DistanceSquaredTo(head) <= BoxDist * BoxDist
+                && EntityPicker.BodyRect(view, body.Xform, localBox(body.Id), PadPx, MinPx) is { } rect
                 && rect.HasPoint(mouse))
             {
                 float depth = view.Eye.DistanceSquaredTo(body.Xform.Origin);
@@ -82,9 +84,22 @@ public class EntityPickerTests
         };
         var mouse = view.Project(new Vector3(5f, 8f, 0f));
 
-        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => boxes[id], PadPx, MinPx);
+        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => boxes[id], PadPx, MinPx, BoxDist);
 
         Assert.Equal(new PickHit(1, 0f), hit);
+    }
+
+    [Fact]
+    public void ABodyBeyondTheBoxDistanceIsPickedByItsCentreOnly()
+    {
+        var view = View(new Vector3(0, 2, 60), new Vector3(0, 2, 0));
+        var box = new Aabb(new Vector3(-6, 0, -6), new Vector3(12, 10, 12));
+        var bodies = new List<PickBody> { new(1, Vector3.Zero, 0f, BoundOf(box)) };
+        var mouse = view.Project(new Vector3(5f, 8f, 0f));
+
+        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, _ => box, PadPx, MinPx, BoxDist);
+
+        Assert.NotEqual(new PickHit(1, 0f), hit);
     }
 
     [Fact]
@@ -99,7 +114,7 @@ public class EntityPickerTests
         };
         var mouse = view.Project(new Vector3(1.6f, 1f, 0f));
 
-        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, _ => small, PadPx, MinPx);
+        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, _ => small, PadPx, MinPx, BoxDist);
 
         Assert.Equal(2, hit.Id);
         Assert.True(hit.Pixels > 0f);
@@ -130,7 +145,7 @@ public class EntityPickerTests
                     : view.Project(anchor) + new Vector2(random.NextSingle() * 400 - 200, random.NextSingle() * 400 - 200);
 
                 var expected = Reference(view, mouse, PickRadius, bodies, id => boxes[id]);
-                var actual = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => boxes[id], PadPx, MinPx);
+                var actual = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => boxes[id], PadPx, MinPx, BoxDist);
 
                 Assert.Equal(expected, actual);
             }
@@ -150,7 +165,7 @@ public class EntityPickerTests
         var asked = new List<int>();
         var mouse = view.Project(new Vector3(6f, 1f, 0f));
 
-        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => { asked.Add(id); return box; }, PadPx, MinPx);
+        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => { asked.Add(id); return box; }, PadPx, MinPx, BoxDist);
 
         Assert.Equal(new PickHit(2, 0f), hit);
         Assert.Equal(new[] { 2 }, asked);
@@ -181,7 +196,7 @@ public class EntityPickerTests
         var asked = new List<int>();
         var mouse = view.Project(new Vector3(0f, 1f, 4f));
 
-        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => { asked.Add(id); return box; }, PadPx, MinPx);
+        var hit = new EntityPicker().Pick(view, mouse, PickRadius, bodies, id => { asked.Add(id); return box; }, PadPx, MinPx, BoxDist);
 
         Assert.Equal(new PickHit(2, 0f), hit);
         Assert.Equal(new[] { 2 }, asked);

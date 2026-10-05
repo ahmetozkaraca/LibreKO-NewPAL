@@ -1,4 +1,5 @@
 ﻿using Godot;
+using LibreKO.Domain;
 using Xunit;
 
 namespace LibreKO.Tests;
@@ -10,15 +11,6 @@ public class MotorRulesTests
     {
         Assert.Equal(MoveKeys.Forward | MoveKeys.TurnRight, MotorRules.Mask(true, false, false, true));
         Assert.Equal(MoveKeys.None, MotorRules.Mask(false, false, false, false));
-    }
-
-    [Fact]
-    public void PressedEdgeOnlyForNewlyHeldKeys()
-    {
-        Assert.True(MotorRules.PressedEdge(MoveKeys.Forward, MoveKeys.None));
-        Assert.False(MotorRules.PressedEdge(MoveKeys.Forward, MoveKeys.Forward));
-        Assert.False(MotorRules.PressedEdge(MoveKeys.None, MoveKeys.Forward));
-        Assert.True(MotorRules.PressedEdge(MoveKeys.Forward | MoveKeys.TurnLeft, MoveKeys.Forward));
     }
 
     [Fact]

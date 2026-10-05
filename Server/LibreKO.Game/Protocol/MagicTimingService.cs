@@ -30,6 +30,8 @@ public interface IMagicTimingService
 
     void OnVolleyHit(UserSession session, int skillId);
 
+    void OnFlightLaunched(UserSession session, MagicData magic);
+
     void OnReleaseAccepted(UserSession session, MagicData magic);
 
     bool OnCastAborted(UserSession session, int skillId);
@@ -162,11 +164,19 @@ public sealed class MagicTimingService(TimeProvider? timeProvider = null) : IMag
             session.PendingArrowHits.TryRemove(skillId, out _);
     }
 
+    public void OnFlightLaunched(UserSession session, MagicData magic)
+    {
+        if (magic.PrimaryType == MagicSkillType.Ranged || session.CastingSkillId != magic.Id)
+            return;
+
+        ClearCast(session);
+    }
+
     public void OnReleaseAccepted(UserSession session, MagicData magic)
     {
-        var wasCasting = session.CastingSkillId == magic.Id;
+        var releasesAnAcceptedCast = session.AcceptedCasts.ContainsKey(magic.Id);
         CloseCast(session, magic.Id);
-        if (!wasCasting)
+        if (!releasesAnAcceptedCast)
             ArmCooldown(session, magic, _time.GetUtcNow().UtcTicks);
     }
 

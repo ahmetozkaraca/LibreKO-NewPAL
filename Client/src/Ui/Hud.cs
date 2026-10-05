@@ -89,6 +89,14 @@ public partial class StatBar : Control
         _text.Text = text;
     }
 
+    public void SetFraction(float fraction, string text)
+    {
+        _hasValue = false;
+        _fullText = null;
+        SetFraction(Mathf.Clamp(fraction, 0f, 1f));
+        _text.Text = text;
+    }
+
     private void SetFraction(float frac)
     {
         if (frac == _frac) return;

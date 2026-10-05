@@ -29,6 +29,8 @@ public class MagicPacketCoordinator(
     private const int HeaderBytes = 13;
     private const int PayloadSlotBytes = 4;
     private const int NoTarget = 0;
+    private const int ArrowMissedMarker = -101;
+    private const int MissMarkerSlot = 3;
 
     public async Task HandleAsync(IClient client, Packet packet)
     {
@@ -83,7 +85,10 @@ public class MagicPacketCoordinator(
                 await HandleFlyingAsync(session, magic, targetId);
                 break;
             case MagicProcessOpcode.Effecting:
-                await HandleEffectingAsync(session, magic, targetId);
+                await HandleEffectingAsync(session, magic, targetId, data);
+                break;
+            case MagicProcessOpcode.Fail when IsArrowMiss(magic, data):
+                RecordArrowMiss(session, magic, targetId, data);
                 break;
             case MagicProcessOpcode.Fail:
                 Abort(session, magic);
@@ -103,6 +108,7 @@ public class MagicPacketCoordinator(
     private async Task HandleCastingAsync(UserSession session, MagicData magic, int targetId, int[] data)
     {
         if (!MayCast(session, magic)
+            || !MayApply(session, magic, targetId)
             || !AllowTiming(session, magic, magicTimingService.CheckCasting(session, magic), MagicProcessOpcode.Casting))
         {
             await SendMagicFailAsync(session, magic.Id);
@@ -124,6 +130,8 @@ public class MagicPacketCoordinator(
         }
 
         magicTimingService.OnCastAccepted(session, magic);
+        if (InstantMagicBuffOf(session, magic) is not null)
+            magicTimingService.RefundCooldown(session, magic.Id);
         session.CombatActions.CastBindings[magic.Id] = target.Binding;
         MarkCombatAction(session);
 
@@ -160,6 +168,8 @@ public class MagicPacketCoordinator(
             return;
         }
 
+        magicTimingService.OnFlightLaunched(session, magic);
+
         if (isVolley)
         {
             var arrows = VolleySize(magic);
@@ -183,9 +193,9 @@ public class MagicPacketCoordinator(
             binding.Data);
     }
 
-    private async Task HandleEffectingAsync(UserSession session, MagicData magic, int targetId)
+    private async Task HandleEffectingAsync(UserSession session, MagicData magic, int targetId, int[] data)
     {
-        if (!MayCast(session, magic))
+        if (!MayCast(session, magic) || !MayApply(session, magic, targetId))
         {
             await SendMagicFailAsync(session, magic.Id);
             return;
@@ -210,6 +220,13 @@ public class MagicPacketCoordinator(
             return;
         }
 
+        if (session.IsInCombat && StealthRules.IsInfiltrationPotion(gameDataService, magic.Id))
+        {
+            await session.Client.SendPacket(ChatPacketWriter.SystemNotice((byte)session.Nation, StealthRules.InCombatRefusal));
+            await RefuseReleaseAsync(session, magic);
+            return;
+        }
+
         magicTimingService.OnReleaseAccepted(session, magic);
         session.CombatActions.CastBindings.TryRemove(magic.Id, out _);
 
@@ -221,10 +238,14 @@ public class MagicPacketCoordinator(
         }
 
         MarkCombatAction(session);
+        var instantMagic = InstantMagicBuffOf(session, magic);
         var charge = MagicCharge.Deferred(() => magicCostService.TryPayAsync(session, magicCostService.CostOf(magic)));
-        await magicExecutionService.ExecuteAsync(session, magic, magic.Id, binding.TargetId, [.. binding.Data], charge);
+        int[] payload = IsBlink(magic) ? data : [.. binding.Data];
+        await magicExecutionService.ExecuteAsync(session, magic, magic.Id, binding.TargetId, payload, charge);
         if (!charge.IsPaid)
             magicTimingService.RefundCooldown(session, magic.Id);
+        else if (instantMagic is { } spent)
+            await magicExecutionService.CancelAsync(session, spent);
     }
 
     private async Task HandleVolleyHitAsync(UserSession session, MagicData magic, int targetId)
@@ -255,7 +276,7 @@ public class MagicPacketCoordinator(
     private void Abort(UserSession session, MagicData magic)
     {
         session.CombatActions.CastBindings.TryGetValue(magic.Id, out var binding);
-        if (!AbandonCast(session, magic.Id))
+        if (binding is { HasFlown: true } || !AbandonCast(session, magic.Id))
             return;
 
         worldEvents.Magic(
@@ -265,6 +286,19 @@ public class MagicPacketCoordinator(
             session.CharacterId,
             binding?.TargetId ?? NoTarget,
             includeSubject: false);
+    }
+
+    private static bool IsArrowMiss(MagicData magic, int[] data) =>
+        magic.PrimaryType == MagicSkillType.Ranged && data[MissMarkerSlot] == ArrowMissedMarker;
+
+    private void RecordArrowMiss(UserSession session, MagicData magic, int targetId, int[] data)
+    {
+        if (!magicTimingService.IsVolleyInFlight(session, magic.Id))
+            return;
+
+        magicTimingService.OnVolleyHit(session, magic.Id);
+        worldEvents.Magic(
+            session, MagicProcessOpcode.Fail, magic.Id, session.CharacterId, targetId, data, includeSubject: false);
     }
 
     private async Task RefuseReleaseAsync(UserSession session, MagicData magic)
@@ -294,7 +328,33 @@ public class MagicPacketCoordinator(
 
         return (PhantomCrowd.IsPhantom(session) || MayOwn(session, magic))
             && MagicWeaponRequirement.IsMet(magic, session, gameDataService)
-            && (magic.UseItem == 0 || magic.ItemGroup != MagicWeaponRequirement.PotionItemGroup || session.CanUsePotions);
+            && (magic.UseItem == 0 || magic.ItemGroup != MagicWeaponRequirement.PotionItemGroup || session.CanUsePotions)
+            && !ForbiddenToFragmentCarrier(session, magic);
+    }
+
+    private bool MayApply(UserSession session, MagicData magic, int targetId) =>
+        !HealOverTimeAlreadyRunning(session, magic, targetId) && !MissesRequiredBuff(session, magic);
+
+    private bool ForbiddenToFragmentCarrier(UserSession session, MagicData magic)
+    {
+        if (!session.ActiveBuffs.Values.Any(b => b.BuffType == BuffType.FragmentOfManes && !b.IsExpired))
+            return false;
+
+        if (magic.PrimaryType == MagicSkillType.Warp)
+        {
+            logger.LogWarning("Refusing warp skill {SkillId} from Fragment of Manes carrier {Name}", magic.Id, session.Name);
+            return true;
+        }
+
+        if (magic.PrimaryType == MagicSkillType.Buff
+            && MagicTypeLookup.TryResolve(gameDataService.MagicType4Table, magic, magic.Id, out var carrierType4)
+            && ((BuffType)carrierType4.BuffType == BuffType.Speed || carrierType4.Speed > 100))
+        {
+            logger.LogWarning("Refusing speed buff {SkillId} from Fragment of Manes carrier {Name}", magic.Id, session.Name);
+            return true;
+        }
+
+        return false;
     }
 
     private bool MayOwn(UserSession session, MagicData magic)
@@ -312,6 +372,13 @@ public class MagicPacketCoordinator(
                 return false;
         }
 
+        if (!MagicSkillRequirement.IsGranted(magic, session.TransformId))
+        {
+            logger.LogWarning("Refusing skill {SkillId} from {Name}: tree {Tree} needs a nation role or a command form (transform {TransformId})",
+                magic.Id, session.Name, magic.Skill, session.TransformId);
+            return false;
+        }
+
         if (!MagicSkillRequirement.IsMet(magic, session.Level, session.SkillPoints))
         {
             logger.LogWarning(
@@ -326,6 +393,11 @@ public class MagicPacketCoordinator(
 
         return true;
     }
+
+    private bool IsBlink(MagicData magic) =>
+        magic.PrimaryType == MagicSkillType.Warp
+        && MagicTypeLookup.TryResolve(gameDataService.MagicType8Table, magic, magic.Id, out var type8Data)
+        && (MagicWarpType)type8Data.WarpType == MagicWarpType.Blink;
 
     private bool IsSelfRevival(MagicData magic) =>
         magic.UseItem != 0
@@ -374,6 +446,52 @@ public class MagicPacketCoordinator(
             $"cast skill {magic.Id} {target.Distance:F0}m away, range {magicTargetingService.CastRange(session, magic):F0}m");
     }
 
+    private bool HealOverTimeAlreadyRunning(UserSession session, MagicData magic, int targetId)
+    {
+        if (magic.PrimaryType != MagicSkillType.OverTime
+            || !MagicTypeLookup.TryResolve(gameDataService.MagicType3Table, magic, magic.Id, out var type3Data)
+            || !MagicOverTimeService.IsHealOverTime(type3Data))
+            return false;
+
+        var holder = (SkillMoral)magic.Moral switch
+        {
+            SkillMoral.Self => session,
+            <= SkillMoral.Party => targetId == session.CharacterId || targetId == MagicTargetingService.AreaTargetId
+                ? session
+                : sessionManager.GetByCharacterId(targetId),
+            SkillMoral.PartyAll => session,
+            _ => null,
+        };
+        return holder != null && MagicOverTimeService.HasHealOverTime(holder);
+    }
+
+    private bool MissesRequiredBuff(UserSession session, MagicData magic)
+    {
+        if (magic.PrimaryType != MagicSkillType.Melee
+            || !MagicTypeLookup.TryResolve(gameDataService.MagicType1Table, magic, magic.Id, out var type1Data)
+            || type1Data.RequiredBuffType == 0)
+            return false;
+
+        return !session.ActiveBuffs.Values.Any(buff =>
+            (byte)buff.BuffType == type1Data.RequiredBuffType && !buff.IsExpired);
+    }
+
+    private int? InstantMagicBuffOf(UserSession session, MagicData magic)
+    {
+        if (IsInstantMagic(magic))
+            return null;
+
+        foreach (var (buffSkillId, buff) in session.ActiveBuffs)
+            if (buff.BuffType == BuffType.InstantMagic && !buff.IsExpired)
+                return buffSkillId;
+        return null;
+    }
+
+    private bool IsInstantMagic(MagicData magic) =>
+        magic.PrimaryType == MagicSkillType.Buff
+        && MagicTypeLookup.TryResolve(gameDataService.MagicType4Table, magic, magic.Id, out var type4Data)
+        && (BuffType)type4Data.BuffType == BuffType.InstantMagic;
+
     private bool OpensTransformationList(UserSession session, MagicData magic) =>
         magic.PrimaryType == MagicSkillType.None
         && magic.SecondaryType != MagicSkillType.None
@@ -386,7 +504,8 @@ public class MagicPacketCoordinator(
     {
         MagicSkillType.Buff =>
             MagicTypeLookup.TryResolve(gameDataService.MagicType4Table, magic, skillId, out var type4Data)
-            && MagicBuffClassifier.IsBuff(type4Data),
+            && MagicBuffClassifier.IsBuff(type4Data)
+            && (BuffType)type4Data.BuffType != BuffType.FragmentOfManes,
         MagicSkillType.Transform or MagicSkillType.Stealth => true,
         _ => false,
     };

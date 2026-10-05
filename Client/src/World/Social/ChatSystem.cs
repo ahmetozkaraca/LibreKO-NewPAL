@@ -39,6 +39,7 @@ internal sealed class ChatSystem
     internal const byte WhisperChannel = ChatChannel.Whisper;
     private const byte ChatRoomChannel = ChatChannel.ChatRoom;
     private const byte ClanRecruitChannel = ChatChannel.ClanRecruit;
+    private const byte CommanderChannel = ChatChannel.Commander;
     private const int ChatLayer = 66;
     private const int NoticeLayer = 69;
 
@@ -48,34 +49,44 @@ internal sealed class ChatSystem
     private const ulong FloodIntervalMs = 300;
     private ulong _lastSubmitMs;
     private string _pendingWhisperTo = "";
+    private string _lastWhisperFrom = "";
+
+    private static readonly HashSet<string> ReplyCommands = new(StringComparer.OrdinalIgnoreCase) { "r", "reply" };
+    private static readonly HashSet<string> WhisperCommands = new(StringComparer.OrdinalIgnoreCase) { "w", "tell" };
+    private static readonly HashSet<string> CommandsOpenToEveryone = new(StringComparer.OrdinalIgnoreCase) { "setlevel" };
 
     private readonly Dictionary<byte, Button> _channelButtons = new();
     private const int LogMax = 200;
+    private readonly Queue<string> _log = new();
 
     internal ChatSystem(IWorldContext ctx) => _ctx = ctx;
 
     internal Func<string, bool>? LocalCommand;
 
-    internal bool IsActive => _active;
+    internal bool IsActive => _active || PluginTyping;
+
+    internal bool PluginTyping { get; set; }
+
+    internal IReadOnlyList<string> History => _log.ToArray();
 
     internal Control Panel => _root;
 
     private static (string Tag, string Col) ChanStyle(byte type) => type switch
     {
-        ChatChannel.General      => ("",         "e8e8e8"),
-        ChatChannel.Whisper      => ("whisper",  "ff7ad9"),
-        ChatChannel.Party        => ("party",    "5fd95f"),
-        ChatChannel.Shout        => ("shout",    "ff9a3c"),
-        ChatChannel.Clan         => ("clan",     "46d3c0"),
-        ChatChannel.Public       => ("GM",       "ffe24a"),
-        ChatChannel.WarSystem    => ("GM",       "ffe24a"),
-        ChatChannel.GameMaster   => ("GM",       "ffe24a"),
-        ChatChannel.Nation       => ("nation",   "c8e66b"),
-        ChatChannel.Trade        => ("trade",    "d2b48c"),
-        ChatChannel.Alliance     => ("alliance", "6fb7ff"),
-        ChatChannel.SeekingParty => ("zone",     "9aa0a6"),
-        ChatChannel.ClanOfficer  => ("officer",  "b48cff"),
-        _                        => ("",         "e8e8e8"),
+        ChatChannel.General      => ("",          "e8e8e8"),
+        ChatChannel.Whisper      => ("whisper",   "ff7ad9"),
+        ChatChannel.Party        => ("party",     "5fd95f"),
+        ChatChannel.Shout        => ("shout",     "ff9a3c"),
+        ChatChannel.Clan         => ("clan",      "46d3c0"),
+        ChatChannel.Public       => ("GM",        "ffe24a"),
+        ChatChannel.WarSystem    => ("GM",        "ffe24a"),
+        ChatChannel.GameMaster   => ("GM",        "ffe24a"),
+        CommanderChannel         => ("commander", "c8e66b"),
+        ChatChannel.Trade        => ("trade",     "d2b48c"),
+        ChatChannel.Alliance     => ("alliance",  "6fb7ff"),
+        ChatChannel.SeekingParty => ("zone",      "9aa0a6"),
+        ChatChannel.ClanOfficer  => ("officer",   "b48cff"),
+        _                        => ("",          "e8e8e8"),
     };
 
     private static string NationCol(int nation, bool isGm) =>
@@ -84,14 +95,26 @@ internal sealed class ChatSystem
     private static string ChanName(byte type) => type switch
     {
         ChatChannel.General => "General", ChatChannel.Whisper => "Whisper", ChatChannel.Party => "Party",
-        ChatChannel.Shout => "Shout", ChatChannel.Clan => "Clan", ChatChannel.Nation => "Nation",
+        ChatChannel.Shout => "Shout", ChatChannel.Clan => "Clan", CommanderChannel => "Commander",
         ChatChannel.Alliance => "Alliance", ChatChannel.ClanOfficer => "Officer", _ => "General",
     };
+
+    internal void SendText(string text) => Submit(text);
 
     internal void Build()
     {
         var layer = new CanvasLayer { Layer = ChatLayer };
         _ctx.Root.AddChild(layer);
+        if (PluginHost.Ui.HudHidden(LibreKO.Plugins.HudPart.Chat))
+        {
+            layer.Visible = false;
+            if (PluginHost.Ui.HudReplacement(LibreKO.Plugins.HudPart.Chat) is { } build)
+            {
+                var pluginLayer = new CanvasLayer { Layer = 66 };
+                _ctx.Root.AddChild(pluginLayer);
+                pluginLayer.AddChild(build());
+            }
+        }
 
         _root = new VBoxContainer
         {
@@ -108,7 +131,7 @@ internal sealed class ChatSystem
         foreach (var (label, type) in new (string, byte)[]
                  {
                      ("All", ChatChannel.General), ("Shout", ChatChannel.Shout), ("Party", ChatChannel.Party),
-                     ("Clan", ChatChannel.Clan), ("Nation", ChatChannel.Nation), ("Alliance", ChatChannel.Alliance),
+                     ("Clan", ChatChannel.Clan), ("Commander", CommanderChannel), ("Alliance", ChatChannel.Alliance),
                  })
         {
             byte t = type;
@@ -197,7 +220,7 @@ internal sealed class ChatSystem
         {
             MaxLength = 128,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            PlaceholderText = "Enter to chat — @name whisper · ! shout · # party · $ clan · % nation · & alliance · / command",
+            PlaceholderText = "Enter to chat — @name whisper · ! shout · # party · $ clan · % commander · & alliance · / command",
         };
         _input.TextSubmitted += Submit;
         _inputRow.AddChild(_input);
@@ -291,6 +314,16 @@ internal sealed class ChatSystem
 
     internal void ShowNoticePreview(string msg) => OnNotice(msg);
 
+    private const byte ClanChannel = 6;
+
+    private void ShowServerLine(ChatLine line)
+    {
+        var (tag, col) = ChanStyle(line.Type);
+        Append(line.Type == ClanChannel
+            ? $"[color=#{col}][lb]{tag}[rb] {BbCode.Esc(line.Message)}[/color]"
+            : $"[color=#{col}]{BbCode.Esc(line.Message)}[/color]");
+    }
+
     private void OnNotice(string msg)
     {
         Info(msg);
@@ -308,6 +341,11 @@ internal sealed class ChatSystem
 
     internal void Open()
     {
+        if (PluginHost.Ui.HudHidden(HudPart.Chat))
+        {
+            PluginHost.Game.RaiseChatInputRequested();
+            return;
+        }
         _active = true;
         SetInputRowActive(true);
         _panelStyle.BgColor = new Color(0, 0, 0, _backgroundAlpha);
@@ -375,6 +413,7 @@ internal sealed class ChatSystem
         if (text.Length == 0) { Close(); return; }
 
         if (text[0] == '/' && LocalCommand?.Invoke(text.Substring(1).Trim()) == true) { Close(); return; }
+        if (text[0] == '/' && RunSlashCommand(text.Substring(1).Trim())) { Close(); return; }
 
         ulong now = Time.GetTicksMsec();
         if (now - _lastSubmitMs < FloodIntervalMs)
@@ -404,7 +443,9 @@ internal sealed class ChatSystem
         }
         else if (body.Length > 0)
         {
-            if (chan == ChatRoomChannel)
+            if (chan == CommanderChannel && Net.I.MyClan.Fame != ClanRanks.CommandCaptain)
+                Info("Only war captains can use commander chat.");
+            else if (chan == ChatRoomChannel)
                 Net.I.SendChatRoomSay(body);
             else if (chan == ClanRecruitChannel)
                 Info("Clan recruitment chat is not available yet.");
@@ -413,6 +454,36 @@ internal sealed class ChatSystem
         }
 
         Close();
+    }
+
+    private bool RunSlashCommand(string command)
+    {
+        int sp = command.IndexOf(' ');
+        string word = sp < 0 ? command : command[..sp];
+        string args = sp < 0 ? "" : command[(sp + 1)..].Trim();
+
+        if (ReplyCommands.Contains(word))
+        {
+            if (_lastWhisperFrom.Length == 0) Info("No one has whispered you yet.");
+            else if (args.Length == 0) WhisperOpened?.Invoke(_lastWhisperFrom);
+            else SendWhisper(_lastWhisperFrom, args);
+            return true;
+        }
+
+        if (WhisperCommands.Contains(word))
+        {
+            int gap = args.IndexOf(' ');
+            string name = gap < 0 ? args : args[..gap];
+            string message = gap < 0 ? "" : args[(gap + 1)..].Trim();
+            if (name.Length == 0) Info($"Usage: /{word} <name> <message>");
+            else if (message.Length == 0) WhisperOpened?.Invoke(name);
+            else SendWhisper(name, message);
+            return true;
+        }
+
+        if (Net.I.IsGm || CommandsOpenToEveryone.Contains(word)) return false;
+        Info($"Unknown command: /{word}");
+        return true;
     }
 
     internal Action<string, string>? WhisperEcho;
@@ -443,7 +514,7 @@ internal sealed class ChatSystem
             case '!': return (ChatChannel.Shout, rest, "");
             case '#': return (ChatChannel.Party, rest, "");
             case '$': return (ChatChannel.Clan, rest, "");
-            case '%': return (ChatChannel.Nation, rest, "");
+            case '%': return (CommanderChannel, rest, "");
             case '&': return (ChatChannel.Alliance, rest, "");
             case '~': return (ChatChannel.ClanOfficer, rest, "");
             case '|': return (ChatChannel.ClanRecruit, rest, "");
@@ -456,7 +527,18 @@ internal sealed class ChatSystem
 
     private void OnChat(ChatLine line)
     {
-        if (line.Type == WhisperChannel) return;
+        if (line.Type == WhisperChannel)
+        {
+            if (line.Name.Length > 0 && !string.Equals(line.Name, Net.I.LastEnter.Name, StringComparison.OrdinalIgnoreCase))
+                _lastWhisperFrom = line.Name;
+            return;
+        }
+
+        if (line.CharId < 0 && line.Name.Length == 0)
+        {
+            ShowServerLine(line);
+            return;
+        }
 
         string text = Understandable(line) ? line.Message : Garble(line.Message);
 
@@ -832,6 +914,9 @@ internal sealed class ChatSystem
 
     internal void Append(string bbcode)
     {
+        _log.Enqueue(bbcode);
+        if (_log.Count > LogMax) _log.Dequeue();
+        PluginHost.Game.RaiseChatLine(bbcode);
         UpdateChatPeek(bbcode);
         _scroll.AddLine(bbcode);
     }

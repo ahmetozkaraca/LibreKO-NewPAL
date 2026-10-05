@@ -30,10 +30,13 @@ public interface IQuestHost
     bool CanReceiveStacks(int count);
     int PlayerWeight { get; }
     long PlayerExperience { get; }
+    int PlayerRebirthLevel => 0;
     int QuestStatus(int questId);
     int KillCount(int questId, int group);
     bool HasActiveKillQuest();
     bool DailyRewardAvailable(int slot);
+    int Weekday => (int)DateTime.UtcNow.DayOfWeek;
+    bool HasEffect(int skillId) => false;
     bool RollChance(int percent);
     bool ReachedLevel(int level, int expPercent);
     int RollDice(int max);
@@ -70,7 +73,9 @@ public interface IQuestHost
     void RunGenieExchange(int itemId, int hours);
     void ShowLocation(QuestLocation location, int questId);
     void TeleportToZone(int zoneId, int x, int z);
+    void TeleportClanToZone(int zoneId, int x, int z);
     void EnterInstance(int zoneId, int set, int x, int z);
+    void EnterClanInstance(int zoneId, int set, int x, int z);
     void CastSkill(int skillId);
     void DespawnNpc();
     void SummonNpc(int npcId, int count, int x, int z);
@@ -85,6 +90,9 @@ public interface IQuestHost
     void OpenRenamePanel();
     void OpenJobChangePanel();
     void OpenClanRenamePanel();
+    void OpenRebirthPanel();
+    void OpenFamiliarPanel();
+    void OpenFamiliarShop();
 
     void Unsupported(string what);
 }

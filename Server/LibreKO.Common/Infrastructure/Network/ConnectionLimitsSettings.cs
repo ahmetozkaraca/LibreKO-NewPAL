@@ -7,6 +7,7 @@ public class ConnectionLimitsSettings
     public int MaxConnectionsPerIp { get; set; } = 10;
     public int ConnectionRateWindowSeconds { get; set; } = 10;
     public int MaxConnectionAttemptsPerWindow { get; set; } = 20;
+    public bool ExemptLoopback { get; set; } = true;
     public int LoginTimeoutSeconds { get; set; } = 60;
     public int IdleTimeoutSeconds { get; set; } = 600;
     public int PartialFrameTimeoutSeconds { get; set; } = 30;

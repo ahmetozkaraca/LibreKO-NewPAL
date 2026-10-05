@@ -22,6 +22,9 @@ public sealed partial class HudLayout : Node
 
     private static event Action? EditModeChanged;
 
+    public event Action? Placed;
+    public static bool PersistLayouts { get; set; } = true;
+
     private readonly Control _target;
     private readonly Control? _dragHandle;
     private readonly string _id;
@@ -81,7 +84,7 @@ public sealed partial class HudLayout : Node
         _resizable = resizable;
         _defaultSize = defaultSize;
         _minimumSize = minimumSize;
-        _persist = persist;
+        _persist = persist && PersistLayouts;
         _resizeCorner = resizeCorner;
         _moveCorner = moveCorner;
         _moveGripAlwaysVisible = moveGripAlwaysVisible;
@@ -126,6 +129,7 @@ public sealed partial class HudLayout : Node
 
         GetViewport().SizeChanged += KeepOnScreen;
         _target.VisibilityChanged += KeepOnScreen;
+        _target.Resized += ClampAfterResize;
         _target.VisibilityChanged += RefreshOverlays;
         _target.ItemRectChanged += RefreshOverlays;
         EditModeChanged += RefreshOverlays;
@@ -138,7 +142,19 @@ public sealed partial class HudLayout : Node
     private void KeepOnScreen()
     {
         if (!GodotObject.IsInstanceValid(_target) || !_target.IsVisibleInTree()) return;
-        Callable.From(ClampOnScreen).CallDeferred();
+        Callable.From(FollowDefaultOnScreen).CallDeferred();
+    }
+
+    private void ClampAfterResize() => Callable.From(ClampOnScreen).CallDeferred();
+
+    internal void ReapplyDefault() => FollowDefaultOnScreen();
+
+    private void FollowDefaultOnScreen()
+    {
+        if (!GodotObject.IsInstanceValid(_target)) return;
+        if (_anchor == null && _persist && _defaultPosition != null && !_dragging && !Config.HasWindowPos(_id))
+            _target.Position = _defaultPosition();
+        ClampOnScreen();
     }
 
     private void InstallOverlays()
@@ -247,6 +263,7 @@ public sealed partial class HudLayout : Node
 
     private void RefreshOverlays()
     {
+        using var scope = Perf.Measure(Perf.Section.Ui);
         if (!GodotObject.IsInstanceValid(_target) || !_target.IsInsideTree()) return;
         bool shown = _target.IsVisibleInTree();
         if (_moveGrip != null && GodotObject.IsInstanceValid(_moveGrip))
@@ -280,6 +297,7 @@ public sealed partial class HudLayout : Node
         if (GodotObject.IsInstanceValid(_target))
         {
             _target.VisibilityChanged -= KeepOnScreen;
+            _target.Resized -= ClampAfterResize;
             _target.VisibilityChanged -= RefreshOverlays;
             _target.ItemRectChanged -= RefreshOverlays;
         }
@@ -308,9 +326,11 @@ public sealed partial class HudLayout : Node
         {
             _target.Position = _dragOriginPosition;
             CycleBackgroundOpacity();
+            return;
         }
         ClampOnScreen();
         if (_persist) Config.SaveWindowPos(_id, _target.Position);
+        Placed?.Invoke();
     }
 
     internal void CycleBackgroundOpacity()
@@ -358,7 +378,7 @@ public sealed partial class HudLayout : Node
         var min = _target.GetCombinedMinimumSize();
         var size = new Vector2(
             Mathf.Max(_target.Size.X, min.X),
-            Mathf.Max(_target.Size.Y, min.Y));
+            Mathf.Max(_target.Size.Y, min.Y)) * _target.Scale;
         var p = _target.Position;
         p.X = Mathf.Clamp(p.X, 0f, Mathf.Max(0f, vp.X - size.X));
         p.Y = Mathf.Clamp(p.Y, 0f, Mathf.Max(0f, vp.Y - size.Y));

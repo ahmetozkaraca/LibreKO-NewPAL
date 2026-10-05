@@ -1,6 +1,7 @@
 ﻿using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
+using LibreKO.Common.Gameplay;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Common.Infrastructure.Persistence.Seed;
 using LibreKO.Game.Scripting;
@@ -45,6 +46,10 @@ public class AdminPacketCoordinator(
     ILotteryService lotteryService,
     PhantomCrowd phantomCrowd,
     PhantomCrowdCommands crowdCommands,
+    IMerchantBotService merchantBotService,
+    IJuraidMountainService juraidMountainService,
+    IItemGrantService itemGrantService,
+    TimeProvider time,
     ILogger<AdminPacketCoordinator> logger) : IAdminPacketCoordinator
 {
     private const int MaxGmSummonCount = 50;
@@ -52,6 +57,7 @@ public class AdminPacketCoordinator(
     private const byte OperatorArrest = 1;
     private const byte OperatorCutoff = 5;
     private const byte OperatorSummon = 7;
+    private const string ItemUsage = "+item <itemId> [count] | <name> - Give yourself an item, or search items by name";
 
     public async Task HandleOperatorAsync(IClient client, Packet packet)
     {
@@ -257,6 +263,15 @@ public class AdminPacketCoordinator(
                 await SendNoticeAsync(session, $"Online players: {sessionManager.GetAll().Count()}");
                 break;
 
+            case "summon":
+                await HandleSummonAsync(session, arg);
+                break;
+
+            case "bots":
+            case "bot":
+                await HandleBotsAsync(session, arg);
+                break;
+
             case "waropen":
                 if (byte.TryParse(arg, out var zoneId) && BattleZoneManager.IsBattleZone(zoneId))
                 {
@@ -288,8 +303,8 @@ public class AdminPacketCoordinator(
                 await HandleTempleEventCommandAsync(session, TempleEvent.Chaos, ZoneId.ChaosDungeon, "Chaos Dungeon", arg);
                 break;
 
+            case "jrcancel":
             case "templecancel":
-            case "cancelevent":
                 if (await eventSchedulerService.CancelTempleEventAsync())
                 {
                     await SendNoticeAsync(session, "Temple event cancelled.");
@@ -303,14 +318,15 @@ public class AdminPacketCoordinator(
             case "?":
             case "help":
                 await SendNoticeAsync(session, "GM Commands:");
-                await SendNoticeAsync(session, "+give <itemId> [count] - Give item");
+                await SendNoticeAsync(session, ItemUsage);
                 await SendNoticeAsync(session, "+monsummon <npcId> [count] - Spawn monsters here once; they never respawn");
-                await SendNoticeAsync(session, "+item <name> - Search items by name");
                 await SendNoticeAsync(session, "+gold <amount> - Give/take gold");
                 await SendNoticeAsync(session, "+kc <name> <amount> - Give/take Knight Cash");
                 await SendNoticeAsync(session,
                     "+setlevel <1-83> - Set level; resets stats + mastery, clears the skill bar");
                 await SendNoticeAsync(session, "+hp - Restore HP/MP");
+                await SendNoticeAsync(session, "+summon <name|pattern> - Bring a player, or everyone whose name matches (* = any text), to you");
+                await SendNoticeAsync(session, BotsUsage);
                 if (phantomCrowd.Enabled)
                 {
                     await SendNoticeAsync(session, "+crowd <count> | off - Summon or dismiss phantom players for load tests");
@@ -327,20 +343,38 @@ public class AdminPacketCoordinator(
                 await SendNoticeAsync(session, "+santa/+angel/+offsanta - Santa/Angel");
                 await SendNoticeAsync(session, "+waropen <zoneId>/+warclose/+snowwar");
                 await SendNoticeAsync(session, "+bifroststart [min] / +bifrostclose - Bifrost event");
-                await SendNoticeAsync(session, "+jr [sec] / +bdw [sec] / +chaos [sec] / +templecancel - Temple Events");
+                await SendNoticeAsync(session, "+jr [sec|min] / +jrcancel / +bdw [sec] / +chaos [sec] / +templecancel - Temple Events");
                 await SendNoticeAsync(session, "+cropen <eventIndex> / +crclose / +crstatus - Collection Race");
                 await SendNoticeAsync(session, "+lottery start [id] / +lottery close / +lottery cancel - Lottery Event");
+                await SendNoticeAsync(session, "+savemerchantbots - Save active merchant bots to DB");
+                await SendNoticeAsync(session, "+loadbotmerchant - Load and spawn merchant bots from DB");
+                await SendNoticeAsync(session, "+clearmerchantbots - Clear all active merchant bots");
                 await SendNoticeAsync(session, "+zone | +zone <id> - List zones / teleport to zone home");
                 await SendNoticeAsync(session, "+reloadscripts - Reload quest scripts without restart");
                 await SendNoticeAsync(session, "+reseed - Seed JSON to DB + reload (drops/NPCs/items)");
                 break;
 
-            case "give":
-                await HandleGiveItemAsync(session, arg);
+            case "savemerchantbots":
+            case "savebotmerchant":
+                await merchantBotService.SaveActiveBotsAsync(session);
+                break;
+
+            case "loadbotmerchant":
+            case "loadmerchantbots":
+                await merchantBotService.LoadAllBotsAsync(session);
+                break;
+
+            case "clearmerchantbots":
+            case "clearbotmerchants":
+                await merchantBotService.ClearAllBotsAsync(session);
                 break;
 
             case "item":
-                await HandleItemSearchAsync(session, arg);
+                var firstToken = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                if (firstToken != null && int.TryParse(firstToken, out _))
+                    await HandleGiveItemAsync(session, arg);
+                else
+                    await HandleItemSearchAsync(session, arg);
                 break;
 
             case "mute":
@@ -455,6 +489,10 @@ public class AdminPacketCoordinator(
                 await HandleAdjustAsync(session, arg, kind: "np");
                 break;
 
+            case "rank":
+                await HandleRankAsync(session, arg);
+                break;
+
             case "mon":
             case "monster":
                 await HandleSummonMonsterAsync(session, arg);
@@ -514,7 +552,7 @@ public class AdminPacketCoordinator(
             return;
         }
 
-        await DisconnectAsync(target.Client);
+        await RemoveFromServerAsync(target, AccountKickCode.RemovedByGameMaster);
         await SendNoticeAsync(session, $"Kicked {target.Name}.");
         logger.LogInformation("GM {Gm} kicked {Target}", session.Name, target.Name);
     }
@@ -637,6 +675,26 @@ public class AdminPacketCoordinator(
             return;
         }
     }
+
+    private async Task HandleRankAsync(UserSession session, string arg)
+    {
+        string name = arg.Trim();
+        var target = name.Length == 0 ? session : sessionManager.GetByName(name);
+        if (target == null)
+        {
+            await SendNoticeAsync(session, $"Player not found: {name}");
+            return;
+        }
+
+        var ranks = serviceProvider.GetRequiredService<INationRankService>();
+        await ranks.RefreshAsync();
+        var placed = ranks.Of(target.CharacterId);
+        string note = target.IsGM ? " (Game Master accounts are not ranked)" : "";
+        await SendNoticeAsync(session,
+            $"{target.Name}: total points place {PlaceText(placed.Knights)}, monthly points place {PlaceText(placed.Personal)}{note}");
+    }
+
+    private static string PlaceText(byte place) => place == NationRanks.Unranked ? "none" : place.ToString();
 
     private async Task HandleKnightCashAsync(UserSession session, string arg)
     {
@@ -1123,6 +1181,20 @@ public class AdminPacketCoordinator(
         logger.LogInformation("GM {Gm} sent {Target} to prison", session.Name, target.Name);
     }
 
+    public static readonly TimeSpan RemovalGrace = TimeSpan.FromMilliseconds(500);
+
+    private async Task RemoveFromServerAsync(UserSession target, AccountKickCode code)
+    {
+        var client = target.Client;
+        await client.SendPacket(SessionPacketWriter.KickResult(code));
+        await sessionTerminationService.LogoutAsync(client);
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(RemovalGrace, time);
+            client.Disconnect();
+        });
+    }
+
     private async Task HandleBanAsync(UserSession session, string arg, bool ban)
     {
         if (string.IsNullOrWhiteSpace(arg))
@@ -1166,8 +1238,9 @@ public class AdminPacketCoordinator(
         account.Authority = ban ? AccountAuthority.Banned : AccountAuthority.Normal;
         await accountRepo.UpdateAsync(account);
 
-        var holder = ban ? target?.Client ?? accountLockService.HolderOf(account.Id) : null;
-        if (holder != null)
+        if (ban && target != null)
+            await RemoveFromServerAsync(target, AccountKickCode.Banned);
+        else if (ban && accountLockService.HolderOf(account.Id) is { } holder)
             await DisconnectAsync(holder);
 
         await SendNoticeAsync(session, $"Account {account.Login} {(ban ? "banned" : "unbanned")}.");
@@ -1249,17 +1322,17 @@ public class AdminPacketCoordinator(
 
     private async Task HandleGiveItemAsync(UserSession session, string arg)
     {
-        // /give <itemId> [count]
+        // +item <itemId> [count]
         var giveParts = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (giveParts.Length == 0 || !int.TryParse(giveParts[0], out var itemId))
         {
-            await SendNoticeAsync(session, "Usage: /give <itemId> [count]");
+            await SendNoticeAsync(session, ItemUsage);
             return;
         }
 
         var count = 1;
         if (giveParts.Length > 1 && int.TryParse(giveParts[1], out var c))
-            count = Math.Clamp(c, 1, 9999);
+            count = Math.Clamp(c, 1, (int)InventoryConstants.MaxStackCount);
 
         var itemData = gameDataService.GetItem(itemId);
         if (itemData == null)
@@ -1268,45 +1341,23 @@ public class AdminPacketCoordinator(
             return;
         }
 
-        var outcome = session.WithLock(s =>
-        {
-            var slotIndex = s.FindSlotForItem(itemId, gameDataService, (ushort)count);
-            if (slotIndex < 0)
-                return (Success: false, SlotIndex: 0, ItemId: 0, Count: (ushort)0, Durability: (short)0, IsNew: false);
-
-            var slot = s.Inventory[slotIndex];
-            var isNew = slot.IsEmpty;
-            if (isNew)
-            {
-                slot.ItemId = itemId;
-                slot.Durability = itemData.Duration;
-                slot.Count = 0;
-            }
-            slot.Count = (ushort)Math.Min(9999, slot.Count + count);
-            if (isNew)
-                slot.Durability = itemData.Duration;
-
-            s.RecalculateStatsWithBuffs(gameDataService);
-            return (Success: true, SlotIndex: slotIndex, ItemId: slot.ItemId, Count: slot.Count, Durability: slot.Durability, IsNew: isNew);
-        });
-
-        if (!outcome.Success)
+        var placed = await itemGrantService.GrantAsync(session, itemData, count);
+        if (placed == 0)
         {
             await SendNoticeAsync(session, "Inventory full");
             return;
         }
 
-        await userNotificationService.SendStackChangeAsync(session, (byte)outcome.SlotIndex, outcome.ItemId, outcome.Count, outcome.Durability, outcome.IsNew);
-        await userNotificationService.SendWeightChangeAsync(session);
-        await SendNoticeAsync(session, $"Given {itemData.Name} x{count}");
+        await SendNoticeAsync(session, $"Given {itemData.Name} x{placed}");
+        logger.LogInformation("GM {Gm} gave self item {ItemId} ({Name}) x{Count}", session.Name, itemId, itemData.Name, placed);
     }
 
     private async Task HandleItemSearchAsync(UserSession session, string arg)
     {
-        // /item <name> — search items by name, show top 10 results
+        // +item <name> — search items by name, show top 10 results
         if (string.IsNullOrWhiteSpace(arg))
         {
-            await SendNoticeAsync(session, "Usage: /item <name>");
+            await SendNoticeAsync(session, ItemUsage);
             return;
         }
 
@@ -1325,6 +1376,97 @@ public class AdminPacketCoordinator(
 
         foreach (var item in results)
             await SendNoticeAsync(session, $"[{item.Num}] {item.Name} (K{item.Kind} D{item.Damage} AC{item.Ac})");
+    }
+
+    private const float SummonSpacing = 0.8f;
+    private const float SummonGoldenAngle = 2.399963f;
+    private const float PositionWireScale = 10f;
+
+    private async Task HandleSummonAsync(UserSession gm, string arg)
+    {
+        if (arg.Length == 0)
+        {
+            await SendNoticeAsync(gm, "+summon <name|pattern>, * matches any text");
+            return;
+        }
+
+        List<UserSession> targets;
+        if (arg.Contains(NameWildcard))
+        {
+            var pattern = NamePattern(arg);
+            targets = sessionManager.GetAll()
+                .Where(s => s.CharacterId != gm.CharacterId && !s.IsWarping && pattern.IsMatch(s.Name))
+                .ToList();
+            if (targets.Count == 0)
+            {
+                await SendNoticeAsync(gm, $"No one online matches '{arg}'");
+                return;
+            }
+        }
+        else
+        {
+            var one = sessionManager.GetByName(arg);
+            if (one == null)
+            {
+                await SendNoticeAsync(gm, $"'{arg}' is not online");
+                return;
+            }
+            if (one.CharacterId == gm.CharacterId)
+                return;
+            targets = [one];
+        }
+
+        var movement = serviceProvider.GetRequiredService<IWorldMovementService>();
+        float ring = SummonSpacing * MathF.Sqrt(targets.Count);
+        for (int i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            float radius = ring * MathF.Sqrt((i + 1f) / targets.Count);
+            float angle = i * SummonGoldenAngle;
+            float x = MathF.Max(0f, gm.X + radius * MathF.Cos(angle));
+            float z = MathF.Max(0f, gm.Z + radius * MathF.Sin(angle));
+            if (target.ZoneId != gm.ZoneId)
+                await zoneTransitionService.ChangeZoneAsync(target, gm.ZoneId, x, z);
+            else
+                await movement.WarpAsync(target, (ushort)(x * PositionWireScale), (ushort)(z * PositionWireScale));
+        }
+        await SendNoticeAsync(gm, $"Summoned {targets.Count} player(s)");
+    }
+
+    private const char NameWildcard = '*';
+    private const string BotsUsage =
+        "+bots [status] | +bots <count> [minLevel maxLevel] | +bots stop - BotSim bots around you (count is the total)";
+
+    internal static System.Text.RegularExpressions.Regex NamePattern(string glob) =>
+        new("^" + System.Text.RegularExpressions.Regex.Escape(glob).Replace("\\*", ".*") + "$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private async Task HandleBotsAsync(UserSession gm, string arg)
+    {
+        var words = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string verb = words.Length > 0 ? words[0].ToLowerInvariant() : "status";
+        string? command = verb switch
+        {
+            "status" => "status",
+            "stop" or "off" => "stop",
+            _ when int.TryParse(verb, out int count) && count >= 0 => BotsSizeCommand(gm, count, words),
+            _ => null,
+        };
+        if (command == null)
+        {
+            await SendNoticeAsync(gm, BotsUsage);
+            return;
+        }
+        await SendNoticeAsync(gm, await BotSimControl.SendAsync(settings.Value.BotSimControlPort, command));
+    }
+
+    internal static string BotsSizeCommand(UserSession gm, int count, string[] words)
+    {
+        var command = new System.Text.StringBuilder($"size {count}");
+        if (words.Length >= 3 && int.TryParse(words[1], out int low) && int.TryParse(words[2], out int high))
+            command.Append($" lvl {low} {high}");
+        command.Append(string.Create(System.Globalization.CultureInfo.InvariantCulture, $" at {gm.ZoneId} {gm.X:0.#} {gm.Z:0.#}"));
+        return command.ToString();
     }
 
     private async Task WarpToPositionAsync(UserSession session, float x, float z)
@@ -1354,17 +1496,60 @@ public class AdminPacketCoordinator(
 
     private async Task HandleTempleEventCommandAsync(UserSession session, TempleEvent contest, ZoneId zoneId, string eventName, string arg)
     {
-        if (arg is "0" or "now")
+        if (arg is "0" or "now" or "start")
         {
+            if (contest == TempleEvent.JuraidMountain)
+            {
+                await juraidMountainService.StartMatchForCallerAsync(session);
+                await SendNoticeAsync(session, $"[{eventName}] Started instant Juraid Mountain room instance with monsters & bridges!");
+                return;
+            }
+
             await zoneTransitionService.ChangeZoneAsync(session, (byte)zoneId, 0f, 0f);
             await SendNoticeAsync(session, $"[{eventName}] Teleported directly to event map!");
             return;
         }
 
-        int joinSec = int.TryParse(arg, out var s) && s > 0 ? s : DefaultJoinWindowSeconds;
+        if (arg is "cancel")
+        {
+            if (await eventSchedulerService.CancelTempleEventAsync())
+            {
+                await SendNoticeAsync(session, $"[{eventName}] Event cancelled and closed.");
+            }
+            else
+            {
+                await SendNoticeAsync(session, $"[{eventName}] No temple event is currently active.");
+            }
+            return;
+        }
+
+        int joinSec = DefaultJoinWindowSeconds;
+        if (!string.IsNullOrWhiteSpace(arg))
+        {
+            var trimmed = arg.Trim().ToLowerInvariant();
+            if (trimmed.EndsWith("m") && int.TryParse(trimmed[..^1], out var m) && m > 0)
+            {
+                joinSec = m * 60;
+            }
+            else if (trimmed.EndsWith("s") && int.TryParse(trimmed[..^1], out var sec) && sec > 0)
+            {
+                joinSec = sec;
+            }
+            else if (int.TryParse(trimmed, out var s) && s > 0)
+            {
+                joinSec = s;
+            }
+        }
+        else if (contest is TempleEvent.JuraidMountain or TempleEvent.BorderDefenseWar)
+        {
+            var defaultMin = gameDataService.TempleEventSchedules?.FirstOrDefault(s => s.Event == contest)?.CountdownMinutes ?? TempleEventRules.DefaultCountdownMinutes;
+            joinSec = defaultMin > 0 ? defaultMin * 60 : TempleEventRules.JoinWindowSeconds;
+        }
+
         await eventSchedulerService.CallTempleEventAsync(contest, joinSec, session);
         var confirmPkt = EventPacketWriter.TempleEvent((byte)TempleSubOpcode.TempleEventJoin, 1, (short)zoneId);
         await session.Client.SendPacket(confirmPkt);
-        await SendNoticeAsync(session, $"[{eventName}] Registration open ({joinSec}s). You are registered and will teleport automatically!");
+        string formattedTime = joinSec >= 60 ? $"{joinSec / 60}m" : $"{joinSec}s";
+        await SendNoticeAsync(session, $"[{eventName}] Registration open ({formattedTime}). You are registered and will teleport automatically!");
     }
 }

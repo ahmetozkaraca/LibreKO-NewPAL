@@ -1,5 +1,6 @@
 ﻿using LibreKO.Common.Gameplay;
 using LibreKO.Common.Infrastructure.Network;
+using LibreKO.Game.World;
 
 namespace LibreKO.Game.Protocol.Writers;
 
@@ -7,7 +8,11 @@ public sealed class NpcDialogPacketWriter
 {
     public const int NoText = -1;
     public const int NpcSayLines = 8;
-    public const byte ObjectEventEffect = 3;
+    public const byte ObjectEventEffect = 11;
+    public const byte ObjectEventShown = 1;
+    public const byte RebirthPanelStyle = 48;
+    public const byte FamiliarPanelStyle = 9;
+    public const byte FamiliarShopStyle = 14;
 
     public static Packet NpcSay(IReadOnlyList<int> textIds) => NpcSay(textIds, null);
 
@@ -84,11 +89,21 @@ public sealed class NpcDialogPacketWriter
         return packet;
     }
 
-    public static Packet Effect(short entityId, int effectId)
+    public static Packet RebirthPanel(int npcId, string scriptFile) =>
+        SelectMessage(npcId, RebirthPanelStyle, NoText, NoText, [], UserSession.SelectMessageEventCount, scriptFile);
+
+    public static Packet FamiliarPanel(int npcId, string scriptFile) =>
+        SelectMessage(npcId, FamiliarPanelStyle, NoText, NoText, [], UserSession.SelectMessageEventCount, scriptFile);
+
+    public static Packet FamiliarShop(int npcId, string scriptFile) =>
+        SelectMessage(npcId, FamiliarShopStyle, NoText, NoText, [], UserSession.SelectMessageEventCount, scriptFile);
+
+    public static Packet Effect(int entityId, int effectId)
     {
         var packet = new Packet(GameOpcodes.GS_OBJECT_EVENT);
         packet.WriteByte(ObjectEventEffect);
-        packet.WriteShort(entityId);
+        packet.WriteByte(ObjectEventShown);
+        packet.WriteInt(entityId);
         packet.WriteInt(effectId);
         return packet;
     }

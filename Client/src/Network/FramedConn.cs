@@ -206,7 +206,7 @@ public class FramedConn
 
         private void Run()
         {
-            var tcp = new TcpClient();
+            var tcp = new TcpClient { NoDelay = true };
             NetworkStream stream;
             try
             {
@@ -230,7 +230,9 @@ public class FramedConn
             {
                 if (!_closed)
                 {
-                    Error = (e.InnerException ?? e).Message;
+                    var cause = e.InnerException ?? e;
+                    Diag.Step("net connect failed", $"{_host}:{_port} {cause.Message}");
+                    Error = ConnectErrorText(cause);
                     ConnectFailed = true;
                 }
                 try { tcp.Dispose(); } catch { }
@@ -238,6 +240,17 @@ public class FramedConn
             }
             ReceiveLoop(stream);
         }
+
+        private static string ConnectErrorText(Exception cause) => cause is SocketException se
+            ? se.SocketErrorCode switch
+            {
+                SocketError.ConnectionRefused => "The server refused the connection. It may be offline.",
+                SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain => "The server address could not be found.",
+                SocketError.NetworkUnreachable or SocketError.HostUnreachable or SocketError.NetworkDown => "The server cannot be reached from this network.",
+                SocketError.TimedOut => "The connection timed out.",
+                _ => cause.Message,
+            }
+            : cause.Message;
 
         private void ReceiveLoop(Stream stream)
         {

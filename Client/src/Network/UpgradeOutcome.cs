@@ -6,16 +6,18 @@ namespace LibreKO.Network;
 
 public static class UpgradeOutcome
 {
+    public const byte RequestNormal = 1;
+    public const byte RequestPreview = 2;
     public const byte Failed = 0;
     public const byte Succeeded = 1;
 
     public static bool Rolled(byte result) => result is Succeeded or Failed;
 
     public static Dictionary<int, ItemSlot> Changes(
-        ItemSlot[]? inventory, byte result, UpgradeSlotResult[] slots, Func<int, short> fullDurability)
+        ItemSlot[]? inventory, byte upgradeType, byte result, UpgradeSlotResult[] slots, Func<int, short> fullDurability)
     {
         var changes = new Dictionary<int, ItemSlot>();
-        if (!Rolled(result) || slots.Length == 0)
+        if (upgradeType != RequestNormal || !Rolled(result) || slots.Length == 0)
             return changes;
 
         var origin = slots[0];

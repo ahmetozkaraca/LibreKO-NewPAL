@@ -73,6 +73,7 @@ public partial class World
         inst.RotationDegrees = new Vector3(0, ModelTurnDegrees, 0);
         visual.AddChild(inst);
         PrepareScene(scene, inst);
+        SkinShare.ShareUnder(inst);
 
         var anim = FindFirst<AnimationPlayer>(inst);
         if (anim != null)
@@ -360,6 +361,11 @@ public partial class World
     private static void PlayClip(Ent e, string state, double now)
     {
         if (e.Clip == state) return;
+        if (state == SitState && e.Hover != null && e.Anim != null)
+        {
+            PlayClipOn(new PlayerDeck(e.Anim), ref e.Clip, WingSitLocomotion, e.Hover.Loop, NoSlot);
+            return;
+        }
         bool stance = !e.IsNpc && state == IdleState && (e.CombatStance || now < e.CombatStanceUntil);
         string[]? idle = stance ? StanceIdleClips(e.Gear) : null;
         int idleSlot = stance ? StanceIdleSlot(e.Gear) : NoSlot;
@@ -378,7 +384,7 @@ public partial class World
         where T : IClipDeck
     {
         if (clip == state) return;
-        string[] requested = state == IdleState && idleOverride != null ? idleOverride : ClipsFor(state);
+        string[] requested = idleOverride ?? ClipsFor(state);
         string? name = null;
         if (idleOverride != null)
         {

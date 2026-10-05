@@ -20,6 +20,7 @@ public interface IWorldVisibilityService
     Task BroadcastUserLookChangeAsync(UserSession session, byte slot, int itemId, short durability);
     Task BroadcastDisplayTitleAsync(UserSession session);
     Task BroadcastUserInOutAsync(UserSession session, InOutType type);
+    Task ResendUserRecordAsync(UserSession session);
     Task BroadcastRegionTransitionAsync(UserSession session, int oldRegionX, int oldRegionZ);
     Task ShowToAsync(UserSession user, IReadOnlyCollection<UserSession> viewers);
     Task HideFromAsync(UserSession user, IReadOnlyCollection<UserSession> viewers);
@@ -109,7 +110,7 @@ public class WorldVisibilityService(
 
         var nearbyUsers = VisibleUsersAround(session);
         var nearbyNpcs = sessionManager.Regions.GetNearbyNpcs(session)
-            .Where(npc => npc.IsAlive)
+            .Where(ShouldIncludeNpc)
             .ToList();
 
         if (interestPolicy.TracksVisibility)
@@ -143,7 +144,7 @@ public class WorldVisibilityService(
             return;
 
         var nearbyNpcs = sessionManager.Regions.GetNearbyNpcs(session)
-            .Where(npc => npc.IsAlive)
+            .Where(ShouldIncludeNpc)
             .ToList();
 
         if (packet.RemainingBytes < 2)
@@ -200,7 +201,7 @@ public class WorldVisibilityService(
     public async Task SendNpcRegionListAsync(UserSession session)
     {
         var npcs = sessionManager.Regions.GetNearbyNpcs(session)
-            .Where(n => n.IsAlive)
+            .Where(ShouldIncludeNpc)
             .ToList();
 
         logger.LogDebug("NPC_REGION for {Name}: {Count} nearby NPCs in zone {Zone} region ({RX},{RZ})",
@@ -413,6 +414,9 @@ public class WorldVisibilityService(
         if (type != InOutType.Out && session.InCombatStance)
             await sessionManager.Regions.SendToRegion(session, BuildCombatStancePacket(session));
     }
+
+    public Task ResendUserRecordAsync(UserSession session) =>
+        sessionManager.Regions.SendToRegion(session, BuildUserInOutPacket(session, InOutType.In), excludeSender: false);
 
     public async Task BroadcastRegionTransitionAsync(UserSession session, int oldRegionX, int oldRegionZ)
     {
@@ -668,7 +672,8 @@ public class WorldVisibilityService(
                 (short)(alliance?.MainClanId ?? 0),
                 session.KnightsName,
                 clan?.Grade ?? 0,
-                0,
+                clan?.Ranking ?? 0,
+                clan?.MarkVersion ?? 0,
                 clan?.Cape ?? 0,
                 clan?.CapeR ?? 0,
                 clan?.CapeG ?? 0,
@@ -700,14 +705,15 @@ public class WorldVisibilityService(
             session.Hair,
             PoseOf(session),
             NeedParty: false,
-            session.IsGM,
+            session.IsGM && session.GmModeEnabled,
             session.IsPartyLeader,
-            session.IsInvisible,
+            (byte)session.Invisibility,
             session.Direction,
             session.ZoneId,
             session.IsHidingHelmet,
             session.DisplayTitleId,
-            visuals);
+            visuals,
+            session.NationRanks);
     }
 
     private static byte PoseOf(UserSession session) => (byte)(
@@ -728,4 +734,7 @@ public class WorldVisibilityService(
             _ => 0,
         };
     }
+
+    private static bool ShouldIncludeNpc(NpcInstance npc) =>
+        npc.IsAlive || npc.NpcId == JuraidMountainService.BridgeNpcId || npc.GateOpen != 0 || npc.ObjectType != 0;
 }

@@ -23,8 +23,8 @@ public partial class Net
     private const byte UpgradeReverseSub = 7;
     private const byte UpgradeSealSub = 8;
     private const int SealRequestNoWindow = -1;
-    private const byte UpgradeRequestNormal = 1;
-    private const byte UpgradeRequestPreview = 2;
+    private const byte UpgradeRequestNormal = UpgradeOutcome.RequestNormal;
+    private const byte UpgradeRequestPreview = UpgradeOutcome.RequestPreview;
     private const int UpgradeSlotCount = 10;
     private const int AccessoryScrollFirst = 379159000;
     private const int AccessoryScrollLast = 379164000;
@@ -53,6 +53,12 @@ public partial class Net
                 break;
             case PieceChangeExchangeSub:
                 HandlePieceExchangeResult(p);
+                break;
+            case PetHatchSub:
+                HandlePetHatch(p);
+                break;
+            case PetTransformSub:
+                HandlePetTransform(p);
                 break;
             default:
                 NpcWindowEvent?.Invoke(GameOpcodes.GS_ITEM_UPGRADE);
@@ -113,12 +119,7 @@ public partial class Net
 
     private void ApplyUpgradeResultToLastInventory(byte upgradeType, byte result, UpgradeSlotResult[] slots)
     {
-        if (upgradeType != UpgradeRequestNormal)
-            return;
-
-        var changes = UpgradeOutcome.Changes(LastEnter.Inventory, result, slots,
-            itemId => (short)(ItemData.Get(itemId)?.Duration ?? 0));
-        foreach (var (abs, item) in changes)
+        foreach (var (abs, item) in UpgradeOutcome.Changes(LastEnter.Inventory, upgradeType, result, slots, ItemData.MaxDurabilityOf))
         {
             SetLastInventorySlot(abs, item);
             InventorySlotEvent?.Invoke(abs, item);

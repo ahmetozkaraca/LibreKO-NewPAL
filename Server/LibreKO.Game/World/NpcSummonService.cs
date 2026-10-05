@@ -7,7 +7,8 @@ namespace LibreKO.Game.World;
 public interface INpcSummonService
 {
     Task<IReadOnlyList<NpcInstance>> SummonAsync(
-        int npcId, byte zoneId, ushort room, int x, int z, int count, float fallbackY, SummonGrant? grant = null);
+        int npcId, byte zoneId, ushort room, int x, int z, int count, float fallbackY, SummonGrant? grant = null,
+        Action<NpcInstance>? configure = null);
 }
 
 public sealed class NpcSummonService(
@@ -21,7 +22,8 @@ public sealed class NpcSummonService(
     public const int SpreadRange = 3;
 
     public async Task<IReadOnlyList<NpcInstance>> SummonAsync(
-        int npcId, byte zoneId, ushort room, int x, int z, int count, float fallbackY, SummonGrant? grant = null)
+        int npcId, byte zoneId, ushort room, int x, int z, int count, float fallbackY, SummonGrant? grant = null,
+        Action<NpcInstance>? configure = null)
     {
         var npcData = gameData.GetNpc(npcId);
         if (npcData == null)
@@ -46,6 +48,7 @@ public sealed class NpcSummonService(
             aggression.Apply(npc);
             npc.Y = sessionManager.Maps?.GetHeight(zoneId, npc.X, npc.Z) ?? fallbackY;
             npc.SpawnY = npc.Y;
+            configure?.Invoke(npc);
             var inRoom = room != RegionManager.OpenWorldRoom;
             if (inRoom && !instanceRooms.Adopt(room, npc))
                 break;

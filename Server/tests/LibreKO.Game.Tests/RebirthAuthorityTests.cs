@@ -14,58 +14,58 @@ public class RebirthAuthorityTests : GameTestBase
 {
     private const int QualificationScroll = 900_579_000;
     private const long LevelExperience = 1_000_000;
-    private const byte RedistributionPanel = 46;
-    private const byte OtherNpcType = 21;
+    private const int StartingMoney = 100_000_000;
 
     [Fact]
-    public async Task RebirthChargesItsFullPriceWhenApplied()
+    public async Task RebirthSpendsTheQualificationScroll()
     {
         using var provider = CreateWorkshop();
         var (session, client) = CreateReadyPlayer(provider, 1100);
-        TalkTo(provider, session, NpcData.RedistributionMerchant, RedistributionPanel);
 
         await Develop(provider).HandleClassChangeAsync(client, RebirthRequest(1, 1, 0, 0, 0));
 
         session.RebirthLevel.Should().Be(1);
         session.RebStr.Should().Be(1);
         session.RebSta.Should().Be(1);
-        session.Money.Should().Be(0);
-        session.Loyalty.Should().Be(0);
+        session.Money.Should().Be(StartingMoney);
         session.Experience.Should().Be(0);
         session.Inventory.Should().NotContain(slot => slot.ItemId == QualificationScroll);
     }
 
     [Fact]
-    public async Task RebirthIsRefusedBelowTheLevelOrWithoutTheFunds()
+    public async Task RebirthIsRefusedBelowTheLevelOrWithoutTheScroll()
     {
         using var provider = CreateWorkshop();
         var (young, youngClient) = CreateReadyPlayer(provider, 1101);
         young.Level = ProgressionTable.MaxLevel - 1;
-        var (poor, poorClient) = CreateReadyPlayer(provider, 1102);
-        poor.Money = RebirthPacketCoordinator.RebirthGoldCost - 1;
-        TalkTo(provider, young, NpcData.RedistributionMerchant, RedistributionPanel);
-        TalkTo(provider, poor, NpcData.RedistributionMerchant, RedistributionPanel);
+        var (unqualified, unqualifiedClient) = CreateReadyPlayer(provider, 1102);
+        unqualified.Inventory[InventoryConstants.InventoryStart].Clear();
 
         await Develop(provider).HandleClassChangeAsync(youngClient, RebirthRequest(2, 0, 0, 0, 0));
-        await Develop(provider).HandleClassChangeAsync(poorClient, RebirthRequest(2, 0, 0, 0, 0));
+        await Develop(provider).HandleClassChangeAsync(unqualifiedClient, RebirthRequest(2, 0, 0, 0, 0));
 
         young.RebirthLevel.Should().Be(0);
-        poor.RebirthLevel.Should().Be(0);
-        poor.Money.Should().Be(RebirthPacketCoordinator.RebirthGoldCost - 1);
+        unqualified.RebirthLevel.Should().Be(0);
         young.Inventory.Should().Contain(slot => slot.ItemId == QualificationScroll);
+        await youngClient.Received().SendPacket(
+            Arg.Is<Packet>(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_CLASS_CHANGE), Arg.Any<CancellationToken>());
+        await unqualifiedClient.Received().SendPacket(
+            Arg.Is<Packet>(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_CLASS_CHANGE), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task RebirthNeedsTheRedistributionNpc()
+    public async Task RebirthIsRefusedWhileTheInventoryIsLocked()
     {
         using var provider = CreateWorkshop();
         var (session, client) = CreateReadyPlayer(provider, 1103);
-        TalkTo(provider, session, 15002, OtherNpcType);
+        session.Trade.ExchangeStarted = true;
 
         await Develop(provider).HandleClassChangeAsync(client, RebirthRequest(1, 1, 0, 0, 0));
 
         session.RebirthLevel.Should().Be(0);
-        session.Money.Should().Be(RebirthPacketCoordinator.RebirthGoldCost);
+        session.Inventory.Should().Contain(slot => slot.ItemId == QualificationScroll);
+        await client.Received().SendPacket(
+            Arg.Is<Packet>(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_CLASS_CHANGE), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -92,20 +92,6 @@ public class RebirthAuthorityTests : GameTestBase
             gameData.GetMaxExpForLevel(Arg.Any<byte>()).Returns(LevelExperience);
             gameData.GetCoefficient(Arg.Any<short>()).Returns(CreateBasicCoefficient(101));
         });
-
-    private static void TalkTo(ServiceProvider provider, UserSession session, int npcId, byte npcType)
-    {
-        session.Quest.EventNpcUniqueId = provider.GetRequiredService<SessionManager>().Regions.SpawnNpc(new NpcInstance
-        {
-            NpcId = npcId,
-            NpcType = npcType,
-            ZoneId = session.ZoneId,
-            X = session.X,
-            Z = session.Z,
-            MaxHp = 1,
-            Hp = 1,
-        }).UniqueId;
-    }
 
     private static Packet RebirthRequest(byte strength, byte stamina, byte dexterity, byte intelligence, byte magic)
     {
@@ -137,8 +123,7 @@ public class RebirthAuthorityTests : GameTestBase
         session.Hp = 100;
         session.Level = ProgressionTable.MaxLevel;
         session.Experience = LevelExperience;
-        session.Money = RebirthPacketCoordinator.RebirthGoldCost;
-        session.Loyalty = RebirthPacketCoordinator.RebirthLoyaltyCost;
+        session.Money = StartingMoney;
         var scroll = session.Inventory[InventoryConstants.InventoryStart];
         scroll.ItemId = QualificationScroll;
         scroll.Count = 1;

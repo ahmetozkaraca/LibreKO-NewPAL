@@ -1,4 +1,4 @@
-using LibreKO.Common.Infrastructure.Network;
+﻿using LibreKO.Common.Infrastructure.Network;
 using Microsoft.Extensions.Logging;
 
 using LibreKO.Common.Enums;
@@ -306,6 +306,6 @@ public class NpcAiMovementService(
                 ? (byte)7
                 : (byte)2;
 
-        return speed * AiTickSeconds;
+        return speed * AiTickSeconds * npc.Debuffs.SpeedFactor(DateTime.UtcNow.Ticks);
     }
 }

@@ -87,6 +87,31 @@ public partial class World
         TryOperateObject((short)anvil.Obj.EventId, anvil.Obj.NpcId);
     }
 
+    private bool HasNearbyAnvil()
+    {
+        if (!_worldReady || _self == null || _selfDead) return false;
+        foreach (var anvil in _anvils)
+            if (FlatDistance(_self.Position, anvil.Tag.GlobalPosition) <= AnvilInteractRange)
+                return true;
+        return false;
+    }
+
+    public bool OpenNearestAnvil()
+    {
+        if (!_worldReady || _self == null || _selfDead) return false;
+        Anvil? best = null;
+        float bestDist = AnvilInteractRange;
+        foreach (var anvil in _anvils)
+        {
+            float d = FlatDistance(_self.Position, anvil.Tag.GlobalPosition);
+            if (d <= bestDist) { bestDist = d; best = anvil; }
+        }
+        if (best == null) return false;
+        SelectAnvil(best);
+        OpenAnvil(best);
+        return true;
+    }
+
     private Node3D? AnvilAnchor(int eventId)
     {
         foreach (var anvil in _anvils)

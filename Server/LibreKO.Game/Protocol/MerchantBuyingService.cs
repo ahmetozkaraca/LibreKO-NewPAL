@@ -184,9 +184,10 @@ public class MerchantBuyingService(
             session.Name, purchase.Received.ItemId, stackSize, merchant!.Name, purchase.Price);
 
         await userNotificationService.SendStackChangeAsync(
-            session, sellerSlot, purchase.SellerLeft.ItemId, purchase.SellerLeft.Count, purchase.SellerLeft.Durability);
+            session, (byte)(InventoryConstants.InventoryStart + sellerSlot),
+            purchase.SellerLeft.ItemId, purchase.SellerLeft.Count, purchase.SellerLeft.Durability);
         await userNotificationService.SendStackChangeAsync(
-            merchant, (byte)(purchase.OwnerIndex - InventoryConstants.InventoryStart),
+            merchant, (byte)purchase.OwnerIndex,
             purchase.Received.ItemId, purchase.Received.Count, purchase.Received.Durability, purchase.ReceivedIntoEmptySlot);
 
         await session.Client.SendPacket(MerchantPacketWriter.WantedItemSold(

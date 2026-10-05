@@ -21,6 +21,17 @@ public static class Config
     public static bool Development { get; private set; }
     public static bool LegacyQuestFallback { get; private set; } = true;
 
+    public static string PluginDirs { get; private set; } = "";
+    private static readonly Dictionary<string, bool> _pluginEnabled = new(System.StringComparer.OrdinalIgnoreCase);
+
+    public static bool PluginEnabled(string id) => _pluginEnabled.TryGetValue(id, out bool on) && on;
+
+    public static void SetPluginEnabled(string id, bool enabled)
+    {
+        _pluginEnabled[id] = enabled;
+        Save();
+    }
+
     public static string GameHostFor(string advertisedIp) => Development ? "127.0.0.1" : advertisedIp;
 
     public enum VideoMode { Windowed, BorderlessFullscreen, Fullscreen }
@@ -91,6 +102,7 @@ public static class Config
     public static float TerrainDetail => Graphics.TerrainDetail;
     public static float ShadowDistance => Graphics.ShadowDistance;
     public static float WeatherDensity => Graphics.WeatherDensity;
+    public static bool FxLayer { get; private set; } = true;
 
     public const float ViewDistanceMin = 0.35f;
     public const float ViewDistanceMax = 1f;
@@ -137,6 +149,29 @@ public static class Config
     public const int FxDistanceMax = 400;
     public const int FxDistanceStep = 10;
     public static int FxDistance => Graphics.FxDistance;
+
+    public const float AnimFullDistMin = 5f;
+    public const float AnimFullDistMax = 160f;
+    public const int AnimThrottleHzMin = 1;
+    public const int AnimThrottleHzMax = 60;
+    public static bool EntityAnim { get; private set; } = true;
+    public static float AnimFullDist { get; private set; } = 25f;
+    public static float AnimMidDist { get; private set; } = 60f;
+    public static int AnimMidHz { get; private set; } = 20;
+    public static int AnimThrottleHz { get; private set; } = 10;
+    public const int AnimCountMin = 1;
+    public const int AnimCountMax = 2000;
+    public static int AnimFullCount { get; private set; } = 48;
+    public static int AnimMidCount { get; private set; } = 96;
+    public const int AnimEveryMin = 1;
+    public const int AnimEveryMax = 16;
+    public static int AnimMidEvery { get; private set; } = 2;
+    public static int AnimFarEvery { get; private set; } = 4;
+    public static int MoveFarEvery { get; private set; } = 2;
+    public const int ShineLightBudgetMax = 500;
+    public static int ShineLightBudget { get; private set; } = 12;
+    public static int LampLightBudget { get; private set; } = 24;
+    public static bool MergeCharacters { get; private set; } = true;
     public static bool DamageNumbers { get; private set; } = true;
 
     public enum OthersFxLevel { Full, Reduced, Off }
@@ -157,6 +192,14 @@ public static class Config
     public static float UiVolume { get; private set; } = 0.7f;
     public static float VoiceVolume { get; private set; } = 0.9f;
 
+    public static bool HotbarLocked { get; private set; } = false;
+    public static bool HotbarVertical { get; private set; } = false;
+    public static int HotbarExtraBars { get; private set; } = 0;
+    private static readonly int[] _hotbarExtraPages = { 1, 2 };
+
+    public static int HotbarExtraPage(int extraBar) =>
+        extraBar >= 0 && extraBar < _hotbarExtraPages.Length ? _hotbarExtraPages[extraBar] : 0;
+
     public static int TooltipHeight { get; private set; } = 11;
     public static bool TooltipBold { get; private set; } = false;
     public static bool TooltipBack { get; private set; } = false;
@@ -167,6 +210,7 @@ public static class Config
         Argb(0xFFCDC300), Argb(0xFFFFFF00), Argb(0xFFFFFF00), Argb(0xFF7FFF00),
         Argb(0xFFFFFFFF), Argb(0xFFFF0000),
         Argb(0xFFFFFFFF), Argb(0xFFD68CFF), Argb(0xFFFFCC33), Argb(0xFFFF66CC), Argb(0xFFFF9933),
+        Argb(0xFF87CEEB), Argb(0xFFFFFF00), Argb(0xFF7FFF00), Argb(0xFF00BFFF), Argb(0xFF00FFCC),
     };
 
     public const int RarityNameRegular = 14;
@@ -174,6 +218,11 @@ public static class Config
     public const int RarityNameUnique = 16;
     public const int RarityNameReverse = 17;
     public const int RarityNameReverseUnique = 18;
+    public const int RarityNameMagic = 19;
+    public const int RarityNameRare = 20;
+    public const int RarityNameCraft = 21;
+    public const int RarityNameEvent = 22;
+    public const int RarityNameCospre = 23;
     private static Color[] _tooltipColors = (Color[])DefaultTooltipColors.Clone();
 
     private const string GraphicsSection = "graphics";
@@ -273,11 +322,23 @@ public static class Config
         SavedAccount.Load();
     }
 
-    private static bool ReadLayer(string path, bool server, bool shipped = false)
+    private static ConfigFile? _shippedDefaults;
+
+    public static void PinShippedDefaults()
     {
         var cfg = new ConfigFile();
-        if (cfg.Load(path) != Error.Ok)
-            return false;
+        if (cfg.Load(DefaultsResPath) == Error.Ok) _shippedDefaults = cfg;
+    }
+
+    private static bool ReadLayer(string path, bool server, bool shipped = false)
+    {
+        var cfg = shipped ? _shippedDefaults : null;
+        if (cfg == null)
+        {
+            cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok)
+                return false;
+        }
         if (!shipped && cfg.HasSection(GraphicsSection))
             _userGraphics = true;
 
@@ -292,6 +353,14 @@ public static class Config
         }
         PatchUrl = cfg.GetValue("patch", "url", PatchUrl).AsString();
         LegacyQuestFallback = cfg.GetValue("quests", "legacy_fallback", LegacyQuestFallback).AsBool();
+        if (cfg.HasSection("plugins"))
+        {
+            foreach (string key in cfg.GetSectionKeys("plugins"))
+            {
+                if (key == "dirs") PluginDirs = cfg.GetValue("plugins", key, PluginDirs).AsString();
+                else _pluginEnabled[key] = cfg.GetValue("plugins", key, false).AsBool();
+            }
+        }
         WindowMode = ReadEnum(cfg, VideoSection, "mode", WindowMode);
         Language = ReadEnum(cfg, "game", "language", Language);
         WinWidth = cfg.GetValue(VideoSection, "width", WinWidth).AsInt32();
@@ -309,6 +378,7 @@ public static class Config
             (float)cfg.GetValue("controls", "look_stick", LookStickSensitivity).AsDouble(),
             StickSensitivityMin, StickSensitivityMax);
         Graphics = ReadGraphics(cfg, Graphics);
+        FxLayer = ReadBool(cfg, GraphicsSection, "fx_layer", FxLayer);
         if (cfg.HasSectionKey(VideoSection, "vsync"))
             VSyncMode = SettingsMigration.SyncFromToggle(ReadBool(cfg, VideoSection, "vsync", VSync));
         VSyncMode = ReadEnum(cfg, VideoSection, "vsync_mode", VSyncMode);
@@ -326,6 +396,30 @@ public static class Config
         CamEdgePanSpeed = Mathf.Clamp((float)cfg.GetValue("controls", "cam_edge_pan_speed", CamEdgePanSpeed).AsDouble(),
             CamEdgePanSpeedMin, CamEdgePanSpeedMax);
         FxAmbient = cfg.GetValue(EffectsSection, "ambient", FxAmbient).AsBool();
+        EntityAnim = cfg.GetValue("debug", "entity_anim", EntityAnim).AsBool();
+        AnimFullDist = Mathf.Clamp((float)cfg.GetValue("debug", "anim_full_dist", AnimFullDist).AsDouble(),
+            AnimFullDistMin, AnimFullDistMax);
+        AnimThrottleHz = Mathf.Clamp(cfg.GetValue("debug", "anim_throttle_hz", AnimThrottleHz).AsInt32(),
+            AnimThrottleHzMin, AnimThrottleHzMax);
+        AnimMidDist = Mathf.Clamp((float)cfg.GetValue("debug", "anim_mid_dist", AnimMidDist).AsDouble(),
+            AnimFullDistMin, AnimFullDistMax);
+        AnimMidHz = Mathf.Clamp(cfg.GetValue("debug", "anim_mid_hz", AnimMidHz).AsInt32(),
+            AnimThrottleHzMin, AnimThrottleHzMax);
+        AnimFullCount = Mathf.Clamp(cfg.GetValue("debug", "anim_full_count", AnimFullCount).AsInt32(),
+            AnimCountMin, AnimCountMax);
+        AnimMidCount = Mathf.Clamp(cfg.GetValue("debug", "anim_mid_count", AnimMidCount).AsInt32(),
+            AnimCountMin, AnimCountMax);
+        AnimMidEvery = Mathf.Clamp(cfg.GetValue("debug", "anim_mid_every", AnimMidEvery).AsInt32(),
+            AnimEveryMin, AnimEveryMax);
+        AnimFarEvery = Mathf.Clamp(cfg.GetValue("debug", "anim_far_every", AnimFarEvery).AsInt32(),
+            AnimEveryMin, AnimEveryMax);
+        MoveFarEvery = Mathf.Clamp(cfg.GetValue("debug", "move_far_every", MoveFarEvery).AsInt32(),
+            AnimEveryMin, AnimEveryMax);
+        ShineLightBudget = Mathf.Clamp(cfg.GetValue("debug", "shine_light_budget", ShineLightBudget).AsInt32(),
+            0, ShineLightBudgetMax);
+        LampLightBudget = Mathf.Clamp(cfg.GetValue("debug", "lamp_light_budget", LampLightBudget).AsInt32(),
+            0, ShineLightBudgetMax);
+        MergeCharacters = cfg.GetValue("debug", "merge_characters", MergeCharacters).AsBool();
         TouchUi = ReadEnum(cfg, VideoSection, "touch_ui", TouchUi);
         DamageNumbers = cfg.GetValue(EffectsSection, "damage_numbers", DamageNumbers).AsBool();
         CombatLog = cfg.GetValue(HudSection, "combat_log", CombatLog).AsBool();
@@ -336,6 +430,13 @@ public static class Config
         SfxVolume = Vol(cfg, "sfx", SfxVolume);
         UiVolume = Vol(cfg, "ui", UiVolume);
         VoiceVolume = Vol(cfg, "voice", VoiceVolume);
+        HotbarLocked = cfg.GetValue("hotbar", "locked", HotbarLocked).AsBool();
+        HotbarVertical = cfg.GetValue("hotbar", "vertical", HotbarVertical).AsBool();
+        HotbarExtraBars = Mathf.Clamp(cfg.GetValue("hotbar", "extra_bars", HotbarExtraBars).AsInt32(),
+                                      0, HotbarLayout.MaxBars - 1);
+        for (int i = 0; i < _hotbarExtraPages.Length; i++)
+            _hotbarExtraPages[i] = Mathf.Clamp(cfg.GetValue("hotbar", $"extra_page_{i}", _hotbarExtraPages[i]).AsInt32(),
+                                               0, HotbarLayout.Pages - 1);
         TooltipHeight = Mathf.Max(1, cfg.GetValue("fontstate", "tooltipheight", TooltipHeight).AsInt32());
         TooltipBold = cfg.GetValue("fontstate", "tooltipbold", TooltipBold).AsBool();
         TooltipBack = cfg.GetValue("fontstate", "tooltipback", TooltipBack).AsBool();
@@ -442,6 +543,8 @@ public static class Config
         cfg.SetValue("server", "ping_enabled", PingEnabled);
         cfg.SetValue("server", "development", Development);
         cfg.SetValue("quests", "legacy_fallback", LegacyQuestFallback);
+        if (PluginDirs.Length > 0) cfg.SetValue("plugins", "dirs", PluginDirs);
+        foreach (var (id, on) in _pluginEnabled) cfg.SetValue("plugins", id, on);
         cfg.SetValue(VideoSection, "mode", (int)WindowMode);
         cfg.SetValue(VideoSection, "width", WinWidth);
         cfg.SetValue(VideoSection, "height", WinHeight);
@@ -458,6 +561,7 @@ public static class Config
         cfg.SetValue(GraphicsSection, "ao_quality", (int)g.AmbientOcclusion);
         cfg.SetValue(GraphicsSection, "fog_quality", (int)g.VolumetricFog);
         cfg.SetValue(GraphicsSection, "bloom", g.Bloom);
+        cfg.SetValue(GraphicsSection, "fx_layer", FxLayer);
         cfg.SetValue(GraphicsSection, "clouds", g.Clouds);
         cfg.SetValue(GraphicsSection, "aa", (int)g.AntiAlias);
         cfg.SetValue(GraphicsSection, "upscale", (int)g.Upscale);
@@ -488,6 +592,11 @@ public static class Config
         cfg.SetValue(NameplateSection, "npcs", g.Crowd.ShowNpcNames);
         cfg.SetValue(NameplateSection, "monsters", g.Crowd.ShowMonsterNames);
         cfg.SetValue(HudSection, "perf_overlay", (int)PerfOverlay);
+        cfg.SetValue("hotbar", "locked", HotbarLocked);
+        cfg.SetValue("hotbar", "vertical", HotbarVertical);
+        cfg.SetValue("hotbar", "extra_bars", HotbarExtraBars);
+        for (int i = 0; i < _hotbarExtraPages.Length; i++)
+            cfg.SetValue("hotbar", $"extra_page_{i}", _hotbarExtraPages[i]);
         cfg.SetValue("controls", "move_stick", MoveStickSensitivity);
         cfg.SetValue("controls", "look_stick", LookStickSensitivity);
         cfg.SetValue("controls", "cam_turn_speed", CamTurnSpeed);
@@ -528,6 +637,7 @@ public static class Config
         WinHeight = Mathf.Max(MinWindowHeight, video.Height);
         VSyncMode = video.Sync;
         ApplyVideo();
+        if (DisplayServer.GetName() != "headless") ApplyFrameCap();
         Save();
         if (paceChanged) GraphicsChanged?.Invoke();
     }
@@ -642,6 +752,14 @@ public static class Config
         return GraphicsAutoDetect.Pick(kind, RenderingServer.GetVideoAdapterName(), memory, UpscaleSupported);
     }
 
+    public static void SetFxLayer(bool on)
+    {
+        if (FxLayer == on) return;
+        FxLayer = on;
+        Save();
+        GraphicsChanged?.Invoke();
+    }
+
     private static float Vol(ConfigFile cfg, string key, float fallback) =>
         Mathf.Clamp((float)cfg.GetValue("audio", key, fallback).AsDouble(), 0f, 1f);
 
@@ -670,6 +788,21 @@ public static class Config
     }
 
     public static void CyclePerfOverlay() => SetPerfOverlay(PerfOverlays.Next(PerfOverlay));
+
+    public static void SetHotbarLayout(bool locked, bool vertical, int extraBars)
+    {
+        HotbarLocked = locked;
+        HotbarVertical = vertical;
+        HotbarExtraBars = Mathf.Clamp(extraBars, 0, HotbarLayout.MaxBars - 1);
+        Save();
+    }
+
+    public static void SetHotbarExtraPage(int extraBar, int page)
+    {
+        if (extraBar < 0 || extraBar >= _hotbarExtraPages.Length) return;
+        _hotbarExtraPages[extraBar] = Mathf.Clamp(page, 0, HotbarLayout.Pages - 1);
+        Save();
+    }
 
     public static void SetControls(float camTurnSpeed, bool camEdgePan, float camEdgePanSpeed)
     {
@@ -729,7 +862,9 @@ public static class Config
     }
 
     private static void ApplyFrameCap() =>
-        Engine.MaxFps = _benchFps ?? FrameCapFor(FpsValue(FpsLimit), FpsValue(BackgroundFps), _focused || BenchRunner.Active != null);
+        Engine.MaxFps = _benchFps ?? FrameLimit.EngineCap(
+            FrameCapFor(FpsValue(FpsLimit), FpsValue(BackgroundFps), _focused || BenchRunner.Active != null),
+            VSync, DisplayServer.ScreenGetRefreshRate(DisplayServer.WindowGetCurrentScreen()));
 
     public static bool UpscaleSupported =>
         RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
@@ -866,6 +1001,24 @@ public static class Config
     {
         var cfg = WindowsCfg();
         cfg.SetValue("pos", id, pos);
+        ReportWindowsSave(cfg.Save(WindowsPath()));
+    }
+
+    public static void ForgetWindowPos(string id)
+    {
+        var cfg = WindowsCfg();
+        if (!cfg.HasSectionKey("pos", id)) return;
+        cfg.EraseSectionKey("pos", id);
+        ReportWindowsSave(cfg.Save(WindowsPath()));
+    }
+
+    public static void ForgetWindowPositionsOnce(string migration, System.Collections.Generic.IEnumerable<string> ids)
+    {
+        var cfg = WindowsCfg();
+        if (cfg.HasSectionKey("migrations", migration)) return;
+        foreach (string id in ids)
+            if (cfg.HasSectionKey("pos", id)) cfg.EraseSectionKey("pos", id);
+        cfg.SetValue("migrations", migration, true);
         ReportWindowsSave(cfg.Save(WindowsPath()));
     }
 

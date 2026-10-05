@@ -51,6 +51,7 @@ public sealed class QuestScriptHost(
     public bool CanReceiveStacks(int count) => context.Items.CheckGiveSlot(0, count);
     public int PlayerWeight => context.Player.CheckWeight(0);
     public long PlayerExperience => session.Experience;
+    public int PlayerRebirthLevel => session.RebirthLevel;
     public int QuestStatus(int questId)
     {
         if (questId is > 0 and <= short.MaxValue && objectives?.TextFor(questId)?.Daily == true
@@ -64,6 +65,8 @@ public sealed class QuestScriptHost(
     }
 
     private DateOnly Today => DateOnly.FromDateTime((clock ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+    public int Weekday => (int)Today.DayOfWeek;
+    public bool HasEffect(int skillId) => session.ActiveBuffs.ContainsKey(skillId);
     public int KillCount(int questId, int group) => context.Quest.CountMonsterQuestSub(0, questId, group);
 
     public int SkillPoints(int tree) => context.Character.CheckSkillPoint(0, tree);
@@ -284,7 +287,9 @@ public sealed class QuestScriptHost(
         _granted.Clear();
     }
     public void TeleportToZone(int zoneId, int x, int z) => context.Dialog.ZoneChange(zoneId, x, z);
+    public void TeleportClanToZone(int zoneId, int x, int z) => context.RequestClanZoneChange(zoneId, x, z);
     public void EnterInstance(int zoneId, int set, int x, int z) => context.RequestInstance(zoneId, set, x, z);
+    public void EnterClanInstance(int zoneId, int set, int x, int z) => context.RequestClanInstance(zoneId, set, x, z);
     public void CastSkill(int skillId)
     {
         if (!context.Character.CastSkill(0, skillId))
@@ -305,6 +310,9 @@ public sealed class QuestScriptHost(
     public void OpenRenamePanel() => context.Dialog.SendNameChange();
     public void OpenJobChangePanel() => context.Dialog.SendJobChangePanel();
     public void OpenClanRenamePanel() => context.Dialog.SendClanNameChange();
+    public void OpenRebirthPanel() => context.Dialog.SendRebirthPanel();
+    public void OpenFamiliarPanel() => context.Dialog.SendFamiliarPanel();
+    public void OpenFamiliarShop() => context.Dialog.SendFamiliarShop();
 
     public void Unsupported(string what)
     {

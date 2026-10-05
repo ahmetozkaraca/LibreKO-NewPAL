@@ -20,8 +20,10 @@ public class MagicCombatEffectService(
 {
     public Task ExecuteAsync(
         UserSession caster, MagicData magic, MagicSkillType skillType, int skillId, int targetId,
-        int[] data, MagicCharge charge) =>
-        skillType switch
+        int[] data, MagicCharge charge)
+    {
+        caster.MarkCombat();
+        return skillType switch
         {
             MagicSkillType.Melee => meleeService.ExecuteAsync(caster, magic, skillId, targetId, data, charge),
             MagicSkillType.Ranged => rangedService.ExecuteAsync(caster, magic, skillId, targetId, data, charge),
@@ -29,6 +31,7 @@ public class MagicCombatEffectService(
             MagicSkillType.Area => areaService.ExecuteAsync(caster, magic, skillId, targetId, data, charge),
             _ => Task.CompletedTask
         };
+    }
 
     public Task CancelAsync(UserSession target, int skillId)
     {

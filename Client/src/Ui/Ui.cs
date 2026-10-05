@@ -283,6 +283,7 @@ public partial class SettingsPanel : CanvasLayer
     private const int RowLabelWidth = 160;
 
     private OptionButton _language = null!;
+    private CheckButton _fxLayer = null!;
     private HSlider _uiScale = null!;
     private HSlider _nameScale = null!;
     private HSlider _camTurnSpeed = null!, _camEdgeSpeed = null!;
@@ -292,6 +293,8 @@ public partial class SettingsPanel : CanvasLayer
     private HSlider _volMaster = null!, _volMusic = null!, _volSfx = null!, _volUi = null!, _volVoice = null!;
 
     public static void Open(Node parent) => parent.AddChild(new SettingsPanel { Layer = 200 });
+
+    public override void _ExitTree() => Audio.ApplyVolumes();
 
     public override void _Ready()
     {
@@ -350,7 +353,9 @@ public partial class SettingsPanel : CanvasLayer
         outer.AddChild(tabs);
 
         BuildDisplayTab(Tab(tabs, "Display"));
-        BuildGraphicsTab(Tab(tabs, "Graphics"));
+        var graphicsTab = Tab(tabs, "Graphics");
+        BuildGraphicsTab(graphicsTab);
+        graphicsTab.AddChild(FxLayerRow());
         BuildCharactersTab(Tab(tabs, "Characters"));
         BuildEffectsTab(Tab(tabs, "Effects"));
         BuildInterfaceTab(Tab(tabs, "Interface"));
@@ -358,6 +363,7 @@ public partial class SettingsPanel : CanvasLayer
         BuildKeysTab(Tab(tabs, "Keys"));
         BuildPadTab(Tab(tabs, "Joypad"));
         BuildSoundTab(Tab(tabs, "Sound"));
+        BuildPluginsTab(Tab(tabs, "Plugins"));
         Refresh();
 
         var btns = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
@@ -379,6 +385,7 @@ public partial class SettingsPanel : CanvasLayer
         Refresh();
         Config.SetTone((float)_brightness.Value, (float)_contrast.Value);
         Config.SetEffects(_fxAmbient.ButtonPressed, _fxNumbers.ButtonPressed, _fxCombatLog.ButtonPressed);
+        Config.SetFxLayer(_fxLayer.ButtonPressed);
         Config.SetControls((float)_camTurnSpeed.Value, _camEdgePan.ButtonPressed, (float)_camEdgeSpeed.Value);
         if (_moveStick != null && _lookStick != null)
             Config.SetStickSensitivity((float)_moveStick.Value, (float)_lookStick.Value);
@@ -389,6 +396,13 @@ public partial class SettingsPanel : CanvasLayer
         Config.SetAudio(_sndOn.ButtonPressed, Config.AudioMuted, (float)_volMaster.Value,
                         (float)_volMusic.Value, (float)_volSfx.Value,
                         (float)_volUi.Value, (float)_volVoice.Value);
+    }
+
+    private HBoxContainer FxLayerRow()
+    {
+        var row = Row("Accurate Effect Blending", _fxLayer = new CheckButton { ButtonPressed = Config.FxLayer });
+        row.TooltipText = "Blends spells and effects the way the original client does, outside bloom and tone mapping.";
+        return row;
     }
 
     private void Close()
@@ -481,11 +495,11 @@ public partial class SettingsPanel : CanvasLayer
     private void BuildSoundTab(VBoxContainer vb)
     {
         vb.AddChild(Row("Enabled", _sndOn = new CheckButton { ButtonPressed = Config.AudioEnabled }));
-        vb.AddChild(VolumeRow("Master", out _volMaster, Config.MasterVolume));
-        vb.AddChild(VolumeRow("Music", out _volMusic, Config.MusicVolume));
-        vb.AddChild(VolumeRow("Effects", out _volSfx, Config.SfxVolume));
-        vb.AddChild(VolumeRow("Interface", out _volUi, Config.UiVolume));
-        vb.AddChild(VolumeRow("Voice", out _volVoice, Config.VoiceVolume));
+        vb.AddChild(VolumeRow("Master", Audio.BusMaster, out _volMaster, Config.MasterVolume));
+        vb.AddChild(VolumeRow("Music", Audio.BusMusic, out _volMusic, Config.MusicVolume));
+        vb.AddChild(VolumeRow("Sound effects", Audio.BusSfx, out _volSfx, Config.SfxVolume));
+        vb.AddChild(VolumeRow("Interface sounds", Audio.BusUi, out _volUi, Config.UiVolume));
+        vb.AddChild(VolumeRow("Voice", Audio.BusVoice, out _volVoice, Config.VoiceVolume));
     }
 
     public override void _Input(InputEvent ev)
@@ -516,7 +530,7 @@ public partial class SettingsPanel : CanvasLayer
         return vb;
     }
 
-    private static HBoxContainer VolumeRow(string label, out HSlider slider, float value)
+    private static HBoxContainer VolumeRow(string label, string bus, out HSlider slider, float value)
     {
         slider = new HSlider
         {
@@ -524,7 +538,11 @@ public partial class SettingsPanel : CanvasLayer
             CustomMinimumSize = new Vector2(0, 18),
         };
         var pct = new Label { Text = $"{value * 100:0}%", CustomMinimumSize = new Vector2(52, 0) };
-        slider.ValueChanged += v => pct.Text = $"{v * 100:0}%";
+        slider.ValueChanged += v =>
+        {
+            pct.Text = $"{v * 100:0}%";
+            Audio.PreviewVolume(bus, (float)v);
+        };
         var row = Row(label, slider);
         row.AddChild(pct);
         return row;

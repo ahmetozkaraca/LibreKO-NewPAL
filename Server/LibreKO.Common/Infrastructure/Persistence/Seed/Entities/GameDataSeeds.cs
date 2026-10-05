@@ -40,6 +40,16 @@ public class LevelUpSeed : SnapshotJsonSeed<LevelUpData>
     }
 }
 
+public class PetLevelSeed : SnapshotJsonSeed<PetLevelData>
+{
+    protected override string JsonFileName => "PetLevels.json";
+}
+
+public class PetTransformSeed : SnapshotJsonSeed<PetTransformData>
+{
+    protected override string JsonFileName => "PetTransforms.json";
+}
+
 public class CoefficientSeed : SnapshotJsonSeed<CoefficientData>
 {
     protected override string JsonFileName => "Coefficients.json";
@@ -87,6 +97,7 @@ public class NpcSeed : JsonEntitySeed<NpcData>
 public class NpcPosSeed : JsonEntitySeed<NpcPosData>
 {
     protected override string JsonFileName => "NpcPositions.json";
+    protected override string? ShardPattern => "NpcPositions.zone*.json";
     public override bool PerformDelete => true;
 
     public override IEnumerable<NpcPosData> GetSeedData()
@@ -381,7 +392,6 @@ public class CollectionRaceScheduleSeed : SnapshotJsonSeed<CollectionRaceSchedul
 {
     protected override string JsonFileName => "CollectionRaceSchedules.json";
 }
-
 public class LotteryEventSeed : SnapshotJsonSeed<LotteryEventData>
 {
     protected override string JsonFileName => "LotteryEvents.json";
@@ -420,4 +430,19 @@ public class RewardQuestRewardSeed : SnapshotJsonSeed<RewardQuestRewardData>
 public class RewardPrizeSeed : SnapshotJsonSeed<RewardPrizeData>
 {
     protected override string JsonFileName => "RewardPrizes.json";
+}
+
+public class TempleEventScheduleSeed : SnapshotJsonSeed<TempleEventScheduleData>
+{
+    protected override string JsonFileName => "TempleEventSchedules.json";
+}
+
+public class TempleEventRewardSeed : SnapshotJsonSeed<TempleEventRewardData>
+{
+    protected override string JsonFileName => "TempleEventRewards.json";
+}
+
+public class UserBotSeed : SnapshotJsonSeed<UserBotData>
+{
+    protected override string JsonFileName => "UserBots.json";
 }

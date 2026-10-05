@@ -58,12 +58,6 @@ public class Character : Entity
 
     public bool IsMuted { get; set; }
 
-    // Pet companion (0 PetItemId = no pet). Satisfaction in 0..=10000.
-    public int PetItemId { get; set; }
-    public short PetSatisfaction { get; set; }
-    public byte PetLevel { get; set; }
-    public long PetExp { get; set; }
-
     // Rebirth (WIZ_REBIRTH 0xD3). RebirthLevel increments on each rebirth.
     // Reb* fields snapshot the stats at rebirth for bonus restoration.
     public short RebirthLevel { get; set; }
@@ -73,35 +67,13 @@ public class Character : Entity
     public byte RebIntel { get; set; }
     public byte RebMagic { get; set; }
 
-    public DateTime? GenieExpiry { get; set; }
+    public double GenieRemainingSeconds { get; set; }
 
-    public short GenieHours => RemainingGenieHours(GenieExpiry);
-
-    public static short RemainingGenieHours(DateTime? expiry)
-    {
-        if (expiry == null)
-            return 0;
-
-        var remaining = (expiry.Value - DateTime.UtcNow).TotalHours;
-        if (remaining <= 0)
-            return 0;
-        return remaining < 1 ? (short)1 : (short)Math.Min(Math.Round(remaining), short.MaxValue);
-    }
+    public short GenieHours => (short)Math.Min(Math.Ceiling(Math.Max(0, GenieRemainingSeconds) / 3600), short.MaxValue);
 
     public byte[] GenieOptions { get; set; } = [];
 
-    public ushort GenieMinutes => RemainingGenieMinutes(GenieExpiry);
-
-    public static ushort RemainingGenieMinutes(DateTime? expiry)
-    {
-        if (expiry == null)
-            return 0;
-
-        var remaining = (expiry.Value - DateTime.UtcNow).TotalMinutes;
-        if (remaining <= 0)
-            return 0;
-        return (ushort)Math.Min(Math.Ceiling(remaining), ushort.MaxValue);
-    }
+    public ushort GenieMinutes => (ushort)Math.Min(Math.Ceiling(Math.Max(0, GenieRemainingSeconds) / 60), ushort.MaxValue);
 
     public byte DrakiStage { get; set; }
     public byte DrakiSubStage { get; set; }
@@ -177,10 +149,6 @@ public class Character : Entity
             builder.Property(p => p.Y).IsRequired();
             builder.Property(p => p.Z).IsRequired();
             builder.Property(p => p.IsMuted);
-            builder.Property(p => p.PetItemId);
-            builder.Property(p => p.PetSatisfaction);
-            builder.Property(p => p.PetLevel);
-            builder.Property(p => p.PetExp);
             builder.Property(p => p.RebirthLevel);
             builder.Property(p => p.RebStr);
             builder.Property(p => p.RebSta);

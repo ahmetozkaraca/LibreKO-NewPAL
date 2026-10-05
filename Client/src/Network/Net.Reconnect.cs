@@ -88,6 +88,7 @@ public partial class Net
         _missedPings = 0;
         PingMs = -1;
         ResetInbox();
+        _connGeneration++;
         _conn.Connect(_host, _port);
         ReconnectChangedEvent?.Invoke();
     }

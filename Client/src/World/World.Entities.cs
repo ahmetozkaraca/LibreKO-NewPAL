@@ -59,16 +59,23 @@ public partial class World
         }
         if (e.Anim == null || e.DefaultParts.Count == 0)
             return;
+        CharacterMerge.Remove(e.Body);
         RestorePartDefaults(e.Body, e.DefaultParts);
         GraftEquipment(e.Body, e.Race, e.Face, e.Gear, e.Hair, e.HelmetHidden);
         AttachWeapons(e.Body, e.Gear);
         e.WingAnims = AttachWings(e.Body, e.Gear, e.Race, _zone, scenes: SceneAt);
         e.WingsActive = true;
         System.Array.Clear(e.WingClips);
+        if (e.Sitting)
+        {
+            e.Hover = ResolveHoverClips(e.Body, e.Anim);
+            e.Clip = null;
+        }
         AttachHandFx(e.Body, e.Gear, e.Race, _zone);
         RearmWornLook(e.Body, e.Gear);
         e.RenderDistance = -1f;
         RefreshEntityRenderCost(e);
+        MergeRigParts(e);
         e.HitFxBox = null;
         e.TierStale = true;
     }
@@ -97,5 +104,58 @@ public partial class World
             CombatLogAdd($"{e.Name} recovered {hp - old:n0} HP.", CombatLogKind.Recovery);
             Floaters?.Cure(id, hp - old);
         }
+    }
+
+    public const float BridgeLoweredPitch = 110.0f;
+    private const int BridgeRaised = 0;
+    private const int BridgeLowered = 2;
+    private const string BridgeFloorName = "BridgeFloor";
+
+    private void ApplyPlainNpcBridgeState(Ent e, int gateOpen)
+    {
+        e.GateOpen = gateOpen;
+        if (e.BridgeVisual == null || !GodotObject.IsInstanceValid(e.BridgeVisual))
+            e.BridgeVisual = e.Body.GetNodeOrNull<Node3D>(ModelNodeName) ?? e.Body.FindChild(ModelNodeName, true, false) as Node3D;
+
+        if (gateOpen == BridgeLowered)
+        {
+            if (e.BridgeVisual != null)
+                e.BridgeVisual.RotationDegrees = new Vector3(BridgeLoweredPitch, 0, 0);
+
+            if (e.BridgeFloor == null || !GodotObject.IsInstanceValid(e.BridgeFloor))
+            {
+                e.Body.ForceUpdateTransform();
+                var faces = new List<Vector3>();
+                CollectFaces(e.Body, faces);
+                if (faces.Count > 0)
+                {
+                    var shape = new ConcavePolygonShape3D { BackfaceCollision = true };
+                    shape.SetFaces(faces.ToArray());
+                    var floor = new StaticBody3D { Name = BridgeFloorName, CollisionLayer = WorldCollisionLayer, CollisionMask = 0 };
+                    floor.AddChild(new CollisionShape3D { Shape = shape });
+                    _entities.AddChild(floor);
+                    e.BridgeFloor = floor;
+                }
+            }
+            else e.BridgeFloor.CollisionLayer = WorldCollisionLayer;
+        }
+        else if (gateOpen == BridgeRaised)
+        {
+            if (e.BridgeVisual != null)
+                e.BridgeVisual.RotationDegrees = Vector3.Zero;
+
+            if (e.BridgeFloor != null && GodotObject.IsInstanceValid(e.BridgeFloor))
+                e.BridgeFloor.CollisionLayer = 0;
+        }
+    }
+
+    private static void CollectFaces(Node node, List<Vector3> faces)
+    {
+        if (node is MeshInstance3D { Mesh: { } mesh } mi)
+        {
+            var xform = mi.GlobalTransform;
+            foreach (var v in mesh.GetFaces()) faces.Add(xform * v);
+        }
+        foreach (var child in node.Kids()) CollectFaces(child, faces);
     }
 }
