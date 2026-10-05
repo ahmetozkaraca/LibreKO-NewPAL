@@ -17,6 +17,12 @@ internal static class GameRules
         return poisoned ? GameHpState.Poisoned : lasting ? GameHpState.Lasting : GameHpState.Normal;
     }
 
+    public static int WrapStep(int delta, int count) => count <= 0 ? 0 : (delta % count + count) % count;
+
+    public static short TooltipCount(int count) => (short)Math.Clamp(count, 1, short.MaxValue);
+
+    public static short TooltipDurability(int durability) => (short)Math.Clamp(durability, 0, short.MaxValue);
+
     public static GameEntityKind EntityKind(bool isNpc, bool attackable, int npcType) =>
         !isNpc ? GameEntityKind.Player
         : !attackable ? GameEntityKind.Npc
@@ -54,4 +60,18 @@ internal sealed class MapChangeTracker
         for (int i = 0; i < blips.Count; i++) _blips.Add(blips[i]);
         return true;
     }
+}
+
+internal readonly record struct ClanCape(int CapeId, int R, int G, int B);
+
+internal sealed class ClanCapeBook
+{
+    private readonly Dictionary<int, ClanCape> _capes = new();
+
+    public void Record(int clanId, ClanCape cape)
+    {
+        if (clanId > 0) _capes[clanId] = cape;
+    }
+
+    public ClanCape? Find(int clanId) => _capes.TryGetValue(clanId, out var cape) ? cape : null;
 }

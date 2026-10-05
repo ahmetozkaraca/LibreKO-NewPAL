@@ -9,6 +9,7 @@ public sealed partial class PluginGame
     public IGameWarehouse Warehouse => _warehouse;
     public IGameUpgrade Upgrade => _upgrade;
     public IGameNpc Npc => _npc;
+    public IGameClans Clans => _clans;
 
     private readonly StatusProxy _status = new();
     private readonly PartyProxy _party = new();
@@ -17,9 +18,10 @@ public sealed partial class PluginGame
     private readonly WarehouseProxy _warehouse = new();
     private readonly UpgradeProxy _upgrade = new();
     private readonly NpcProxy _npc = new();
+    private readonly ClansProxy _clans = new();
 
     internal void AttachServices(IGameStatus status, IGameParty party, IGameTrade trade, IGameShop shop,
-        IGameWarehouse warehouse, IGameUpgrade upgrade, IGameNpc npc)
+        IGameWarehouse warehouse, IGameUpgrade upgrade, IGameNpc npc, IGameClans clans)
     {
         _status.Source = status;
         _party.Source = party;
@@ -28,6 +30,7 @@ public sealed partial class PluginGame
         _warehouse.Source = warehouse;
         _upgrade.Source = upgrade;
         _npc.Source = npc;
+        _clans.Source = clans;
     }
 
     internal void Raise(GameFeed feed)
@@ -44,6 +47,8 @@ public sealed partial class PluginGame
             case GameFeed.Warehouse: _warehouse.Raise(); break;
             case GameFeed.Upgrade: _upgrade.Raise(); break;
             case GameFeed.Npc: _npc.Raise(); break;
+            case GameFeed.QuestNotifications: _npc.RaiseNotifications(); break;
+            case GameFeed.Clans: _clans.Raise(); break;
         }
     }
 
@@ -69,6 +74,8 @@ public sealed partial class PluginGame
         _warehouse.Raise();
         _upgrade.Raise();
         _npc.Raise();
+        _npc.RaiseNotifications();
+        _clans.Raise();
     }
 
     private void DetachServices()
@@ -80,6 +87,7 @@ public sealed partial class PluginGame
         _warehouse.Source = null;
         _upgrade.Source = null;
         _npc.Source = null;
+        _clans.Source = null;
     }
 
     private sealed class StatusProxy : IGameStatus
@@ -232,23 +240,43 @@ public sealed partial class PluginGame
         public void ClearSocket(int index) => Source?.ClearSocket(index);
         public void Start() => Source?.Start();
         public void Close() => Source?.Close();
+        public bool OpenNearestAnvil() => Source?.OpenNearestAnvil() ?? false;
     }
 
     private sealed class NpcProxy : IGameNpc
     {
         public IGameNpc? Source;
         public event Action? Changed;
+        public event Action? NotificationsChanged;
         internal void Raise() => Changed?.Invoke();
+        internal void RaiseNotifications() => NotificationsChanged?.Invoke();
 
         public bool Open => Source?.Open ?? false;
         public string Title => Source?.Title ?? "";
         public string Body => Source?.Body ?? "";
         public IReadOnlyList<GameNpcOption> Options => Source?.Options ?? Array.Empty<GameNpcOption>();
         public GameNpcQuest? Quest => Source?.Quest;
+        public IReadOnlyList<GameQuestNotification> Notifications =>
+            Source?.Notifications ?? Array.Empty<GameQuestNotification>();
+        public int NotificationIndex => Source?.NotificationIndex ?? 0;
         public void Select(int index) => Source?.Select(index);
         public void AcceptQuest() => Source?.AcceptQuest();
         public void ClaimQuest(int rewardOption) => Source?.ClaimQuest(rewardOption);
         public void AbandonQuest() => Source?.AbandonQuest();
         public void Close() => Source?.Close();
+        public bool TalkToNearest(string? nameFilter = null) => Source?.TalkToNearest(nameFilter) ?? false;
+        public void AnswerNotification(int questId, int choice) => Source?.AnswerNotification(questId, choice);
+        public void StepNotification(int delta) => Source?.StepNotification(delta);
+        public void DismissNotifications() => Source?.DismissNotifications();
+    }
+
+    private sealed class ClansProxy : IGameClans
+    {
+        public IGameClans? Source;
+        public event Action? Changed;
+        internal void Raise() => Changed?.Invoke();
+
+        public int MyClanId => Source?.MyClanId ?? 0;
+        public GameClanEmblem Emblem(int clanId) => Source?.Emblem(clanId) ?? GameClanEmblem.None(clanId);
     }
 }

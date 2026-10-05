@@ -236,5 +236,7 @@ public partial class World
         }
 
         public void Close() => _w.CloseUpgrade();
+
+        public bool OpenNearestAnvil() => _w.OpenNearestAnvil();
     }
 }

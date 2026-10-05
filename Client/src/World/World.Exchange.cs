@@ -13,7 +13,7 @@ public partial class World
     private Label _exMineGold = null!, _exTheirsGold = null!, _exStatus = null!;
     private Button _exConfirmBtn = null!, _exCancelBtn = null!;
     private LineEdit _exGoldEdit = null!;
-    private ConfirmationDialog _exAskDialog = null!;
+    private AskDialog _exAskDialog = null!;
 
     private bool _exShown;
     private bool _exRequestPending;
@@ -121,12 +121,12 @@ public partial class World
         footer.AddChild(_exStatus);
         root.AddChild(footer);
 
-        _exAskDialog = new ConfirmationDialog { Title = "Trade request" };
-        _exAskDialog.GetOkButton().Text = "Accept";
-        _exAskDialog.GetCancelButton().Text = "Decline";
-        _exAskDialog.Confirmed += () => AnswerExchangeRequest(true);
-        _exAskDialog.Canceled += () => AnswerExchangeRequest(false);
-        _exLayer.AddChild(_exAskDialog);
+        var exchangeAsk = new ConfirmationDialog { Title = "Trade request" };
+        exchangeAsk.GetOkButton().Text = "Accept";
+        exchangeAsk.GetCancelButton().Text = "Decline";
+        _exLayer.AddChild(exchangeAsk);
+        _exAskDialog = new AskDialog(this, exchangeAsk, () => AnswerExchangeRequest(true),
+            () => AnswerExchangeRequest(false));
 
         BuildExchangeWaitPanel();
         BuildExchangeAmountPrompt();
@@ -291,7 +291,7 @@ public partial class World
     private void ShowExchangeWait(string text)
     {
         _exWaitLabel.Text = text;
-        _exWaitLayer.Visible = true;
+        _exWaitLayer.Visible = !PluginTradeWaitShow(text);
         _exWaiting = true;
     }
 
@@ -300,6 +300,7 @@ public partial class World
         if (!_exWaiting) return;
         _exWaiting = false;
         _exWaitLayer.Visible = false;
+        PluginTradeWaitHide();
     }
 
     private void CancelExchangeRequest()
@@ -318,8 +319,7 @@ public partial class World
         _exPartnerId = requesterCharId;
         _exPartnerName = _ents.TryGetValue(requesterCharId, out var e) ? e.Name : "Player";
         _exRequestPending = true;
-        _exAskDialog.DialogText = $"{_exPartnerName} wants to trade.\nAccept?";
-        _exAskDialog.PopupCentered();
+        _exAskDialog.Popup($"{_exPartnerName} wants to trade.\nAccept?");
         CombatNotice($"{_exPartnerName} wants to trade. (Press T to trade)");
     }
 

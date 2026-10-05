@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using LibreKO.Domain;
 using LibreKO.Plugins;
 
 namespace LibreKO;
@@ -20,6 +21,7 @@ public partial class World
         }
 
         event Action? IGameNpc.Changed { add { } remove { } }
+        event Action? IGameNpc.NotificationsChanged { add { } remove { } }
 
         public bool Open => _w._npcDialogShown;
         public string Title => _w._npcPanel.Title;
@@ -29,6 +31,23 @@ public partial class World
             _w._npcMenu.Select((option, index) => new GameNpcOption(index, option.Label)).ToArray();
 
         public GameNpcQuest? Quest => _w._npcQuest is { } view ? QuestOf(view) : null;
+
+        public IReadOnlyList<GameQuestNotification> Notifications
+        {
+            get
+            {
+                string self = Net.I.LastEnter.Name;
+                return _w._questNotifications.Select(view => new GameQuestNotification(view.QuestId,
+                    QuestMarkup.Plain(view.Title, self), QuestNotificationCaption(view), view.StateLabel,
+                    QuestMarkup.Rich(view.Dialogue, self),
+                    view.Topics.Select(topic => QuestMarkup.Plain(topic, self)).ToArray())).ToArray();
+            }
+        }
+
+        public int NotificationIndex =>
+            _w._questNotifications.Count == 0
+                ? 0
+                : Math.Clamp(_w._questNotificationIndex, 0, _w._questNotifications.Count - 1);
 
         private GameNpcQuest QuestOf(QuestView view)
         {
@@ -81,5 +100,26 @@ public partial class World
         }
 
         public void Close() => _w.CloseNpcDialog();
+
+        public bool TalkToNearest(string? nameFilter = null) =>
+            !_w._selfDead && _w.TalkToNearestNpc(nameFilter?.Trim() ?? "");
+
+        public void AnswerNotification(int questId, int choice)
+        {
+            var view = _w._questNotifications.Find(q => q.QuestId == questId);
+            if (view == null || choice < 0 || choice >= view.Topics.Length) return;
+            _w.AnswerQuestNotification(questId, choice);
+        }
+
+        public void StepNotification(int delta)
+        {
+            int step = GameRules.WrapStep(delta, _w._questNotifications.Count);
+            if (step != 0) _w.StepQuestNotification(step);
+        }
+
+        public void DismissNotifications()
+        {
+            if (_w._questNotifications.Count > 0) _w.DismissQuestNotifications();
+        }
     }
 }

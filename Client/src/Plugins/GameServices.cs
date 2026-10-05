@@ -159,6 +159,7 @@ public interface IGameUpgrade
     void ClearSocket(int index);
     void Start();
     void Close();
+    bool OpenNearestAnvil();
 
     event Action? Changed;
     event Action<string, bool>? Status;
@@ -189,6 +190,14 @@ public sealed record GameNpcQuest(
     public const int NoRewardOption = -1;
 }
 
+public sealed record GameQuestNotification(
+    int QuestId,
+    string Title,
+    string Caption,
+    string State,
+    string TextBbCode,
+    IReadOnlyList<string> Topics);
+
 public interface IGameNpc
 {
     bool Open { get; }
@@ -196,12 +205,42 @@ public interface IGameNpc
     string Body { get; }
     IReadOnlyList<GameNpcOption> Options { get; }
     GameNpcQuest? Quest { get; }
+    IReadOnlyList<GameQuestNotification> Notifications { get; }
+    int NotificationIndex { get; }
 
     void Select(int index);
     void AcceptQuest();
     void ClaimQuest(int rewardOption);
     void AbandonQuest();
     void Close();
+    bool TalkToNearest(string? nameFilter = null);
+    void AnswerNotification(int questId, int choice);
+    void StepNotification(int delta);
+    void DismissNotifications();
+
+    event Action? Changed;
+    event Action? NotificationsChanged;
+}
+
+public readonly record struct GameClanEmblem(
+    int ClanId,
+    int CapeId,
+    Texture2D? Cloth,
+    Texture2D? Mark,
+    Color Dye,
+    int Grade,
+    int Ranking)
+{
+    public bool HasCape => CapeId > 0;
+
+    public static GameClanEmblem None(int clanId) => new(clanId, 0, null, null, Colors.White, 0, 0);
+}
+
+public interface IGameClans
+{
+    int MyClanId { get; }
+
+    GameClanEmblem Emblem(int clanId);
 
     event Action? Changed;
 }

@@ -12,6 +12,8 @@ internal enum GameFeed
     Warehouse,
     Upgrade,
     Npc,
+    QuestNotifications,
+    Clans,
 }
 
 internal sealed class FeedQueue
