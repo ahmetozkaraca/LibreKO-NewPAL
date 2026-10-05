@@ -31,7 +31,7 @@ public class GenieHammerTests
         session.Inventory[7].Durability = 75;
         var hammer = session.Inventory[InventoryConstants.InventoryStart];
         hammer.ItemId = 810227000; hammer.Count = 1; hammer.Durability = charges;
-        var service = new GenieHammerService(data, Substitute.For<IUserNotificationService>());
+        var service = new GenieHammerService(data, Substitute.For<IUserNotificationService>(), TimeProvider.System);
         Assert.Equal(expected, await service.UseAsync(session, 10));
         Assert.Equal(expected ? 100 : durability, session.Inventory[6].Durability);
         Assert.Equal(expected ? 100 : 75, session.Inventory[7].Durability);
@@ -41,5 +41,69 @@ public class GenieHammerTests
             Assert.False(await service.UseAsync(session, 10));
             Assert.Equal(charges - 1, hammer.Durability);
         }
+    }
+
+    private const int WornItem = 100;
+    private const int OtherWornItem = 101;
+    private const int Hammer = 810227000;
+    private const int WornSlot = 6;
+    private const int OtherWornSlot = 7;
+    private const short FullDurability = 100;
+    private const short HammerDurability = 30;
+    private const short WornDurability = 10;
+    private const short OtherDurability = 75;
+    private const short HammerCharges = 30;
+    private const byte HammerMaxLevel = 100;
+    private const byte PlayerLevel = 60;
+    private const short PlayerHp = 100;
+    private const int RepairThreshold = 10;
+    private const int GenieSeconds = 7200;
+
+    private readonly ManualClock _clock = new();
+
+    [Fact]
+    public async Task AStallBeingSetUpLocksTheHammerLikeAnyOtherInventoryChange()
+    {
+        var (session, service) = Create();
+        session.Trade.IsSellingMerchantPreparing = true;
+
+        Assert.False(await service.UseAsync(session, RepairThreshold));
+        Assert.Equal(WornDurability, session.Inventory[WornSlot].Durability);
+        Assert.Equal(HammerCharges, session.Inventory[InventoryConstants.InventoryStart].Durability);
+    }
+
+    [Fact]
+    public async Task AHammerExpiresByTheServerClock()
+    {
+        var (session, service) = Create();
+        var hammer = session.Inventory[InventoryConstants.InventoryStart];
+        hammer.ExpiresAt = _clock.GetUtcNow().ToUnixTimeSeconds() + 1;
+
+        Assert.True(await service.UseAsync(session, RepairThreshold));
+
+        session.Inventory[WornSlot].Durability = WornDurability;
+        _clock.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.False(await service.UseAsync(session, RepairThreshold));
+        Assert.Equal(WornDurability, session.Inventory[WornSlot].Durability);
+    }
+
+    private (UserSession Session, GenieHammerService Service) Create()
+    {
+        var session = new UserSession(Substitute.For<IClient>(), 1, 1) { Hp = PlayerHp, Level = PlayerLevel, GenieActive = true };
+        session.GenieTime.Load(GenieSeconds);
+        var data = Substitute.For<IGameDataService>();
+        data.GetItem(WornItem).Returns(new ItemData { Num = WornItem, Duration = FullDurability });
+        data.GetItem(OtherWornItem).Returns(new ItemData { Num = OtherWornItem, Duration = FullDurability });
+        data.GetItem(Hammer).Returns(new ItemData { Num = Hammer, Duration = HammerDurability, ReqLevelMax = HammerMaxLevel });
+        session.Inventory[WornSlot].ItemId = WornItem;
+        session.Inventory[WornSlot].Durability = WornDurability;
+        session.Inventory[OtherWornSlot].ItemId = OtherWornItem;
+        session.Inventory[OtherWornSlot].Durability = OtherDurability;
+        var hammer = session.Inventory[InventoryConstants.InventoryStart];
+        hammer.ItemId = Hammer;
+        hammer.Count = ItemTransfer.SingleItem;
+        hammer.Durability = HammerCharges;
+        return (session, new GenieHammerService(data, Substitute.For<IUserNotificationService>(), _clock));
     }
 }

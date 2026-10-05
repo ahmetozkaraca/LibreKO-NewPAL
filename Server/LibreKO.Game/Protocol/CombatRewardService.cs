@@ -36,6 +36,9 @@ public class CombatRewardService(
 
     public async Task AwardPlayerKillAsync(UserSession victim, UserSession? killer)
     {
+        if (victim.ZoneId == (byte)ZoneId.BorderDefenseWar)
+            await borderDefenseWarService.OnPlayerKilledAsync(victim, killer == victim ? null : killer);
+
         if (killer == null || killer == victim || killer.Nation == victim.Nation)
             return;
 
@@ -43,9 +46,6 @@ public class CombatRewardService(
         await questPacketCoordinator.CheckQuestKillAsync(killer, (int)victim.Nation);
         await achievementProgressService.ReportPlayerKillAsync(killer);
         await collectionRaceService.HandlePlayerKillAsync(victim, killer);
-
-        if (victim.ZoneId == (byte)ZoneId.BorderDefenseWar)
-            await borderDefenseWarService.OnPlayerKilledAsync(victim, killer);
     }
 
     public async Task AwardNpcKillAsync(NpcInstance npc, UserSession killer)

@@ -28,7 +28,6 @@ public interface IEventSystemsPacketCoordinator
 public class EventSystemsPacketCoordinator(
     SessionManager sessionManager,
     IZoneTransitionService zoneTransitionService,
-    InstanceRoomRegistry instanceRooms,
     EventSchedulerService eventSchedulerService,
     IViolationMonitor violationMonitor,
     IMonsterStoneService monsterStoneService,
@@ -37,6 +36,9 @@ public class EventSystemsPacketCoordinator(
     private const byte TempleEventMonsterStone = 6;
     private const byte TempleEventJoin = 8;
     private const byte TempleEventDisband = 9;
+    private const byte TempleRequestRefused = 0;
+    private const byte TempleRequestAccepted = 1;
+    private const short NoTempleZone = 0;
 
     private const byte BattleEventOpen = 1;
     private const byte BattleMapEventResult = 2;
@@ -55,10 +57,16 @@ public class EventSystemsPacketCoordinator(
     public async Task HandleEventAsync(IClient client, Packet packet)
     {
         var session = sessionManager.GetByClientId(client.Id);
-        if (session == null || session.Hp <= 0 || packet.RemainingBytes < 1)
+        if (session == null || packet.RemainingBytes < 1)
             return;
 
         var subOpcode = packet.ReadByte();
+        if (session.Hp <= 0)
+        {
+            await RefuseWhileDeadAsync(session, subOpcode);
+            return;
+        }
+
         switch (subOpcode)
         {
             case TempleEventMonsterStone:
@@ -230,12 +238,12 @@ public class EventSystemsPacketCoordinator(
         if (eventSchedulerService.TryJoinTempleEvent(session, out var reason))
         {
             packet = EventPacketWriter.TempleEvent(
-                TempleEventJoin, 1, eventSchedulerService.TempleEventZone);
+                TempleEventJoin, TempleRequestAccepted, eventSchedulerService.TempleEventZone);
             logger.LogDebug("Player {Name} joined temple event zone {Zone}", session.Name, eventSchedulerService.TempleEventZone);
         }
         else
         {
-            packet = EventPacketWriter.TempleEvent(TempleEventJoin, 0, 0);
+            packet = EventPacketWriter.TempleEvent(TempleEventJoin, TempleRequestRefused, NoTempleZone);
             if (!string.IsNullOrEmpty(reason))
             {
                 var noticePkt = ChatPacketWriter.SystemNotice((byte)session.Nation, reason);
@@ -254,19 +262,36 @@ public class EventSystemsPacketCoordinator(
         {
             logger.LogInformation("Player {Name} left instance room {Room}. Warping to return point ({Zone}, {X}, {Z})",
                 session.Name, session.Room, returnPoint.ZoneId, returnPoint.X, returnPoint.Z);
-            instanceRooms.Leave(session);
-            await zoneTransitionService.ChangeZoneAsync(session, returnPoint.ZoneId, returnPoint.X, returnPoint.Z);
+            await zoneTransitionService.EnterZoneAsync(
+                session, returnPoint.ZoneId, returnPoint.X, returnPoint.Z, ZoneTransitionService.NoFee);
         }
         else if (CharacterReconnectZoneRepair.IsEventZone(session.ZoneId))
         {
             logger.LogInformation("Player {Name} left event from zone {Zone}. Warping to Moradon",
                 session.Name, session.ZoneId);
-            await zoneTransitionService.ChangeZoneAsync(session, (byte)ZoneId.Moradon, 0f, 0f);
+            await zoneTransitionService.EnterZoneAsync(session, (byte)ZoneId.Moradon, 0f, 0f, ZoneTransitionService.NoFee);
         }
 
-        var packet = EventPacketWriter.TempleEvent(TempleEventDisband, 1, 0);
-        await session.Client.SendPacket(packet);
+        await SendDisbandedAsync(session);
     }
+
+    private async Task RefuseWhileDeadAsync(UserSession session, byte subOpcode)
+    {
+        switch (subOpcode)
+        {
+            case TempleEventJoin:
+                await session.Client.SendPacket(EventPacketWriter.TempleEvent(TempleEventJoin, TempleRequestRefused, NoTempleZone));
+                break;
+
+            case TempleEventDisband:
+                eventSchedulerService.LeaveTempleEvent(session.CharacterId);
+                await SendDisbandedAsync(session);
+                break;
+        }
+    }
+
+    private static Task SendDisbandedAsync(UserSession session) =>
+        session.Client.SendPacket(EventPacketWriter.TempleEvent(TempleEventDisband, TempleRequestAccepted, NoTempleZone));
 
     private async Task HandleBattleEventOpenAsync(UserSession session)
     {

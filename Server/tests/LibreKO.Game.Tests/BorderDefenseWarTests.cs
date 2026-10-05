@@ -29,6 +29,7 @@ public class BorderDefenseWarTests
     private readonly IMagicStatusEffectService _magicStatusEffectService;
     private readonly ILogger<BorderDefenseWarService> _logger;
     private readonly List<NpcPosData> _npcPositions;
+    private readonly ManualClock _clock = new();
 
     public BorderDefenseWarTests()
     {
@@ -115,6 +116,7 @@ public class BorderDefenseWarTests
             _playerProgressionService,
             _combatNotificationService,
             _magicStatusEffectService,
+            _clock,
             _logger);
 
     private UserSession CreateTestSession(int charId, AccountNation nation)
@@ -391,5 +393,74 @@ public class BorderDefenseWarTests
 
         await session.Client.Received(1).SendPacket(Arg.Is<Packet>(p =>
             p.GetData()[0] == ChatPacketWriter.TypeSystemNotice));
+    }
+
+    [Fact]
+    public async Task TheAltarRespawnsByTheServerClock()
+    {
+        var service = CreateService();
+        var karusPlayer = CreateTestSession(1, AccountNation.Karus);
+        var elmoPlayer = CreateTestSession(2, AccountNation.ElMorad);
+        await service.StartMatchesAsync([karusPlayer.CharacterId, elmoPlayer.CharacterId], TempleEventRules.BorderDefenseWarDurationSeconds);
+        var match = service.GetMatch(1)!;
+        var altar = match.InstanceRoom.Npcs.First(n => n.NpcId == BorderDefenseWarService.AltarOfManesProtoId);
+
+        await service.OnNpcKilledAsync(altar, karusPlayer);
+        await service.OnPlayerKilledAsync(karusPlayer, elmoPlayer);
+        match.AltarRespawnAtUtc.Should().NotBeNull();
+
+        _clock.Advance(TimeSpan.FromSeconds(BorderDefenseWarService.AltarRespawnCooldownSeconds - 1));
+        await service.TickAsync();
+        match.AltarRespawnAtUtc.Should().NotBeNull();
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await service.TickAsync();
+        match.AltarRespawnAtUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AMatchClosedTwiceAtOncePaysItsRewardsOnce()
+    {
+        const int LossLoyalty = 50;
+        _gameDataService.TempleEventRewards.Returns([
+            new TempleEventRewardData
+            {
+                Id = 1,
+                Event = TempleEvent.BorderDefenseWar,
+                Outcome = TempleEventRewardOutcome.Loss,
+                LoyaltyPoints = LossLoyalty,
+            },
+        ]);
+        var service = CreateService();
+        var karusPlayer = CreateTestSession(1, AccountNation.Karus);
+        var elmoPlayer = CreateTestSession(2, AccountNation.ElMorad);
+        await service.StartMatchesAsync([karusPlayer.CharacterId, elmoPlayer.CharacterId], TempleEventRules.BorderDefenseWarDurationSeconds);
+        var match = service.GetMatch(1)!;
+        match.AltarRespawnAtUtc = _clock.GetUtcNow().UtcDateTime;
+        _clock.Advance(TimeSpan.FromSeconds(TempleEventRules.BorderDefenseWarDurationSeconds));
+
+        var firstPayout = new TaskCompletionSource();
+        var payouts = 0;
+        _loyaltyService.ChangeAsync(karusPlayer, LossLoyalty)
+            .Returns(_ => Interlocked.Increment(ref payouts) == 1 ? firstPayout.Task : Task.CompletedTask);
+
+        var finishing = false;
+        Task finishAll = Task.CompletedTask;
+        karusPlayer.Client.SendPacket(Arg.Any<Packet>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (!finishing)
+            {
+                finishing = true;
+                finishAll = service.FinishAllMatchesAsync();
+            }
+            return Task.CompletedTask;
+        });
+
+        await service.TickAsync();
+        firstPayout.SetResult();
+        await finishAll;
+
+        payouts.Should().Be(1);
+        await _loyaltyService.Received(1).ChangeAsync(elmoPlayer, LossLoyalty);
     }
 }

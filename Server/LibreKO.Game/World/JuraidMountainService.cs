@@ -61,6 +61,7 @@ public sealed class JuraidMountainService(
     IUserNotificationService userNotificationService,
     ILoyaltyService loyaltyService,
     ICombatNotificationService combatNotificationService,
+    TimeProvider time,
     ILogger<JuraidMountainService> logger) : IJuraidMountainService
 {
     private const byte JuraidZoneId = (byte)ZoneId.JuradMountain;
@@ -290,7 +291,7 @@ public sealed class JuraidMountainService(
                 {
                     match.DevabirdKilled = true;
                     match.IsCompleted = true;
-                    match.FinishedAtUtc = DateTime.UtcNow;
+                    match.FinishedAtUtc = time.GetUtcNow().UtcDateTime;
                     devabirdTriggered = true;
                 }
             }
@@ -531,7 +532,7 @@ public sealed class JuraidMountainService(
         if (_activeMatches.IsEmpty)
             return;
 
-        var now = DateTime.UtcNow;
+        var now = time.GetUtcNow().UtcDateTime;
         foreach (var match in _activeMatches.Values.ToList())
         {
             if (!match.IsCompleted || match.FinishedAtUtc == null)

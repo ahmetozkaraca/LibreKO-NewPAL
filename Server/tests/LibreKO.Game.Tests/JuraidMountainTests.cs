@@ -24,6 +24,7 @@ public class JuraidMountainTests
     private readonly ICombatNotificationService _combatNotificationService;
     private readonly ILogger<JuraidMountainService> _logger;
     private readonly List<NpcPosData> _npcPositions;
+    private readonly ManualClock _clock = new();
 
     public JuraidMountainTests()
     {
@@ -125,6 +126,7 @@ public class JuraidMountainTests
         _userNotificationService,
         _loyaltyService,
         _combatNotificationService,
+        _clock,
         _logger);
 
     private UserSession CreateTestSession(int charId, AccountNation nation)
@@ -317,5 +319,24 @@ public class JuraidMountainTests
         await service.StartMatchForCallerAsync(highLevelCaller);
 
         highLevelCaller.ZoneId.Should().Be((byte)ZoneId.JuradMountain);
+    }
+
+    [Fact]
+    public async Task AWonRoomClosesAfterItsDelayOnTheServerClock()
+    {
+        var service = CreateService();
+        var karusPlayer = CreateTestSession(1, AccountNation.Karus);
+        var elmoPlayer = CreateTestSession(2, AccountNation.ElMorad);
+        await service.StartMatchesAsync([karusPlayer.CharacterId, elmoPlayer.CharacterId], TempleEventRules.JuraidMountainDurationSeconds);
+        var devabird = _instanceRooms.Get(1)!.Npcs.First(n => n.NpcId == JuraidMountainService.DevabirdNpcId);
+
+        await service.OnNpcKilledAsync(devabird, karusPlayer);
+        _clock.Advance(TimeSpan.FromSeconds(JuraidMountainService.FinishedMatchClosureDelaySeconds - 1));
+        await service.TickAsync();
+        service.HasActiveMatches.Should().BeTrue();
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await service.TickAsync();
+        service.HasActiveMatches.Should().BeFalse();
     }
 }

@@ -279,6 +279,47 @@ public class CollectionRaceTests
     }
 
     [Fact]
+    public async Task ItemsGoneBeforeTheHandInLeaveTheRaceOpenAndPayNothing()
+    {
+        await _service.StartRaceAsync(CollectRace);
+        var client = Substitute.For<IClient>();
+        var player = CreatePlayer(6, Moradon, client: client);
+        var slot = player.Inventory[InventoryConstants.InventoryStart];
+        slot.ItemId = Apple;
+        slot.Count = 3;
+        var dropped = false;
+        client.SendPacket(Arg.Any<Packet>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (!dropped)
+            {
+                dropped = true;
+                slot.Count = 1;
+            }
+            return Task.CompletedTask;
+        });
+
+        await _service.HandleItemGainAsync(player, Apple);
+
+        var active = _service.GetActive(Moradon)!;
+        var progress = active.ProgressOf(player);
+        progress.IsCompleted.Should().BeFalse();
+        progress.Current.Should().Equal(1);
+        active.Winners.Should().Be(0);
+        slot.Count.Should().Be(1);
+        await _mailService.DidNotReceiveWithAnyArgs().SendSystemMailAsync(default, default!, default!, default!);
+    }
+
+    [Fact]
+    public void ARaceProgressCompletesOnlyOnce()
+    {
+        var progress = new CollectionRaceProgress(1);
+
+        progress.TryComplete().Should().BeTrue();
+        progress.TryComplete().Should().BeFalse();
+        progress.IsCompleted.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task SyncPlayerAsync_SendsCloseOutsideRace_AndStateInside()
     {
         await _service.StartRaceAsync(MoradonRace);

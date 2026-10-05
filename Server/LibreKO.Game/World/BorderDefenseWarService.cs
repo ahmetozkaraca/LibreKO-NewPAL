@@ -115,6 +115,7 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
     private readonly IPlayerProgressionService playerProgressionService;
     private readonly ICombatNotificationService combatNotificationService;
     private readonly IMagicStatusEffectService magicStatusEffectService;
+    private readonly TimeProvider time;
     private readonly ILogger<BorderDefenseWarService> logger;
 
     private readonly ConcurrentDictionary<ushort, BdwMatch> _activeMatches = new();
@@ -133,6 +134,7 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
         IPlayerProgressionService playerProgressionService,
         ICombatNotificationService combatNotificationService,
         IMagicStatusEffectService magicStatusEffectService,
+        TimeProvider time,
         ILogger<BorderDefenseWarService> logger)
     {
         this.sessionManager = sessionManager;
@@ -146,12 +148,50 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
         this.playerProgressionService = playerProgressionService;
         this.combatNotificationService = combatNotificationService;
         this.magicStatusEffectService = magicStatusEffectService;
+        this.time = time;
         this.logger = logger;
 
         zoneTransitionService.PlayerLeavingZone += OnPlayerLeavingZoneAsync;
     }
 
     internal BdwMatch? GetMatch(ushort roomId) => _activeMatches.GetValueOrDefault(roomId);
+
+    private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
+
+    private static bool TryComplete(BdwMatch match)
+    {
+        lock (match)
+        {
+            if (match.IsCompleted)
+                return false;
+
+            match.IsCompleted = true;
+            return true;
+        }
+    }
+
+    private static int[] ParticipantsOf(BdwMatch match)
+    {
+        lock (match)
+            return [.. match.Participants];
+    }
+
+    private static int TeamSize(BdwMatch match, AccountNation nation) =>
+        Math.Max(1, nation == AccountNation.Karus ? match.KarusMembers.Count : match.ElmoradMembers.Count);
+
+    private bool TryDropFragment(BdwMatch match, UserSession carrier)
+    {
+        lock (match)
+        {
+            if (match.IsCompleted || match.AltarCarrierCharacterId != carrier.CharacterId)
+                return false;
+
+            match.AltarCarrierCharacterId = null;
+            match.AltarCarrierNation = null;
+            match.AltarRespawnAtUtc = UtcNow.AddSeconds(AltarRespawnCooldownSeconds);
+            return true;
+        }
+    }
 
     public async Task StartMatchesAsync(IReadOnlyList<int> participantCharacterIds, int durationSeconds)
     {
@@ -227,8 +267,8 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
             RoomId = roomId,
             InstanceRoom = instanceRoom,
             TargetScore = targetScore,
-            MatchStartUtc = DateTime.UtcNow,
-            MatchEndUtc = DateTime.UtcNow.AddSeconds(durationSeconds > 0 ? durationSeconds : TempleEventRules.BorderDefenseWarDurationSeconds)
+            MatchStartUtc = UtcNow,
+            MatchEndUtc = UtcNow + duration
         };
 
         foreach (var s in karusGroup)
@@ -294,12 +334,15 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
 
     private async Task HandleAltarCapturedAsync(BdwMatch match, UserSession killer)
     {
-        if (match.AltarCarrierCharacterId.HasValue)
-            return;
+        lock (match)
+        {
+            if (match.IsCompleted || match.AltarCarrierCharacterId.HasValue)
+                return;
 
-        match.AltarCarrierCharacterId = killer.CharacterId;
-        match.AltarCarrierNation = killer.Nation;
-        match.AltarRespawnAtUtc = null;
+            match.AltarCarrierCharacterId = killer.CharacterId;
+            match.AltarCarrierNation = killer.Nation;
+            match.AltarRespawnAtUtc = null;
+        }
 
         var magic = gameDataService.GetMagic(FragmentOfManesSkillId);
         if (magic != null)
@@ -338,33 +381,32 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
                 inBase = true;
         }
 
-        if (!inBase)
+        if (!inBase || !TryDropFragment(match, session))
             return;
-
-        match.AltarCarrierCharacterId = null;
-        match.AltarCarrierNation = null;
 
         await magicStatusEffectService.CancelAsync(session, FragmentOfManesSkillId);
 
-        int teamCount = session.Nation == AccountNation.Karus ? match.KarusMembers.Count : match.ElmoradMembers.Count;
-        if (teamCount <= 0) teamCount = 1;
-
-        int pointsAwarded = PointsPerAltarDelivery * teamCount;
-
-        if (session.Nation == AccountNation.Karus)
-            match.KarusScore += pointsAwarded;
-        else
-            match.ElmoradScore += pointsAwarded;
+        int pointsAwarded;
+        AccountNation? winner;
+        lock (match)
+        {
+            pointsAwarded = PointsPerAltarDelivery * TeamSize(match, session.Nation);
+            if (session.Nation == AccountNation.Karus)
+                match.KarusScore += pointsAwarded;
+            else
+                match.ElmoradScore += pointsAwarded;
+            winner = TryBeginFinishOnTarget(match);
+        }
 
         var nationName = session.Nation == AccountNation.Karus ? "Karus" : "El Morad";
         await SendNoticeToRoomAsync(match, $"### [Border Defense War] {session.Name} ({nationName}) successfully delivered the Fragment! +{pointsAwarded} points! ###");
 
-        match.AltarRespawnAtUtc = DateTime.UtcNow.AddSeconds(AltarRespawnCooldownSeconds);
         var timerPkt = EventPacketWriter.AltarTimer((ushort)AltarRespawnCooldownSeconds);
         await BroadcastPacketToRoomAsync(match, timerPkt);
 
         await BroadcastScoresToRoomAsync(match);
-        await CheckWinConditionAsync(match);
+        if (winner.HasValue)
+            await AnnounceFinishAsync(match, winner.Value);
     }
 
     public async Task OnPlayerKilledAsync(UserSession victim, UserSession? killer)
@@ -372,12 +414,8 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
         if (victim.ZoneId != BdwZoneId || !_activeMatches.TryGetValue(victim.Room, out var match) || match.IsCompleted)
             return;
 
-        if (match.AltarCarrierCharacterId == victim.CharacterId)
+        if (TryDropFragment(match, victim))
         {
-            match.AltarCarrierCharacterId = null;
-            match.AltarCarrierNation = null;
-            match.AltarRespawnAtUtc = DateTime.UtcNow.AddSeconds(AltarRespawnCooldownSeconds);
-
             await magicStatusEffectService.CancelAsync(victim, FragmentOfManesSkillId);
 
             var timerPkt = EventPacketWriter.AltarTimer((ushort)AltarRespawnCooldownSeconds);
@@ -388,52 +426,64 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
 
         if (killer != null && killer.Nation != victim.Nation && killer.Room == match.RoomId)
         {
-            int killerTeamCount = killer.Nation == AccountNation.Karus ? match.KarusMembers.Count : match.ElmoradMembers.Count;
-            if (killerTeamCount <= 0) killerTeamCount = 1;
+            AccountNation? winner;
+            lock (match)
+            {
+                if (match.IsCompleted)
+                    return;
 
-            if (killer.Nation == AccountNation.Karus)
-            {
-                match.KarusKillCount++;
-                match.KarusScore += PointsPerKill * killerTeamCount;
-            }
-            else
-            {
-                match.ElmoradKillCount++;
-                match.ElmoradScore += PointsPerKill * killerTeamCount;
+                int killerTeamCount = TeamSize(match, killer.Nation);
+                if (killer.Nation == AccountNation.Karus)
+                {
+                    match.KarusKillCount++;
+                    match.KarusScore += PointsPerKill * killerTeamCount;
+                }
+                else
+                {
+                    match.ElmoradKillCount++;
+                    match.ElmoradScore += PointsPerKill * killerTeamCount;
+                }
+
+                winner = TryBeginFinishOnTarget(match);
             }
 
             await BroadcastScoresToRoomAsync(match);
-            await CheckWinConditionAsync(match);
+            if (winner.HasValue)
+                await AnnounceFinishAsync(match, winner.Value);
         }
     }
 
-    private async Task CheckWinConditionAsync(BdwMatch match)
+    private AccountNation? TryBeginFinishOnTarget(BdwMatch match)
     {
-        if (match.IsFinishing || match.IsCompleted)
-            return;
-
-        AccountNation? winner = null;
-
         if (match.KarusScore >= match.TargetScore)
-            winner = AccountNation.Karus;
-        else if (match.ElmoradScore >= match.TargetScore)
-            winner = AccountNation.ElMorad;
+            return TryBeginFinish(match, AccountNation.Karus) ? AccountNation.Karus : null;
+        if (match.ElmoradScore >= match.TargetScore)
+            return TryBeginFinish(match, AccountNation.ElMorad) ? AccountNation.ElMorad : null;
+        return null;
+    }
 
-        if (winner.HasValue)
+    private bool TryBeginFinish(BdwMatch match, AccountNation winner)
+    {
+        lock (match)
         {
-            await TriggerMatchFinishAsync(match, winner.Value);
+            if (match.IsFinishing || match.IsCompleted)
+                return false;
+
+            match.IsFinishing = true;
+            match.WinnerNation = winner;
+            match.FinishAtUtc = UtcNow.AddSeconds(FinishCountdownSeconds);
+            return true;
         }
     }
 
     private async Task TriggerMatchFinishAsync(BdwMatch match, AccountNation winner)
     {
-        if (match.IsFinishing || match.IsCompleted)
-            return;
+        if (TryBeginFinish(match, winner))
+            await AnnounceFinishAsync(match, winner);
+    }
 
-        match.IsFinishing = true;
-        match.WinnerNation = winner;
-        match.FinishAtUtc = DateTime.UtcNow.AddSeconds(FinishCountdownSeconds);
-
+    private async Task AnnounceFinishAsync(BdwMatch match, AccountNation winner)
+    {
         var finishPkt = EventPacketWriter.TempleEventFinish((byte)winner, (uint)FinishCountdownSeconds);
         await BroadcastPacketToRoomAsync(match, finishPkt);
 
@@ -456,27 +506,28 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
         if (session.ZoneId != BdwZoneId || !_activeMatches.TryGetValue(session.Room, out var match) || match.IsCompleted)
             return;
 
-        if (match.AltarCarrierCharacterId == session.CharacterId)
+        if (TryDropFragment(match, session))
         {
-            match.AltarCarrierCharacterId = null;
-            match.AltarCarrierNation = null;
-            match.AltarRespawnAtUtc = DateTime.UtcNow.AddSeconds(AltarRespawnCooldownSeconds);
             await magicStatusEffectService.CancelAsync(session, FragmentOfManesSkillId);
             var timerPkt = EventPacketWriter.AltarTimer((ushort)AltarRespawnCooldownSeconds);
             await BroadcastPacketToRoomAsync(match, timerPkt);
         }
 
-        match.Participants.Remove(session.CharacterId);
-        match.KarusMembers.Remove(session.CharacterId);
-        match.ElmoradMembers.Remove(session.CharacterId);
-
-        if (!match.IsFinishing && !match.IsCompleted)
+        AccountNation? winner = null;
+        lock (match)
         {
+            match.Participants.Remove(session.CharacterId);
+            match.KarusMembers.Remove(session.CharacterId);
+            match.ElmoradMembers.Remove(session.CharacterId);
+
             if (match.KarusMembers.Count == 0 && match.ElmoradMembers.Count > 0)
-                await TriggerMatchFinishAsync(match, AccountNation.ElMorad);
+                winner = AccountNation.ElMorad;
             else if (match.ElmoradMembers.Count == 0 && match.KarusMembers.Count > 0)
-                await TriggerMatchFinishAsync(match, AccountNation.Karus);
+                winner = AccountNation.Karus;
         }
+
+        if (winner.HasValue)
+            await TriggerMatchFinishAsync(match, winner.Value);
     }
 
     public async Task TickAsync()
@@ -484,16 +535,15 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
         if (_activeMatches.IsEmpty)
             return;
 
-        var now = DateTime.UtcNow;
+        var now = UtcNow;
 
         foreach (var match in _activeMatches.Values.ToList())
         {
             if (match.IsCompleted)
                 continue;
 
-            if (!match.AltarCarrierCharacterId.HasValue && match.AltarRespawnAtUtc.HasValue && now >= match.AltarRespawnAtUtc.Value)
+            if (TryTakeAltarRespawn(match, now))
             {
-                match.AltarRespawnAtUtc = null;
                 RespawnAltar(match);
                 await SendNoticeToRoomAsync(match, "### [Border Defense War] The Altar of Manes has respawned in the center! ###");
             }
@@ -521,6 +571,18 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
         }
     }
 
+    private static bool TryTakeAltarRespawn(BdwMatch match, DateTime now)
+    {
+        lock (match)
+        {
+            if (match.AltarCarrierCharacterId.HasValue || match.AltarRespawnAtUtc is not { } respawnAt || now < respawnAt)
+                return false;
+
+            match.AltarRespawnAtUtc = null;
+            return true;
+        }
+    }
+
     private void RespawnAltar(BdwMatch match)
     {
         if (match.AltarNpc != null)
@@ -536,9 +598,10 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
 
     private async Task FinalizeMatchAndDistributeRewardsAsync(BdwMatch match)
     {
-        match.IsCompleted = true;
+        if (!TryComplete(match))
+            return;
 
-        foreach (var charId in match.Participants)
+        foreach (var charId in ParticipantsOf(match))
         {
             var member = sessionManager.GetByCharacterId(charId);
             if (member == null || member.Room != match.RoomId || member.ZoneId != BdwZoneId)
@@ -629,15 +692,21 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
             if (match.IsCompleted)
                 continue;
 
-            if (match.WinnerNation.HasValue)
+            bool alreadyDecided;
+            AccountNation? winner;
+            lock (match)
+            {
+                alreadyDecided = match.WinnerNation.HasValue;
+                if (!alreadyDecided)
+                    match.WinnerNation = DetermineWinner(match);
+                winner = match.WinnerNation;
+            }
+
+            if (alreadyDecided)
             {
                 await FinalizeMatchAndDistributeRewardsAsync(match);
                 continue;
             }
-
-            AccountNation? winner = DetermineWinner(match);
-
-            match.WinnerNation = winner;
 
             if (winner.HasValue)
             {
@@ -662,8 +731,8 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
 
         foreach (var match in _activeMatches.Values.ToList())
         {
-            match.IsCompleted = true;
-            await CloseMatchAsync(match);
+            if (TryComplete(match))
+                await CloseMatchAsync(match);
         }
 
         foreach (var session in sessionManager.GetAll())
@@ -696,7 +765,7 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
         await TempleEventHelpers.DisbandPartyAsync(sessionManager, combatNotificationService, match.KarusPartyIndex);
         await TempleEventHelpers.DisbandPartyAsync(sessionManager, combatNotificationService, match.ElmoradPartyIndex);
 
-        foreach (var charId in match.Participants)
+        foreach (var charId in ParticipantsOf(match))
         {
             var member = sessionManager.GetByCharacterId(charId);
             if (member != null && member.ZoneId == BdwZoneId && member.Room == match.RoomId)
@@ -726,12 +795,12 @@ public sealed class BorderDefenseWarService : IBorderDefenseWarService
     private async Task BroadcastPacketToRoomAsync(BdwMatch match, Packet packet)
     {
         await TempleEventHelpers.BroadcastPacketToRoomAsync(
-            sessionManager, match.Participants, match.RoomId, BdwZoneId, packet);
+            sessionManager, ParticipantsOf(match), match.RoomId, BdwZoneId, packet);
     }
 
     private async Task SendNoticeToRoomAsync(BdwMatch match, string message)
     {
         await TempleEventHelpers.SendNoticeToRoomAsync(
-            sessionManager, match.Participants, match.RoomId, BdwZoneId, message);
+            sessionManager, ParticipantsOf(match), match.RoomId, BdwZoneId, message);
     }
 }

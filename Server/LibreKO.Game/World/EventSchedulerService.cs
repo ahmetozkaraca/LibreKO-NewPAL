@@ -19,6 +19,7 @@ public class EventSchedulerService(
     IJuraidMountainService juraidMountainService,
     IBorderDefenseWarService borderDefenseWarService,
     IGameDataService gameDataService,
+    TimeProvider time,
     ILogger<EventSchedulerService> logger) : BackgroundService
 {
     private DateTime _lastWarOpen = DateTime.MinValue;
@@ -36,9 +37,11 @@ public class EventSchedulerService(
     private DateTime _lastTempleEventCall = DateTime.MinValue;
     private readonly HashSet<int> _templeParticipants = [];
 
+    private DateTime UtcNow => time.GetUtcNow().UtcDateTime;
+
     public bool IsTempleEventJoinOpen => _templeEventJoinOpen;
     public TempleEvent CurrentTempleEvent => _templeEvent;
-    public int TempleRemainingJoinSeconds => _templeEventJoinOpen ? (int)Math.Max(0, (_templeEventStart - DateTime.UtcNow).TotalSeconds) : 0;
+    public int TempleRemainingJoinSeconds => _templeEventJoinOpen ? (int)Math.Max(0, (_templeEventStart - UtcNow).TotalSeconds) : 0;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -86,14 +89,14 @@ public class EventSchedulerService(
 
                 battle.CloseBattleZone();
                 _banishPending = true;
-                _banishTime = DateTime.UtcNow.AddSeconds(60);
+                _banishTime = UtcNow.AddSeconds(60);
             }
         }
         else if (!_banishPending)
         {
             // Check if it's time to open a new battle
             var interval = TimeSpan.FromMinutes(settings.Value.Events.BattleIntervalMinutes);
-            if (DateTime.UtcNow - _lastWarOpen >= interval && sessionManager.GetAll().Count() >= settings.Value.Events.MinPlayersForWar)
+            if (UtcNow - _lastWarOpen >= interval && sessionManager.GetAll().Count() >= settings.Value.Events.MinPlayersForWar)
             {
                 await OpenNextBattle();
             }
@@ -111,7 +114,7 @@ public class EventSchedulerService(
         if (!sessionManager.Battle.OpenBattleZone(BattleZoneManager.NATION_BATTLE, zone))
             return;
 
-        _lastWarOpen = DateTime.UtcNow;
+        _lastWarOpen = UtcNow;
         logger.LogInformation("Opened battle zone {Zone}", zone);
 
         // Broadcast war open to all players
@@ -152,7 +155,7 @@ public class EventSchedulerService(
 
     private async Task TickBanish()
     {
-        if (!_banishPending || DateTime.UtcNow < _banishTime) return;
+        if (!_banishPending || UtcNow < _banishTime) return;
 
         _banishPending = false;
         await BanishFromBattleZonesAsync();
@@ -181,8 +184,8 @@ public class EventSchedulerService(
 
     private async Task TickTempleEvent()
     {
-        var utcNow = DateTime.UtcNow;
-        var scheduleNow = settings.Value.Events.UseLocalTimeForSchedules ? DateTime.Now : utcNow;
+        var utcNow = UtcNow;
+        var scheduleNow = settings.Value.Events.UseLocalTimeForSchedules ? time.GetLocalNow().DateTime : utcNow;
 
         if (_templeEventZone == 0)
         {
@@ -204,7 +207,7 @@ public class EventSchedulerService(
             _templeEventJoinOpen = false;
             logger.LogInformation(
                 "{Contest} closed for entries with {Count} player(s) and runs for {Duration}",
-                _templeEvent, _templeParticipants.Count, _templeEventEnd - _templeEventStart);
+                _templeEvent, ParticipantSnapshot().Count, _templeEventEnd - _templeEventStart);
 
             await WarpParticipantsToEventAsync();
         }
@@ -218,7 +221,7 @@ public class EventSchedulerService(
             _templeEventMinLevel = 0;
             _templeEventMaxLevel = 0;
             _templeEventJoinOpen = false;
-            _templeParticipants.Clear();
+            ClearParticipants();
         }
     }
 
@@ -275,10 +278,11 @@ public class EventSchedulerService(
         _templeEventEnd = _templeEventStart
             .AddSeconds(TempleEventRules.DurationSecondsFor(contest));
         _lastTempleEventCall = now;
-        _templeParticipants.Clear();
-        if (autoJoinSession != null)
+        lock (_templeParticipants)
         {
-            _templeParticipants.Add(autoJoinSession.CharacterId);
+            _templeParticipants.Clear();
+            if (autoJoinSession != null)
+                _templeParticipants.Add(autoJoinSession.CharacterId);
         }
 
         logger.LogInformation(
@@ -304,8 +308,9 @@ public class EventSchedulerService(
 
     private async Task WarpParticipantsToEventAsync()
     {
+        var participants = ParticipantSnapshot();
         logger.LogInformation("Warping {Count} participants to zone {Zone} for {Contest}",
-            _templeParticipants.Count, _templeEventZone, _templeEvent);
+            participants.Count, _templeEventZone, _templeEvent);
 
         var closeBifrostPkt = BifrostPacketWriter.Remaining(TempleSubOpcode.BifrostRemaining, 0);
         await sessionManager.BroadcastToAll(closeBifrostPkt);
@@ -315,17 +320,17 @@ public class EventSchedulerService(
 
         if (_templeEvent == TempleEvent.JuraidMountain)
         {
-            await juraidMountainService.StartMatchesAsync(_templeParticipants.ToList(), TempleEventRules.JuraidMountainDurationSeconds);
+            await juraidMountainService.StartMatchesAsync(participants, TempleEventRules.JuraidMountainDurationSeconds);
             return;
         }
 
         if (_templeEvent == TempleEvent.BorderDefenseWar)
         {
-            await borderDefenseWarService.StartMatchesAsync(_templeParticipants.ToList(), TempleEventRules.BorderDefenseWarDurationSeconds);
+            await borderDefenseWarService.StartMatchesAsync(participants, TempleEventRules.BorderDefenseWarDurationSeconds);
             return;
         }
 
-        foreach (var charId in _templeParticipants)
+        foreach (var charId in participants)
         {
             var session = sessionManager.GetByCharacterId(charId);
             if (session != null && session.ZoneId != _templeEventZone)
@@ -387,12 +392,6 @@ public class EventSchedulerService(
             return false;
         }
 
-        if (_templeParticipants.Contains(session.CharacterId))
-        {
-            reason = "You have already registered for this event.";
-            return false;
-        }
-
         if (_templeEventMinLevel > 0 && session.Level < _templeEventMinLevel)
         {
             reason = $"Your level ({session.Level}) is too low. Minimum level is {_templeEventMinLevel}.";
@@ -405,13 +404,32 @@ public class EventSchedulerService(
             return false;
         }
 
-        _templeParticipants.Add(session.CharacterId);
-        return true;
+        lock (_templeParticipants)
+        {
+            if (_templeParticipants.Add(session.CharacterId))
+                return true;
+        }
+
+        reason = "You have already registered for this event.";
+        return false;
     }
 
     public void LeaveTempleEvent(int characterId)
     {
-        _templeParticipants.Remove(characterId);
+        lock (_templeParticipants)
+            _templeParticipants.Remove(characterId);
+    }
+
+    private List<int> ParticipantSnapshot()
+    {
+        lock (_templeParticipants)
+            return [.. _templeParticipants];
+    }
+
+    private void ClearParticipants()
+    {
+        lock (_templeParticipants)
+            _templeParticipants.Clear();
     }
 
     public byte TempleEventZone => _templeEventZone;
@@ -460,7 +478,7 @@ public class EventSchedulerService(
             joinWindowSeconds = TempleEventRules.JoinWindowSeconds;
         }
 
-        await StartTempleEventAsync(contest, DateTime.UtcNow, joinWindowSeconds, autoJoinSession, minLevel, maxLevel);
+        await StartTempleEventAsync(contest, UtcNow, joinWindowSeconds, autoJoinSession, minLevel, maxLevel);
     }
 
     public async Task<bool> CancelTempleEventAsync()
@@ -520,7 +538,7 @@ public class EventSchedulerService(
         _templeEvent = TempleEvent.None;
         _templeEventZone = 0;
         _templeEventJoinOpen = false;
-        _templeParticipants.Clear();
+        ClearParticipants();
         return true;
     }
 }

@@ -10,7 +10,7 @@ public interface IGenieHammerService
     Task<bool> UseAsync(UserSession session, int threshold);
 }
 
-public class GenieHammerService(IGameDataService data, IUserNotificationService notifications) : IGenieHammerService
+public class GenieHammerService(IGameDataService data, IUserNotificationService notifications, TimeProvider time) : IGenieHammerService
 {
     private static readonly int[] GenieHammerItems = [810227000, 810935000, 900819000];
     public const int MinRepairThreshold = 1;
@@ -25,10 +25,11 @@ public class GenieHammerService(IGameDataService data, IUserNotificationService 
         int hammerSlot = -1, remainingId = 0;
         ushort count = 0;
         short charges = 0;
+        var now = time.GetUtcNow().ToUnixTimeSeconds();
         bool used = session.WithLock(s =>
         {
             if (!s.GenieActive || s.GenieMinutes == 0 || s.Hp <= 0
-                || s.Trade.IsTrading || s.Trade.IsMerchanting) return false;
+                || s.Trade.IsTrading || ItemTransfer.IsInventoryLocked(s)) return false;
             bool needsRepair = false;
             for (int i = 0; i < InventoryConstants.SlotMax; i++)
             {
@@ -45,7 +46,7 @@ public class GenieHammerService(IGameDataService data, IUserNotificationService 
                 if (i >= InventoryConstants.CospreStart && i < InventoryConstants.MagicBagStart) continue;
                 var slot = s.Inventory[i];
                 if (!IsHammer(slot.ItemId) || slot.Durability <= 0
-                    || slot.HasExpired(DateTimeOffset.UtcNow.ToUnixTimeSeconds())) continue;
+                    || slot.HasExpired(now)) continue;
                 var def = data.GetItem(slot.ItemId);
                 if (def == null || s.Level < def.ReqLevel || (def.ReqLevelMax > 0 && s.Level > def.ReqLevelMax)) continue;
                 hammerSlot = i;

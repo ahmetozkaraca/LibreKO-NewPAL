@@ -52,12 +52,20 @@ public sealed class ActiveCollectionRace(CollectionRaceData race, IReadOnlyList<
         Interlocked.Decrement(ref _winners);
         return 0;
     }
+
+    public void ReleasePlace() => Interlocked.Decrement(ref _winners);
 }
 
 public sealed class CollectionRaceProgress(int objectiveCount)
 {
+    private int _completed;
+
     public int[] Current { get; } = new int[objectiveCount];
-    public bool IsCompleted { get; set; }
+    public bool IsCompleted => Volatile.Read(ref _completed) != 0;
+
+    public bool TryComplete() => Interlocked.CompareExchange(ref _completed, 1, 0) == 0;
+
+    public void Reopen() => Volatile.Write(ref _completed, 0);
 }
 
 public class CollectionRaceService : ICollectionRaceService
@@ -345,25 +353,40 @@ public class CollectionRaceService : ICollectionRaceService
         return total;
     }
 
-    private async Task RemoveItemsAsync(UserSession player, int itemId, int count)
+    private List<(byte Index, ItemStack After)>? TakeObjectiveItems(UserSession player, ActiveCollectionRace active)
     {
-        var remaining = count;
-        for (var index = InventoryConstants.InventoryStart; index < player.Inventory.Length && remaining > 0; index++)
+        var itemObjectives = active.Objectives.Where(o => o.Kind == CollectionRaceObjectiveKind.Item).ToList();
+        if (itemObjectives.Any(o => CountItem(player, o.TargetId) < o.Count))
+            return null;
+
+        var changed = new List<(byte Index, ItemStack After)>();
+        foreach (var objective in itemObjectives)
         {
-            var slot = player.Inventory[index];
-            if (slot.ItemId != itemId)
-                continue;
+            var remaining = objective.Count;
+            for (var index = InventoryConstants.InventoryStart; index < player.Inventory.Length && remaining > 0; index++)
+            {
+                var slot = player.Inventory[index];
+                if (slot.ItemId != objective.TargetId)
+                    continue;
 
-            var taken = Math.Min((int)slot.Count, remaining);
-            slot.Count -= (ushort)taken;
-            remaining -= taken;
-            if (slot.Count == 0)
-                slot.Clear();
-
-            await userNotificationService.SendStackChangeAsync(player, (byte)index, slot.ItemId, slot.Count, slot.Durability);
+                remaining -= ItemTransfer.Take(slot, (ushort)Math.Min((int)slot.Count, remaining)).Count;
+                changed.Add(((byte)index, ItemStack.Of(slot)));
+            }
         }
 
-        player.RecalculateStatsWithBuffs(gameDataService);
+        if (changed.Count > 0)
+            player.RecalculateStatsWithBuffs(gameDataService);
+        return changed;
+    }
+
+    private async Task SendTakenItemsAsync(UserSession player, List<(byte Index, ItemStack After)> changed)
+    {
+        if (changed.Count == 0)
+            return;
+
+        foreach (var (index, after) in changed)
+            await userNotificationService.SendStackChangeAsync(player, index, after.ItemId, after.Count, after.Durability);
+
         await userNotificationService.SendWeightChangeAsync(player);
     }
 
@@ -381,20 +404,30 @@ public class CollectionRaceService : ICollectionRaceService
                 return;
         }
 
-        var place = active.TryClaimPlace();
-        if (place == 0)
+        if (!progress.TryComplete())
             return;
 
-        progress.IsCompleted = true;
+        var place = active.TryClaimPlace();
+        if (place == 0)
+        {
+            progress.Reopen();
+            return;
+        }
+
+        var taken = player.WithLock(s => TakeObjectiveItems(s, active));
+        if (taken == null)
+        {
+            active.ReleasePlace();
+            progress.Reopen();
+            RefreshItemProgress(player, active, progress);
+            await SendProgressAsync(player, active, progress);
+            return;
+        }
+
         logger.LogInformation("Player {Name} completed Collection Race '{Race}' in place {Place}.",
             player.Name, active.Race.Name, place);
 
-        foreach (var objective in active.Objectives)
-        {
-            if (objective.Kind == CollectionRaceObjectiveKind.Item)
-                await RemoveItemsAsync(player, objective.TargetId, objective.Count);
-        }
-
+        await SendTakenItemsAsync(player, taken);
         await MailRewardsAsync(active, player.CharacterId);
         await player.Client.SendPacket(CollectionRacePacketWriter.Completed("Collection Race Complete!"));
         await SendNoticeAsync(player, "[Collection Race] Congratulations! Your rewards have been sent by mail.");

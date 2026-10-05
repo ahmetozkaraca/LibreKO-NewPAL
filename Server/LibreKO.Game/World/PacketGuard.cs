@@ -18,6 +18,9 @@ public static class OpcodePolicies
     private static readonly TokenRate Lookup = new(10, 2);
     private static readonly TokenRate Settings = new(10, 1);
     private static readonly TokenRate Persistence = new(2, 1.0 / 30);
+    private static readonly TokenRate GenieRelay = new(
+        2 * Movement.Capacity + Combat.Capacity + Magic.Capacity,
+        2 * Movement.RefillPerSecond + Combat.RefillPerSecond + Magic.RefillPerSecond);
 
     private static readonly FrozenDictionary<GameOpcodes, TokenRate> Limits = new Dictionary<GameOpcodes, TokenRate>
     {
@@ -35,6 +38,7 @@ public static class OpcodePolicies
         [GameOpcodes.GS_CORPSE] = Lookup,
         [GameOpcodes.GS_CLIENT_SETTINGS] = Settings,
         [GameOpcodes.GS_DATASAVE] = Persistence,
+        [GameOpcodes.GS_GENIE_SYSTEM] = GenieRelay,
     }.ToFrozenDictionary();
 
     private static readonly FrozenSet<GameOpcodes> ServerOnly = new[]
