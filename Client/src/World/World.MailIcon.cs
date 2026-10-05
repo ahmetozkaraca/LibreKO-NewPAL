@@ -57,6 +57,7 @@ public partial class World
 
     private void RefreshMailIcon(int unread)
     {
+        PluginNotify(GameFeed.Status);
         if (_mailIconButton == null || !IsInstanceValid(_mailIconButton)) return;
         bool waiting = unread > 0;
         _mailIconBadge.Visible = waiting;

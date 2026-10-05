@@ -103,6 +103,7 @@ public partial class World
         string time = DayClock.TimeText(tm);
         _clockLabel.Text = $"[right][color={tc}]{time}[/color]  [color={ClockWeatherColor}]{ww}[/color][/right]";
         SetExpBarClock($"{time}   {ww}");
+        PluginNotify(GameFeed.Clock);
     }
 
     private void BuildEnvironment()

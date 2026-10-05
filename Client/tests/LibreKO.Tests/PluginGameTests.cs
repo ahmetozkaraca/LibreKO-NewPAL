@@ -51,6 +51,8 @@ public class PluginGameTests
     {
         var game = new PluginGame();
         var s = new Sources();
+        game.AttachServices(s.Make<IGameStatus>(), s.Make<IGameParty>(), s.Make<IGameTrade>(), s.Make<IGameShop>(),
+            s.Make<IGameWarehouse>(), s.Make<IGameUpgrade>(), s.Make<IGameNpc>());
         game.Attach(s.Make<IGameCharacter>(), s.Make<IGameInventory>(), s.Make<IGameTarget>(), s.Make<IGameWindows>(),
             s.Make<IGameChat>(), s.Make<IGameHotbar>(), s.Make<IGameMap>(), s.Make<IGameCommands>(), s.Make<IGameLog>(),
             s.Make<IGameQuests>(), s.Make<IGameSkills>());
@@ -146,8 +148,61 @@ public class PluginGameTests
         Assert.Equal(HotbarLayout.MaxBars, game.Hotbar.MaxBars);
         Assert.Empty(game.Map.Entities);
         Assert.Equal(GameWarState.None, game.Map.War);
+        Assert.Equal("", game.Status.ClockText);
+        Assert.False(game.Party.InParty);
+        Assert.Empty(game.Party.Members);
+        Assert.Equal(GameTradeState.None, game.Trade.State);
+        Assert.Equal(IGameTrade.NoPartner, game.Trade.PartnerId);
+        Assert.Equal(ShopCatalogue.PageSize, game.Shop.PageSize);
+        Assert.Empty(game.Shop.Page(0));
+        Assert.Equal(WarehouseView.Slots, game.Warehouse.Slots);
+        Assert.True(game.Warehouse.At(3).IsEmpty);
+        Assert.True(game.Upgrade.Result.IsEmpty);
+        Assert.Empty(game.Upgrade.Sockets);
+        Assert.Null(game.Npc.Quest);
+        Assert.Empty(game.Npc.Options);
 
+        game.Party.Invite("Someone");
+        game.Trade.Cancel();
+        game.Shop.Buy(1, 1);
+        game.Warehouse.Deposit(14, 1, IGameWarehouse.AnySlot);
+        game.Upgrade.Start();
+        game.Npc.Select(0);
         game.Commands.Logout();
+    }
+
+    [Fact]
+    public void ServicesForwardToTheGameUntilDetached()
+    {
+        var (game, sources) = Attached();
+        sources.Of<IGameParty>().Returns["get_InParty"] = true;
+        sources.Of<IGameTrade>().Returns["get_State"] = GameTradeState.Open;
+        sources.Of<IGameShop>().Returns["get_Wallet"] = 1234L;
+
+        Assert.True(game.Party.InParty);
+        Assert.Equal(GameTradeState.Open, game.Trade.State);
+        Assert.Equal(1234L, game.Shop.Wallet);
+
+        game.Party.Kick(7);
+        game.Trade.OfferItem(14, 3);
+        game.Shop.Sell(15, 2);
+        game.Warehouse.Withdraw(40, 5, IGameWarehouse.AnySlot);
+        game.Upgrade.SetBench(GameAnvilBench.Accessory);
+        game.Npc.ClaimQuest(GameNpcQuest.NoRewardOption);
+        game.Status.ToggleMail();
+        Assert.True(sources.Of<IGameParty>().Called("Kick", 7));
+        Assert.True(sources.Of<IGameTrade>().Called("OfferItem", 14, 3));
+        Assert.True(sources.Of<IGameShop>().Called("Sell", 15, 2));
+        Assert.True(sources.Of<IGameWarehouse>().Called("Withdraw", 40, 5, IGameWarehouse.AnySlot));
+        Assert.True(sources.Of<IGameUpgrade>().Called("SetBench", GameAnvilBench.Accessory));
+        Assert.True(sources.Of<IGameNpc>().Called("ClaimQuest", GameNpcQuest.NoRewardOption));
+        Assert.True(sources.Of<IGameStatus>().Called("ToggleMail"));
+
+        game.Detach();
+        Assert.False(game.Party.InParty);
+        Assert.Equal(0L, game.Shop.Wallet);
+        game.Party.Kick(8);
+        Assert.False(sources.Of<IGameParty>().Called("Kick", 8));
     }
 
     [Fact]
@@ -186,11 +241,38 @@ public class PluginGameTests
         var (game, _) = Attached();
         var fired = new List<string>();
         game.Character.Changed += () => fired.Add("character");
+        game.Status.Changed += () => fired.Add("status");
+        game.Status.ClockChanged += () => fired.Add("clock");
         game.Map.WarChanged += () => fired.Add("war");
+        game.Party.Changed += () => fired.Add("party");
+        game.Trade.Changed += () => fired.Add("trade");
+        game.Shop.Changed += () => fired.Add("shop");
+        game.Warehouse.Changed += () => fired.Add("warehouse");
+        game.Upgrade.Changed += () => fired.Add("upgrade");
+        game.Npc.Changed += () => fired.Add("npc");
 
         foreach (var feed in Enum.GetValues<GameFeed>()) game.Raise(feed);
 
-        Assert.Equal(new[] { "character", "war" }, fired);
+        Assert.Equal(new[] { "character", "status", "clock", "war", "party", "trade", "shop", "warehouse", "upgrade", "npc" },
+            fired);
+    }
+
+    [Fact]
+    public void AttachAnnouncesTheServicesOnce()
+    {
+        var game = new PluginGame();
+        int clock = 0, npc = 0, channel = 0;
+        game.Status.ClockChanged += () => clock++;
+        game.Npc.Changed += () => npc++;
+        game.Chat.ChannelChanged += () => channel++;
+        var s = new Sources();
+        game.AttachServices(s.Make<IGameStatus>(), s.Make<IGameParty>(), s.Make<IGameTrade>(), s.Make<IGameShop>(),
+            s.Make<IGameWarehouse>(), s.Make<IGameUpgrade>(), s.Make<IGameNpc>());
+        Assert.Equal(0, npc);
+        game.Attach(s.Make<IGameCharacter>(), s.Make<IGameInventory>(), s.Make<IGameTarget>(), s.Make<IGameWindows>(),
+            s.Make<IGameChat>(), s.Make<IGameHotbar>(), s.Make<IGameMap>(), s.Make<IGameCommands>(), s.Make<IGameLog>(),
+            s.Make<IGameQuests>(), s.Make<IGameSkills>());
+        Assert.Equal((1, 1, 1), (clock, npc, channel));
     }
 
     [Fact]
@@ -226,5 +308,24 @@ public class PluginGameTests
 
         Assert.Equal(new[] { line.BbCode }, text);
         Assert.Equal(new[] { line }, lines);
+    }
+
+    [Fact]
+    public void StatusMessagesReachOnlyTheirService()
+    {
+        var game = new PluginGame();
+        var shop = new List<(string, bool)>();
+        var warehouse = new List<(string, bool)>();
+        var upgrade = new List<(string, bool)>();
+        game.Shop.Status += (t, b) => shop.Add((t, b));
+        game.Warehouse.Status += (t, b) => warehouse.Add((t, b));
+        game.Upgrade.Status += (t, b) => upgrade.Add((t, b));
+
+        game.RaiseStatus(GameFeed.Warehouse, "Warehouse is full.", true);
+        game.RaiseStatus(GameFeed.Upgrade, "All material sockets are full.", true);
+
+        Assert.Empty(shop);
+        Assert.Equal(new[] { ("Warehouse is full.", true) }, warehouse);
+        Assert.Equal(new[] { ("All material sockets are full.", true) }, upgrade);
     }
 }

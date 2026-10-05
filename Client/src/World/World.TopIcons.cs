@@ -63,6 +63,7 @@ public partial class World
 
     private void RefreshLotteryIcon()
     {
+        PluginNotify(GameFeed.Status);
         if (!IsInstanceValid(_lotteryIcon)) return;
         _lotteryIcon.Visible = _lotteryState?.Active == true;
     }

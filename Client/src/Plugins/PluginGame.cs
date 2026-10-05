@@ -13,6 +13,8 @@ public readonly record struct GameItem(
     Texture2D? Icon,
     bool TwoHanded = false)
 {
+    public const int NoSlot = -1;
+
     public bool IsEmpty => ItemId <= 0;
 
     public static GameItem Empty(int slot) => new(slot, 0, "", 0, 0, 0, 0, null);
@@ -298,6 +300,7 @@ public sealed partial class PluginGame
         RaiseMap();
         RaiseQuests();
         RaiseSkills();
+        RaiseServices();
     }
 
     internal void Detach()
@@ -316,6 +319,7 @@ public sealed partial class PluginGame
         _log.Source = null;
         _quests.Source = null;
         _skills.Source = null;
+        DetachServices();
     }
 
     internal void RaiseCharacter() => _character.Raise();

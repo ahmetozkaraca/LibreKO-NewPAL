@@ -3,7 +3,15 @@
 internal enum GameFeed
 {
     Character,
+    Status,
+    Clock,
     War,
+    Party,
+    Trade,
+    Shop,
+    Warehouse,
+    Upgrade,
+    Npc,
 }
 
 internal sealed class FeedQueue

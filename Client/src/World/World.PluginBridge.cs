@@ -9,6 +9,7 @@ namespace LibreKO;
 public partial class World
 {
     private PluginGameBridge? _pluginBridge;
+    private PluginServices? _pluginServices;
     private FeedQueue? _pluginFeeds;
     private readonly List<GameLogLine> _pluginLog = new();
 
@@ -40,6 +41,8 @@ public partial class World
         _pluginFeeds = new FeedQueue(run => Callable.From(run).CallDeferred(), PluginHost.Game.Raise);
         _pluginBridge = new PluginGameBridge(this);
         _pluginBridge.Subscribe();
+        _pluginServices = new PluginServices(this);
+        _pluginServices.Attach();
         PluginHost.Game.Attach(_pluginBridge, _pluginBridge, _pluginBridge, _pluginBridge, _pluginBridge,
             _pluginBridge, _pluginBridge, _pluginBridge, _pluginBridge, _pluginBridge, _pluginBridge);
     }
@@ -67,6 +70,8 @@ public partial class World
         PluginHost.Game.Detach();
         _pluginBridge?.Unsubscribe();
         _pluginBridge = null;
+        _pluginServices?.Unsubscribe();
+        _pluginServices = null;
         _pluginFeeds = null;
     }
 
@@ -373,7 +378,11 @@ public partial class World
 
         public void Toggle(string id)
         {
-            if (string.Equals(id, ClanWindowId, StringComparison.OrdinalIgnoreCase)) { _w.OpenCharacterPage(CharacterPage.Clan); return; }
+            if (string.Equals(id, ClanWindowId, StringComparison.OrdinalIgnoreCase) && _w._pluginClanWindow == null)
+            {
+                _w.OpenCharacterPage(CharacterPage.Clan);
+                return;
+            }
             if (MainWindowKeys.TryGetValue(id, out var key)) { _w.ToggleMainWindow(key); return; }
             if (HudWindow.Find(id) is { } win) win.Visible = !win.Visible;
         }

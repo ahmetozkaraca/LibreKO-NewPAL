@@ -613,6 +613,7 @@ public partial class World
 
     private void RefreshTrophy(int claimable)
     {
+        PluginNotify(GameFeed.Status);
         if (_trophy == null || !GodotObject.IsInstanceValid(_trophy)) return;
 
         bool waiting = claimable > 0;

@@ -5,6 +5,8 @@ namespace LibreKO;
 
 public partial class World
 {
+    private const int PremiumPcRoomStatus = 2;
+
     private CanvasLayer _premiumLayer = null!;
     private PanelContainer _premiumChip = null!;
     private Panel _premiumDot = null!;
@@ -63,10 +65,13 @@ public partial class World
         _premiumDot.AddThemeStyleboxOverride("panel", sb);
     }
 
+    private static bool PremiumActive(int accountStatus, int remainingHours) =>
+        accountStatus != 0 && remainingHours > 0;
+
     private void OnPremiumStatus(int accountStatus, int premiumType, int remainingHours)
     {
-        bool active = accountStatus != 0 && remainingHours > 0;
-        if (!active)
+        PluginNotify(GameFeed.Status);
+        if (!PremiumActive(accountStatus, remainingHours))
         {
             _premiumLabel.Text = "No Premium";
             _premiumLabel.AddThemeColorOverride("font_color", UiTheme.TextLo);
@@ -74,7 +79,7 @@ public partial class World
             return;
         }
 
-        string prefix = accountStatus == 2 ? "PC Room" : "Premium";
+        string prefix = accountStatus == PremiumPcRoomStatus ? "PC Room" : "Premium";
         _premiumLabel.Text = $"{prefix}: {FormatPremiumTime(remainingHours)}";
         _premiumLabel.AddThemeColorOverride("font_color", UiTheme.GoldBright);
         SetPremiumDot(UiTheme.Gold);

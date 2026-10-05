@@ -31,3 +31,29 @@ public readonly record struct GameWarState(
 {
     public static readonly GameWarState None = new(false, 0, "", 0, 0, 0);
 }
+
+public interface IGameStatus
+{
+    int MinuteOfDay { get; }
+    string ClockText { get; }
+    string WeatherText { get; }
+    bool IsDay { get; }
+    bool PremiumActive { get; }
+    bool PcRoom { get; }
+    int PremiumType { get; }
+    int PremiumHours { get; }
+    bool ClanPremiumActive { get; }
+    int UnreadMail { get; }
+    int AttendanceClaimable { get; }
+    int AchievementsClaimable { get; }
+    bool LotteryActive { get; }
+
+    void ToggleMail();
+    void OpenAttendance();
+    void ToggleAchievements();
+    void OpenPowerUpStore();
+    void ToggleLottery();
+
+    event Action? ClockChanged;
+    event Action? Changed;
+}

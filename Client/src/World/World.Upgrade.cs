@@ -864,6 +864,7 @@ public partial class World
 
     private void RefreshUpgradeActions()
     {
+        PluginNotify(GameFeed.Upgrade);
         if (_upgradeBtn == null) return;
         _upgradeBtn.Disabled = !CanSendUpgrade();
     }

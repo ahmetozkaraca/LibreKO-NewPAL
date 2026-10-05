@@ -38,6 +38,8 @@ public partial class World
 
     private int _npcTalkId = -1;
     private double _npcRangeAccum;
+    private readonly System.Collections.Generic.List<(string Label, System.Action Act)> _npcMenu = new();
+    private QuestView? _npcQuest;
 
     private void NpcInit()
     {
@@ -323,6 +325,8 @@ public partial class World
         _npcBody.Visible = body.Length > 0;
         _npcBody.Text = QuestMarkup.Rich(body, Net.I?.LastEnter.Name ?? "");
         _npcBodyEmpty = body.Length == 0;
+        _npcMenu.Clear();
+        _npcQuest = null;
 
         foreach (var c in _npcMenuBox.Kids()) { _npcMenuBox.RemoveChild(c); c.QueueFree(); }
     }
@@ -342,9 +346,11 @@ public partial class World
 
     private void AddNpcMenuButton(string label, System.Action onPressed)
     {
+        string plain = QuestMarkup.Plain(label, Net.I?.LastEnter.Name ?? "");
+        _npcMenu.Add((plain, onPressed));
         var b = new Button
         {
-            Text = QuestMarkup.Plain(label, Net.I?.LastEnter.Name ?? ""),
+            Text = plain,
             FocusMode = Control.FocusModeEnum.None,
             Alignment = HorizontalAlignment.Left,
             CustomMinimumSize = new Vector2(0, 34),
@@ -356,6 +362,7 @@ public partial class World
 
     private void EndNpcDialog(int shown)
     {
+        PluginNotify(GameFeed.Npc);
         _npcMenuScroll.Visible = shown > 0;
         _npcMenuScroll.CustomMinimumSize = new Vector2(0,
             Mathf.Min(shown, MenuRowsVisible) * MenuRowHeight

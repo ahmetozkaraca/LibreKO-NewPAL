@@ -18,6 +18,7 @@ public partial class World
     private bool _exShown;
     private bool _exRequestPending;
     private bool _exConfirmedByMe;
+    private bool _exPartnerDecided;
     private int _exPartnerId = -1;
     private string _exPartnerName = "Player";
     private int _exMyGoldOffer, _exTheirGoldOffer;
@@ -43,6 +44,7 @@ public partial class World
     private struct ExOfferItem { public int ItemId; public int Count; public short Dura; public int SourceAbs; }
 
     private const float TradeRange = 8f;
+    private const int ExchangeOfferMax = 12;
 
     private void ExchangeInit()
     {
@@ -372,6 +374,7 @@ public partial class World
         _exMyGoldOffer = 0;
         _exTheirGoldOffer = 0;
         _exConfirmedByMe = false;
+        _exPartnerDecided = false;
         _exAddInFlight = false;
         CloseExchangeAmount();
         if (_exGoldEdit != null) _exGoldEdit.Text = "";
@@ -428,12 +431,18 @@ public partial class World
         }
     }
 
+    private bool ExchangeOfferAllowed(int absSlot)
+    {
+        if (_exConfirmedByMe) { SetExStatus("You already confirmed.", true); return false; }
+        if (_exAddInFlight) return false;
+        if (!InMainBag(absSlot) || Inv[absSlot].IsEmpty) return false;
+        if (_exMyOffer.Count >= ExchangeOfferMax) { SetExStatus($"Offer is full ({ExchangeOfferMax} items).", true); return false; }
+        return true;
+    }
+
     private void OfferSlot(int absSlot)
     {
-        if (_exConfirmedByMe) { SetExStatus("You already confirmed.", true); return; }
-        if (_exAddInFlight) return;
-        if (absSlot < 0 || absSlot >= Inv.Length || Inv[absSlot].IsEmpty) return;
-        if (_exMyOffer.Count >= 12) { SetExStatus("Offer is full (12 items).", true); return; }
+        if (!ExchangeOfferAllowed(absSlot)) return;
         var slot = Inv[absSlot];
         int have = Mathf.Max(1, (int)slot.Count);
 
@@ -494,11 +503,13 @@ public partial class World
         OfferSlotAmount(slotAbs, count);
     }
 
-    private void OnAddGold()
+    private void OnAddGold() => OfferGold(int.TryParse(_exGoldEdit.Text.Trim(), out int amount) ? amount : 0);
+
+    private void OfferGold(int amount)
     {
         if (_exConfirmedByMe) { SetExStatus("You already confirmed.", true); return; }
         if (_exAddInFlight) return;
-        if (!int.TryParse(_exGoldEdit.Text.Trim(), out int amount) || amount <= 0) { SetExStatus("Enter a gold amount.", true); return; }
+        if (amount <= 0) { SetExStatus("Enter a gold amount.", true); return; }
         if (amount > Sheet.Gold) { SetExStatus("Not enough gold.", true); return; }
 
         _exPending = new PendingExAdd { IsGold = true, Count = amount };
@@ -563,6 +574,7 @@ public partial class World
     private void OnExchangeOtherDecide()
     {
         if (!_exShown) return;
+        _exPartnerDecided = true;
         SetExStatus(_exConfirmedByMe ? "Finalising…" : "Partner confirmed — press Confirm.", false);
     }
 
