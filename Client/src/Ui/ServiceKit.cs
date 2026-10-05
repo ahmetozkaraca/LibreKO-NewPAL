@@ -218,10 +218,13 @@ public sealed partial class StatusLabel : Label
         }
     }
 
+    public event Action<string, bool>? Shown;
+
     public void Status(string text, bool bad)
     {
         int token = _line.Show(text, bad);
         Apply();
+        Shown?.Invoke(text, bad);
         if (!IsInsideTree()) return;
         GetTree().CreateTimer(ServiceKit.StatusSeconds).Timeout += () =>
         {
@@ -276,6 +279,12 @@ public sealed partial class FooterBand : PanelContainer
     }
 
     public string Hint { set => _status.Hint = value; }
+
+    public event Action<string, bool>? StatusShown
+    {
+        add => _status.Shown += value;
+        remove => _status.Shown -= value;
+    }
 
     public void Status(string text, bool bad) => _status.Status(text, bad);
 

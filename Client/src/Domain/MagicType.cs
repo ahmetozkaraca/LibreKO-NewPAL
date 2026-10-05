@@ -53,6 +53,7 @@ public static class BuffKind
     public const int Freeze = 22;
     public const int TripleAcHalfSpeed = 28;
     public const int Speed2 = 40;
+    public const int Undead = 155;
 
     public const int NeutralPercent = 100;
     public const int Speed2Percent = 65;

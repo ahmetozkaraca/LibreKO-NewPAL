@@ -276,15 +276,18 @@ public partial class World
         else if (d.ContainsKey("companionFrom")) MoveInsideWarehouse(d["companionFrom"].AsInt32(), whIdx);
     }
 
+    private bool CanDeposit(int abs)
+    {
+        if (_whInFlight || !InMainBag(abs) || Inv[abs].IsEmpty) return false;
+        if (WarehouseStorable(Inv[abs].ItemId)) return true;
+        _whStatus.Status(ItemData.Text(WarehouseRules.NonStorableText, "This item is non-storable"), bad: true);
+        return false;
+    }
+
     private void DepositSlot(int abs, int target)
     {
-        if (_whInFlight || !InMainBag(abs) || Inv[abs].IsEmpty) return;
+        if (!CanDeposit(abs)) return;
         var slot = Inv[abs];
-        if (!WarehouseStorable(slot.ItemId))
-        {
-            _whStatus.Status(ItemData.Text(WarehouseRules.NonStorableText, "This item is non-storable"), bad: true);
-            return;
-        }
         if (IsStackable(slot.ItemId) && slot.Count > 1)
             _whAmount.Open(ItemData.Icon(slot.ItemId), $"Store {ItemData.DisplayName(slot.ItemId)}",
                 $"You carry {slot.Count:n0}", slot.Count, slot.Count, n => DepositCount(abs, (int)n, target), "Store");

@@ -9,6 +9,8 @@ namespace LibreKO;
 public partial class World
 {
     private PluginGameBridge? _pluginBridge;
+    private PluginServices? _pluginServices;
+    private FeedQueue? _pluginFeeds;
     private readonly List<GameLogLine> _pluginLog = new();
 
     private const int PluginHudLayer = 64;
@@ -35,8 +37,12 @@ public partial class World
             foreach (var build in PluginHost.Ui.ExtraHud)
                 layer.AddChild(build());
         }
+        PluginSeamsInit();
+        _pluginFeeds = new FeedQueue(run => Callable.From(run).CallDeferred(), PluginHost.Game.Raise);
         _pluginBridge = new PluginGameBridge(this);
         _pluginBridge.Subscribe();
+        _pluginServices = new PluginServices(this);
+        _pluginServices.Attach();
         PluginHost.Game.Attach(_pluginBridge, _pluginBridge, _pluginBridge, _pluginBridge, _pluginBridge,
             _pluginBridge, _pluginBridge, _pluginBridge, _pluginBridge, _pluginBridge, _pluginBridge);
     }
@@ -64,6 +70,23 @@ public partial class World
         PluginHost.Game.Detach();
         _pluginBridge?.Unsubscribe();
         _pluginBridge = null;
+        _pluginServices?.Unsubscribe();
+        _pluginServices = null;
+        _pluginFeeds = null;
+    }
+
+    private void PluginNotify(GameFeed feed) => _pluginFeeds?.Queue(feed);
+
+    private GameItem PluginBagItem(int slot) =>
+        slot < 0 || slot >= Inv.Length ? GameItem.Empty(slot) : PluginItem(slot, Inv[slot]);
+
+    private static GameItem PluginItem(int slot, ItemSlot it)
+    {
+        if (it.IsEmpty) return GameItem.Empty(slot);
+        var def = ItemData.Get(it.ItemId);
+        return new GameItem(slot, it.ItemId, ItemData.DisplayName(it.ItemId), ItemData.ShownCount(def, it),
+            it.Durability, def?.Grade ?? 0, def?.Kind ?? 0, ItemData.Icon(it.ItemId),
+            def != null && Inventory.IsTwoHandedSlotType(def.Slot));
     }
 
     private void PluginNotifyInventory() => _pluginBridge?.RaiseInventory();
@@ -93,8 +116,17 @@ public partial class World
             _w.BeginTradeRequest(_targetId, _targetName);
         }
 
+        public void OpenSettings() => _w.OpenSettingsFromMenu();
+
+        public void ShowExitMenu() => _w.ToggleEsc(true);
+
+        public void Logout() => _w.ChangeCharacter();
+
+        public void ExitGame() => _w.OnExitGame();
+
         private readonly World _w;
-        private int _targetId = -1, _targetHp, _targetMaxHp;
+        private readonly MapChangeTracker _mapTracker = new();
+        private int _targetId = -1, _targetHp, _targetMaxHp, _targetLevel;
         private string _targetName = "";
         private float _heading;
         private string _mapStem = "";
@@ -107,7 +139,12 @@ public partial class World
         event Action? IGameTarget.Changed { add { } remove { } }
         event Action? IGameHotbar.Changed { add { } remove { } }
         event Action? IGameMap.Changed { add { } remove { } }
+        event Action? IGameMap.PositionChanged { add { } remove { } }
+        event Action? IGameMap.BlipsChanged { add { } remove { } }
+        event Action? IGameMap.WarChanged { add { } remove { } }
         event Action<string>? IGameChat.LineAdded { add { } remove { } }
+        event Action<GameChatLine>? IGameChat.ChatLineAdded { add { } remove { } }
+        event Action? IGameChat.ChannelChanged { add { } remove { } }
         event Action? IGameChat.InputRequested { add { } remove { } }
         event Action<GameLogLine>? IGameLog.LineAdded { add { } remove { } }
         event Action? IGameQuests.Changed { add { } remove { } }
@@ -172,6 +209,7 @@ public partial class World
             net.ExpChangeEvent += OnExp;
             net.ItemStatsEvent += OnStats;
             net.NoticeEvent += OnNotice;
+            net.StateChangeEvent += OnState;
         }
 
         public void Unsubscribe()
@@ -184,6 +222,12 @@ public partial class World
             net.ExpChangeEvent -= OnExp;
             net.ItemStatsEvent -= OnStats;
             net.NoticeEvent -= OnNotice;
+            net.StateChangeEvent -= OnState;
+        }
+
+        private void OnState(int charId, int type, int value)
+        {
+            if (charId == _w._myId && type == StateChange.Pose) _w.PluginNotify(GameFeed.Character);
         }
 
         private void OnNotice(string text) => _w.PluginLogAdd(GameLogKind.System, text, PluginSystemLineColor);
@@ -208,17 +252,20 @@ public partial class World
         public void RaiseMap(float headingDegrees)
         {
             _heading = headingDegrees;
-            PluginHost.Game.RaiseMap();
+            bool position = _mapTracker.PositionChanged(_w._zone, _w._myKoX, _w._myKoZ, headingDegrees);
+            bool blips = _mapTracker.BlipsChanged(_w._blipScratch);
+            PluginHost.Game.RaiseMap(position, blips);
         }
 
         public void RefreshTarget()
         {
             int id = _w._selectedId >= 0 && _w._ents.ContainsKey(_w._selectedId) ? _w._selectedId : -1;
-            int hp = 0, max = 0;
+            int hp = 0, max = 0, level = 0;
             string name = "";
-            if (id >= 0 && _w._ents.TryGetValue(id, out var e)) { hp = e.Hp; max = e.MaxHp; name = e.Name; }
-            if (id == _targetId && hp == _targetHp && max == _targetMaxHp && name == _targetName) return;
-            _targetId = id; _targetHp = hp; _targetMaxHp = max; _targetName = name;
+            if (id >= 0 && _w._ents.TryGetValue(id, out var e)) { hp = e.Hp; max = e.MaxHp; name = e.Name; level = e.Level; }
+            if (id == _targetId && hp == _targetHp && max == _targetMaxHp && name == _targetName && level == _targetLevel)
+                return;
+            _targetId = id; _targetHp = hp; _targetMaxHp = max; _targetName = name; _targetLevel = level;
             PluginHost.Game.RaiseTarget();
         }
 
@@ -249,6 +296,20 @@ public partial class World
         public int Ap => _w.Sheet.Ap;
         public int Ac => _w.Sheet.Ac;
         public int Np => _w.Sheet.Np;
+        public bool Sitting => _w._selfSitting;
+
+        public GameHpState HpState
+        {
+            get
+            {
+                double now = Now();
+                var effects = new List<(int, int, int)>();
+                foreach (var (skillId, end) in Net.I.BuffEnds)
+                    if (end > now && SkillData.Get(skillId) is { } s) effects.Add((s.Type1, s.BuffType, s.TimeDamage));
+                return GameRules.HpState(effects);
+            }
+        }
+
         public int Resist(int index) => _w.Sheet.ResistAt(index);
         public void AllocateStat(int statRow) => _w.OnAllocate(statRow);
 
@@ -256,16 +317,7 @@ public partial class World
         public int GridStart => World.GridStart;
         public int GridCount => World.GridCount;
 
-        public GameItem At(int slot)
-        {
-            if (slot < 0 || slot >= _w.Inv.Length) return GameItem.Empty(slot);
-            var it = _w.Inv[slot];
-            if (it.IsEmpty) return GameItem.Empty(slot);
-            var def = ItemData.Get(it.ItemId);
-            return new GameItem(slot, it.ItemId, ItemData.DisplayName(it.ItemId), ItemData.ShownCount(def, it),
-                it.Durability, def?.Grade ?? 0, def?.Kind ?? 0, ItemData.Icon(it.ItemId),
-                def != null && Inventory.IsTwoHandedSlotType(def.Slot));
-        }
+        public GameItem At(int slot) => _w.PluginBagItem(slot);
 
         public void Move(int from, int to) => _w.MoveBetween(from, to);
 
@@ -286,11 +338,19 @@ public partial class World
         public bool Has => _targetId >= 0;
         public int Id => _targetId;
         string IGameTarget.Name => _targetName;
-        int IGameTarget.Level => _targetId >= 0 && _w._ents.TryGetValue(_targetId, out var e) ? e.Level : 0;
+        int IGameTarget.Level => _targetLevel;
         int IGameTarget.Hp => _targetHp;
         int IGameTarget.MaxHp => _targetMaxHp;
-        public bool Hostile => _targetId >= 0 && _w._ents.TryGetValue(_targetId, out var e) && e.Attackable;
-        public bool IsPlayer => _targetId >= 0 && _w._ents.TryGetValue(_targetId, out var e) && !e.IsNpc;
+        public bool Hostile => TargetEnt is { Attackable: true };
+        public bool IsPlayer => TargetEnt is { IsNpc: false };
+        public GameEntityKind Kind => TargetEnt is { } e ? GameRules.EntityKind(e.IsNpc, e.Attackable, e.NpcType) : GameEntityKind.None;
+        int IGameTarget.Nation => TargetEnt?.Nation ?? 0;
+        public int ClanId => TargetEnt?.KnightsId ?? 0;
+        public string ClanName => TargetEnt?.Plate?.Clan ?? "";
+        public int ClanGrade => TargetEnt?.ClanGrade ?? 0;
+        public int CapeId => TargetEnt?.CapeId ?? 0;
+
+        private Ent? TargetEnt => _targetId >= 0 && _w._ents.TryGetValue(_targetId, out var e) ? e : null;
 
         public void Clear() => _w.Deselect();
 
@@ -318,7 +378,11 @@ public partial class World
 
         public void Toggle(string id)
         {
-            if (string.Equals(id, ClanWindowId, StringComparison.OrdinalIgnoreCase)) { _w.OpenCharacterPage(CharacterPage.Clan); return; }
+            if (string.Equals(id, ClanWindowId, StringComparison.OrdinalIgnoreCase) && _w._pluginClanWindow == null)
+            {
+                _w.OpenCharacterPage(CharacterPage.Clan);
+                return;
+            }
             if (MainWindowKeys.TryGetValue(id, out var key)) { _w.ToggleMainWindow(key); return; }
             if (HudWindow.Find(id) is { } win) win.Visible = !win.Visible;
         }
@@ -332,10 +396,22 @@ public partial class World
             if (_w.Chat != null) _w.Chat.PluginTyping = typing;
         }
 
+        public IReadOnlyList<GameChatLine> Lines => _w.Chat?.Lines ?? Array.Empty<GameChatLine>();
+        public byte Channel => _w.Chat?.Channel ?? ChatChannel.General;
+        public string WhisperTarget => _w.Chat?.WhisperTarget ?? "";
+
+        public void SetChannel(byte channel)
+        {
+            if (_w.Chat is { } chat && chat.Selectable(channel)) chat.SetChannel(channel);
+        }
+
         public int Pages => HotbarLayout.Pages;
         public int SlotsPerPage => HotbarLayout.SlotsPerPage;
         public int Page => _w._hotPage;
         public bool Locked => Config.HotbarLocked;
+        public int MaxBars => HotbarLayout.MaxBars;
+        public int ExtraBars => Config.HotbarExtraBars;
+        public bool Vertical => Config.HotbarVertical;
 
         public HotSlotInfo Slot(int abs)
         {
@@ -375,6 +451,18 @@ public partial class World
 
         public void SetLocked(bool locked) => _w.ApplyHotbarLayout(locked, Config.HotbarVertical, Config.HotbarExtraBars);
 
+        public void SetLayout(bool vertical, int extraBars) =>
+            _w.ApplyHotbarLayout(Config.HotbarLocked, vertical, Mathf.Clamp(extraBars, 0, HotbarLayout.MaxBars - 1));
+
+        public int ExtraBarPage(int bar) => Config.HotbarExtraPage(bar);
+
+        public void SetExtraBarPage(int bar, int page)
+        {
+            foreach (var strip in _w._extraBars)
+                if (strip.Extra == bar)
+                    _w.ChangeStripPage(strip, Mathf.Clamp(page, 0, HotbarLayout.Pages - 1) - strip.Page);
+        }
+
         void IGameHotbar.ShowTooltip(int abs) => _w.HotAbsHover(abs, true);
 
         void IGameHotbar.HideTooltip() => _w.HideItemTooltip();
@@ -386,6 +474,28 @@ public partial class World
         public float HeadingDegrees => _heading;
         public float WorldExtent => _w._miniMap?.WorldExtent ?? 0f;
         public IReadOnlyList<MiniMap.Blip> Blips => _w._blipScratch;
+
+        public IReadOnlyList<GameMapEntity> Entities
+        {
+            get
+            {
+                var list = new List<GameMapEntity>();
+                if (_w._blind.HidesOthers(Now())) return list;
+                foreach (var (id, e) in _w._ents)
+                {
+                    if (e.Body == null) continue;
+                    list.Add(new GameMapEntity(id, e.Name, GameRules.EntityKind(e.IsNpc, e.Attackable, e.NpcType),
+                        e.KoX, e.KoZ, e.NpcType, e.Dead, IsPartyMember(id),
+                        e.IsNpc && !e.Dead && _w._questTargetNpcs.Contains(e.NpcId), id == _w._selectedId));
+                }
+                return list;
+            }
+        }
+
+        public GameWarState War => _w._battleeventActive
+            ? new GameWarState(true, _w._battleeventZone, BattleZoneName(_w._battleeventZone), _w._battleeventRemaining,
+                _w._battleeventKarus, _w._battleeventElmo)
+            : GameWarState.None;
 
         public Texture2D? MapTexture
         {

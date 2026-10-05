@@ -101,10 +101,10 @@ public partial class World
         inviteBtn.Pressed += OpenInvitePrompt;
 
         var leaveBtn = SmallButton("Leave", btnRow);
-        leaveBtn.Pressed += () => { if (InParty) Net.I.SendPartyLeave(_myId); };
+        leaveBtn.Pressed += LeaveParty;
 
         _partyDisbandBtn = SmallButton("Disband", btnRow);
-        _partyDisbandBtn.Pressed += () => { if (AmLeader) Net.I.SendPartyDisband(); };
+        _partyDisbandBtn.Pressed += DisbandParty;
 
         var seekBtn = SmallButton("Seek Party", btnRow);
         seekBtn.Pressed += ToggleSeekParty;
@@ -149,15 +149,14 @@ public partial class World
             _partyMembersBox.AddChild(BuildMemberRow(PartyMembers[i], isLeader: i == 0));
     }
 
+    private (int Hp, int MaxHp, int Mp, int MaxMp, int Level, int Class) PartyMemberStats(PartyMember m) =>
+        m.CharId == _myId
+            ? (Vitals.Hp, Vitals.MaxHp, Vitals.Mp, Vitals.MaxMp, Sheet.Level, _selfClass)
+            : (m.Hp, m.MaxHp, m.Mp, m.MaxMp, m.Level, m.Class);
+
     private Control BuildMemberRow(PartyMember m, bool isLeader)
     {
-        int hp = m.Hp, maxHp = m.MaxHp, mp = m.Mp, maxMp = m.MaxMp;
-        int level = m.Level, cls = m.Class;
-        if (m.CharId == _myId)
-        {
-            hp = Vitals.Hp; maxHp = Vitals.MaxHp; mp = Vitals.Mp; maxMp = Vitals.MaxMp;
-            level = Sheet.Level; cls = _selfClass;
-        }
+        var (hp, maxHp, mp, maxMp, level, cls) = PartyMemberStats(m);
 
         var row = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Stop };
         row.AddThemeConstantOverride("separation", 2);
@@ -214,10 +213,31 @@ public partial class World
 
     private void OnPartyCtxAction(long id)
     {
-        if (_ctxMemberId < 0 || !AmLeader) return;
-        if (id == 1) Net.I.SendPartyPromote(_ctxMemberId);
-        else if (id == 2) Net.I.SendPartyLeave(_ctxMemberId);
+        if (id == 1) PromotePartyMember(_ctxMemberId);
+        else if (id == 2) KickPartyMember(_ctxMemberId);
         _ctxMemberId = -1;
+    }
+
+    private bool CanManagePartyMember(int charId) => charId != _myId && AmLeader && IsPartyMember(charId);
+
+    private void PromotePartyMember(int charId)
+    {
+        if (CanManagePartyMember(charId)) Net.I.SendPartyPromote(charId);
+    }
+
+    private void KickPartyMember(int charId)
+    {
+        if (CanManagePartyMember(charId)) Net.I.SendPartyLeave(charId);
+    }
+
+    private void LeaveParty()
+    {
+        if (InParty) Net.I.SendPartyLeave(_myId);
+    }
+
+    private void DisbandParty()
+    {
+        if (AmLeader) Net.I.SendPartyDisband();
     }
 
     private void ToggleParty() => ToggleMainWindow("Party");
@@ -269,8 +289,12 @@ public partial class World
 
     private void ConfirmInvite()
     {
-        string name = _inviteNameInput.Text.Trim();
         _inviteNamePanel.Visible = false;
+        InviteToParty(_inviteNameInput.Text.Trim());
+    }
+
+    private void InviteToParty(string name)
+    {
         if (name.Length == 0) return;
         if (InParty) Net.I.SendPartyInvite(name);
         else Net.I.SendPartyCreate(name);

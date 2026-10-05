@@ -369,22 +369,28 @@ public partial class World
 
     private void SellDrop(Variant data) => AskSell(data.AsGodotDictionary()["invFrom"].AsInt32());
 
-    private void AskSell(int abs)
+    private bool SellAllowed(int abs)
     {
-        if (_tradeInFlight || _selfDead || !InMainBag(abs) || Inv[abs].IsEmpty) return;
-        if (RefuseItemInUse(abs)) return;
+        if (_tradeInFlight || _selfDead || !InMainBag(abs) || Inv[abs].IsEmpty) return false;
+        if (RefuseItemInUse(abs)) return false;
         if (LoyaltyShop)
         {
             _vendorFooter.Status("The Loyalty Merchant buys nothing back.", bad: true);
-            return;
+            return false;
         }
-        var slot = Inv[abs];
-        int unit = VendorSellUnit(slot.ItemId);
-        if (unit <= 0)
+        if (VendorSellUnit(Inv[abs].ItemId) <= 0)
         {
             _vendorFooter.Status("The merchant won't buy that.", bad: true);
-            return;
+            return false;
         }
+        return true;
+    }
+
+    private void AskSell(int abs)
+    {
+        if (!SellAllowed(abs)) return;
+        var slot = Inv[abs];
+        int unit = VendorSellUnit(slot.ItemId);
         if (slot.Count <= 1 || ItemData.Get(slot.ItemId) is not { Countable: not 0 })
         {
             SellSlot(abs, 1);

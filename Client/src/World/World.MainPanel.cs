@@ -26,7 +26,7 @@ public partial class World
         root.AddChild(tabs);
 
         _characterPages[CharacterPage.Character] = _statsContent;
-        _characterPages[CharacterPage.Clan] = _clanContent;
+        if (!PluginHost.Ui.IsWindowOverridden(ClanWindowId)) _characterPages[CharacterPage.Clan] = _clanContent;
         _characterPages[CharacterPage.Friends] = _friendsContent;
 
         foreach (var (page, content) in _characterPages)

@@ -103,6 +103,7 @@ public partial class World
 
     private void SetAttendanceGift(int claimable)
     {
+        PluginNotify(GameFeed.Status);
         if (_attendanceGift == null) return;
 
         bool waiting = claimable > 0;

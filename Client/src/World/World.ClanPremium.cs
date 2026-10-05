@@ -85,6 +85,7 @@ public partial class World
 
     private void RefreshClanPremiumChip()
     {
+        PluginNotify(GameFeed.Status);
         _clanPremiumChip.Visible = _clanPremiumInClan;
         if (!_clanPremiumInClan) return;
 

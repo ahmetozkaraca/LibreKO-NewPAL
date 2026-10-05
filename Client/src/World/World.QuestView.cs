@@ -73,6 +73,7 @@ public partial class World
     private void ShowQuestView(QuestView view)
     {
         BeginNpcDialog(view.Title, "");
+        _npcQuest = view;
         _npcBody.GetParent<Control>().Visible = false;
         _npcQuestScroll.Visible = true;
         _npcQuestScroll.ScrollVertical = 0;
@@ -88,8 +89,7 @@ public partial class World
             for (var index = 0; index < view.Objectives.Groups.Length; index++)
             {
                 var goal = view.Objectives.Groups[index];
-                var name = goal.Name ?? (GameData.I != null ? GameData.I.NpcName(goal.Monsters[0], true) : "Creature");
-                hunt.AddChild(QuestObjectiveTarget(QuestValueRow(name, $"{view.Counts[index]} / {goal.Count}",
+                hunt.AddChild(QuestObjectiveTarget(QuestValueRow(QuestGoalName(goal), $"{view.Counts[index]} / {goal.Count}",
                     view.Counts[index] >= goal.Count ? UiTheme.Good : UiTheme.GoldBright),
                     view.QuestId, index, goal.HasTarget));
             }
@@ -100,12 +100,7 @@ public partial class World
             var collect = QuestSection(QuestObjectiveHeading(false, true));
             foreach (var transfer in deliveries)
             {
-                var held = transfer.Kind switch
-                {
-                    0 => Inv.CountOf(transfer.ItemId),
-                    1 => Sheet.Gold,
-                    _ => -1
-                };
+                var held = QuestHeld(transfer);
                 collect.AddChild(QuestItemRow(transfer.DisplayItemId, QuestTransferName(transfer),
                     held < 0 ? $"× {transfer.Count:n0}" : $"{Mathf.Min(held, transfer.Count):n0} / {transfer.Count:n0}",
                     held >= transfer.Count ? UiTheme.Good : UiTheme.GoldBright));
@@ -179,7 +174,7 @@ public partial class World
                 confirm.TooltipText = confirm.Disabled ? "Choose a reward first" : "";
             };
         }
-        if (!view.CanClaim && view.State is QuestViewState.InProgress or QuestViewState.Claimable)
+        if (QuestCanAbandon(view))
             Action("Abandon", () => Net.I.SendQuestAbandon(view.QuestId));
         Action(view.CanAccept ? "Reject" : "Close", () => { });
         EndNpcDialog(view.Topics.Length + 1);
@@ -299,6 +294,19 @@ public partial class World
         row.AddChild(UiTheme.Text(value, 14, color, HorizontalAlignment.Right));
         return row;
     }
+
+    private static string QuestGoalName(QuestKillGroup goal) =>
+        goal.Name ?? (GameData.I != null ? GameData.I.NpcName(goal.Monsters[0], true) : "Creature");
+
+    private int QuestHeld(QuestTransfer transfer) => transfer.Kind switch
+    {
+        0 => Inv.CountOf(transfer.ItemId),
+        1 => Sheet.Gold,
+        _ => -1
+    };
+
+    private static bool QuestCanAbandon(QuestView view) =>
+        !view.CanClaim && view.State is QuestViewState.InProgress or QuestViewState.Claimable;
 
     private static string QuestTransferName(QuestTransfer transfer) => transfer.Kind switch
     {

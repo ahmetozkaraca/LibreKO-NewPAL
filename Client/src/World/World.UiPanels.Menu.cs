@@ -43,12 +43,8 @@ public partial class World
         margin.AddChild(vb);
 
         AddEscButton(vb, "Resume", () => ToggleEsc(false), "Return to the world");
-        AddEscButton(vb, "Change Character", () =>
-        {
-            Net.I.ReturnToCharSelect();
-            GetTree().ChangeSceneToFile("res://scenes/CharSelect.tscn");
-        }, "Return to character selection");
-        AddEscButton(vb, "Settings", () => { ToggleEsc(false); SettingsPanel.Open(this); }, "Open graphics and game settings");
+        AddEscButton(vb, "Change Character", ChangeCharacter, "Return to character selection");
+        AddEscButton(vb, "Settings", OpenSettingsFromMenu, "Open graphics and game settings");
         AddEscButton(vb, "Exit", OnExitGame, "Close the game");
 
         _hudEditLayer = new CanvasLayer { Layer = 109, Visible = false };
@@ -113,6 +109,18 @@ public partial class World
     }
 
     private void OnExitGame() => _ = Diag.Guard("world-exit", () => Shutdown.Begin(this, 200));
+
+    private void ChangeCharacter()
+    {
+        Net.I.ReturnToCharSelect();
+        GetTree().ChangeSceneToFile("res://scenes/CharSelect.tscn");
+    }
+
+    private void OpenSettingsFromMenu()
+    {
+        ToggleEsc(false);
+        SettingsPanel.Open(this);
+    }
 
     private void BuildLoading()
     {

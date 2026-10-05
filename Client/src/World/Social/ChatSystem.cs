@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using LibreKO.Domain;
 using LibreKO.Network;
@@ -57,7 +58,7 @@ internal sealed class ChatSystem
 
     private readonly Dictionary<byte, Button> _channelButtons = new();
     private const int LogMax = 200;
-    private readonly Queue<string> _log = new();
+    private readonly Queue<GameChatLine> _log = new();
 
     internal ChatSystem(IWorldContext ctx) => _ctx = ctx;
 
@@ -67,7 +68,13 @@ internal sealed class ChatSystem
 
     internal bool PluginTyping { get; set; }
 
-    internal IReadOnlyList<string> History => _log.ToArray();
+    internal IReadOnlyList<string> History => _log.Select(line => line.BbCode).ToArray();
+
+    internal IReadOnlyList<GameChatLine> Lines => _log.ToArray();
+
+    internal byte Channel => _sendChannel;
+
+    internal string WhisperTarget => _whisperName;
 
     internal Control Panel => _root;
 
@@ -319,9 +326,9 @@ internal sealed class ChatSystem
     private void ShowServerLine(ChatLine line)
     {
         var (tag, col) = ChanStyle(line.Type);
-        Append(line.Type == ClanChannel
+        Append(new GameChatLine(line.Type, "", line.Type == ClanChannel
             ? $"[color=#{col}][lb]{tag}[rb] {BbCode.Esc(line.Message)}[/color]"
-            : $"[color=#{col}]{BbCode.Esc(line.Message)}[/color]");
+            : $"[color=#{col}]{BbCode.Esc(line.Message)}[/color]"));
     }
 
     private void OnNotice(string msg)
@@ -391,7 +398,10 @@ internal sealed class ChatSystem
         _sendChannel = channel;
         RefreshChannelButtons();
         if (_active) UpdateChanIndicator();
+        PluginHost.Game.RaiseChatChannel();
     }
+
+    internal bool Selectable(byte channel) => _channelButtons.ContainsKey(channel) || channel == WhisperChannel;
 
     private void RefreshChannelButtons()
     {
@@ -530,7 +540,10 @@ internal sealed class ChatSystem
         if (line.Type == WhisperChannel)
         {
             if (line.Name.Length > 0 && !string.Equals(line.Name, Net.I.LastEnter.Name, StringComparison.OrdinalIgnoreCase))
+            {
                 _lastWhisperFrom = line.Name;
+                Record(new GameChatLine(WhisperChannel, line.Name, WhisperBbCode($"{BbCode.Esc(line.Name)} » {BbCode.Esc(line.Message)}")));
+            }
             return;
         }
 
@@ -549,7 +562,7 @@ internal sealed class ChatSystem
         b.Append($"[color=#{nameCol}]{BbCode.Esc(line.Name)}[/color]");
         b.Append(line.Type == WhisperChannel ? "[color=#ff7ad9] » [/color]" : ": ");
         b.Append($"[color=#{col}]{BbCode.Esc(text)}[/color]");
-        Append(b.ToString());
+        Append(new GameChatLine(line.Type, line.Name, b.ToString()));
 
         ShowBubble(line.CharId, line.Type, text);
     }
@@ -816,6 +829,7 @@ internal sealed class ChatSystem
         {
             case Net.ChatTargetConnected:
                 _whisperName = name;
+                PluginHost.Game.RaiseChatChannel();
                 if (_pendingWhisper is { } msg)
                 {
                     Net.I.SendChat(msg, WhisperChannel);
@@ -843,7 +857,13 @@ internal sealed class ChatSystem
         }
     }
 
-    private void AppendWhisperEcho(string name, string msg) => WhisperEcho?.Invoke(name, msg);
+    private void AppendWhisperEcho(string name, string msg)
+    {
+        Record(new GameChatLine(WhisperChannel, Net.I.LastEnter.Name ?? "", WhisperBbCode($"» {BbCode.Esc(name)}: {BbCode.Esc(msg)}")));
+        WhisperEcho?.Invoke(name, msg);
+    }
+
+    private static string WhisperBbCode(string escaped) => $"[color=#{ChanStyle(WhisperChannel).Col}]{escaped}[/color]";
 
     private void BuildChatPeek()
     {
@@ -912,12 +932,19 @@ internal sealed class ChatSystem
 
     internal void Info(string msg) => Append($"[color=#ffe24a]{BbCode.Esc(msg)}[/color]");
 
-    internal void Append(string bbcode)
+    internal void Append(string bbcode) => Append(new GameChatLine(GameChatLine.SystemChannel, "", bbcode));
+
+    private void Append(GameChatLine line)
     {
-        _log.Enqueue(bbcode);
+        Record(line);
+        UpdateChatPeek(line.BbCode);
+        _scroll.AddLine(line.BbCode);
+    }
+
+    private void Record(GameChatLine line)
+    {
+        _log.Enqueue(line);
         if (_log.Count > LogMax) _log.Dequeue();
-        PluginHost.Game.RaiseChatLine(bbcode);
-        UpdateChatPeek(bbcode);
-        _scroll.AddLine(bbcode);
+        PluginHost.Game.RaiseChatLine(line);
     }
 }

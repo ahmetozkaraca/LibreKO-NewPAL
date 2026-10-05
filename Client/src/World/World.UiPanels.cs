@@ -71,8 +71,13 @@ public partial class World
     {
         if (!PluginHost.Ui.HudHidden(part)) return;
         nativeLayer.Visible = false;
+        PluginHudReplace(nativeLayer.Layer, part);
+    }
+
+    private void PluginHudReplace(int layerIndex, LibreKO.Plugins.HudPart part)
+    {
         if (PluginHost.Ui.HudReplacement(part) is not { } build) return;
-        var layer = new CanvasLayer { Layer = nativeLayer.Layer };
+        var layer = new CanvasLayer { Layer = layerIndex };
         AddChild(layer);
         var control = build();
         layer.AddChild(control);

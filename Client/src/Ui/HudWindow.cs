@@ -73,7 +73,7 @@ public partial class HudWindow : PanelContainer
 
     public event System.Action<bool>? MinimizedChanged;
 
-    public string Title { set => _titleLbl.Text = value; }
+    public string Title { get => _titleLbl.Text; set => _titleLbl.Text = value; }
 
     public bool Minimized { get; private set; }
 

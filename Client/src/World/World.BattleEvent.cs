@@ -20,6 +20,9 @@ public partial class World
 
     private bool _battleeventActive;
     private int _battleeventRemaining;
+    private int _battleeventZone;
+    private int _battleeventKarus;
+    private int _battleeventElmo;
 
     private const string BattleBoardTooltip = "War Zone";
     private const string BattleBannerLayoutId = "hud_battle_banner";
@@ -154,12 +157,16 @@ public partial class World
     {
         if (!_battleeventActive) return;
         _battleeventBoard.SetScores(karus, elmo);
+        _battleeventKarus = karus;
+        _battleeventElmo = elmo;
+        PluginNotify(GameFeed.War);
     }
 
     private void StartBattleScoreboard(int zone, int remaining)
     {
         _battleeventActive = true;
         _battleeventRemaining = remaining;
+        _battleeventZone = zone;
         _battleeventBoard.TooltipText = BattleZoneName(zone);
         UpdateBattleTimerLabel();
         _battleeventBoard.Visible = true;
@@ -170,8 +177,11 @@ public partial class World
     private void StopBattleScoreboard()
     {
         _battleeventActive = false;
+        _battleeventKarus = 0;
+        _battleeventElmo = 0;
         _battleeventBoard.Visible = false;
         _battleeventPoll.Stop();
+        PluginNotify(GameFeed.War);
     }
 
     private void OnBattlePollTick()
@@ -187,6 +197,7 @@ public partial class World
 
     private void UpdateBattleTimerLabel()
     {
+        PluginNotify(GameFeed.War);
         if (_battleeventRemaining <= 0) { _battleeventBoard.Centre = "--:--"; return; }
         int m = _battleeventRemaining / 60;
         int s = _battleeventRemaining % 60;

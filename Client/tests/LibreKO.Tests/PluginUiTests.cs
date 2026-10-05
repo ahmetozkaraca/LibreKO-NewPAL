@@ -52,6 +52,18 @@ public class PluginUiTests
     }
 
     [Fact]
+    public void StatusIconsAndTheExpBarCanBeTakenOver()
+    {
+        var ui = new PluginUi();
+        ui.HideHud(HudPart.StatusIcons);
+        ui.ReplaceHud(HudPart.ExpBar, () => null!);
+        Assert.True(ui.HudHidden(HudPart.StatusIcons));
+        Assert.Null(ui.HudReplacement(HudPart.StatusIcons));
+        Assert.True(ui.HudHidden(HudPart.ExpBar));
+        Assert.NotNull(ui.HudReplacement(HudPart.ExpBar));
+    }
+
+    [Fact]
     public void ResetForgetsEverything()
     {
         var ui = new PluginUi();
@@ -67,7 +79,11 @@ public class PluginUiTests
     [Fact]
     public void TheKnownWindowListCoversTheMainPanel()
     {
-        foreach (var id in new[] { "inventory", "character_info", "skills", "quests", "party", "npc_dialog" })
+        foreach (var id in new[]
+                 {
+                     "inventory", "character_info", "skills", "quests", "party", "npc_dialog", "exchange", "vendor",
+                     "repair", "warehouse", "anvil", "mail", "clan",
+                 })
             Assert.Contains(id, PluginUi.KnownWindowIds);
         Assert.Equal(PluginUi.KnownWindowIds.Length, PluginUi.KnownWindowIds.Distinct().Count());
     }
