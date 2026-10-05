@@ -85,6 +85,8 @@ public interface IGameCharacter
     int Ap { get; }
     int Ac { get; }
     int Np { get; }
+    bool Sitting { get; }
+    GameHpState HpState { get; }
 
     int Resist(int index);
     void AllocateStat(int statRow);
@@ -119,6 +121,12 @@ public interface IGameTarget
     int MaxHp { get; }
     bool Hostile { get; }
     bool IsPlayer { get; }
+    GameEntityKind Kind { get; }
+    int Nation { get; }
+    int ClanId { get; }
+    string ClanName { get; }
+    int ClanGrade { get; }
+    int CapeId { get; }
 
     void Clear();
 
@@ -136,11 +144,17 @@ public interface IGameWindows
 public interface IGameChat
 {
     IReadOnlyList<string> History { get; }
+    IReadOnlyList<GameChatLine> Lines { get; }
+    byte Channel { get; }
+    string WhisperTarget { get; }
 
     void Send(string text);
     void SetTyping(bool typing);
+    void SetChannel(byte channel);
 
     event Action<string>? LineAdded;
+    event Action<GameChatLine>? ChatLineAdded;
+    event Action? ChannelChanged;
     event Action? InputRequested;
 }
 
@@ -150,6 +164,9 @@ public interface IGameHotbar
     int SlotsPerPage { get; }
     int Page { get; }
     bool Locked { get; }
+    int MaxBars { get; }
+    int ExtraBars { get; }
+    bool Vertical { get; }
 
     HotSlotInfo Slot(int abs);
     void Activate(int slotInPage);
@@ -159,6 +176,9 @@ public interface IGameHotbar
     void Drop(int abs, int id, int fromAbs);
     void Clear(int abs);
     void SetLocked(bool locked);
+    void SetLayout(bool vertical, int extraBars);
+    int ExtraBarPage(int bar);
+    void SetExtraBarPage(int bar, int page);
     void ShowTooltip(int abs);
     void HideTooltip();
 
@@ -170,6 +190,10 @@ public interface IGameCommands
     void GoTown();
     void ToggleSit();
     void TradeWithTarget();
+    void OpenSettings();
+    void ShowExitMenu();
+    void Logout();
+    void ExitGame();
 }
 
 public interface IGameMap
@@ -182,8 +206,13 @@ public interface IGameMap
     float WorldExtent { get; }
     Texture2D? MapTexture { get; }
     IReadOnlyList<MiniMap.Blip> Blips { get; }
+    IReadOnlyList<GameMapEntity> Entities { get; }
+    GameWarState War { get; }
 
     event Action? Changed;
+    event Action? PositionChanged;
+    event Action? BlipsChanged;
+    event Action? WarChanged;
 }
 
 public interface IGameLog
@@ -214,7 +243,7 @@ public interface IGameSkills
     event Action? Changed;
 }
 
-public sealed class PluginGame
+public sealed partial class PluginGame
 {
     public bool Available { get; private set; }
 
@@ -293,10 +322,13 @@ public sealed class PluginGame
     internal void RaiseInventory() => _inventory.Raise();
     internal void RaiseTarget() => _target.Raise();
     internal void RaiseHotbar() => _hotbar.Raise();
-    internal void RaiseMap() => _map.Raise();
+    internal void RaiseMap() => _map.Raise(true, true);
+    internal void RaiseMap(bool position, bool blips) => _map.Raise(position, blips);
+    internal void RaiseWar() => _map.RaiseWar();
     internal void RaiseQuests() => _quests.Raise();
     internal void RaiseSkills() => _skills.Raise();
-    internal void RaiseChatLine(string bbcode) => _chat.RaiseLine(bbcode);
+    internal void RaiseChatLine(GameChatLine line) => _chat.RaiseLine(line);
+    internal void RaiseChatChannel() => _chat.RaiseChannel();
     internal void RaiseChatInputRequested() => _chat.RaiseInputRequested();
     internal void RaiseLogLine(GameLogLine line) => _log.RaiseLine(line);
 
@@ -333,6 +365,8 @@ public sealed class PluginGame
         public int Ap => Source?.Ap ?? 0;
         public int Ac => Source?.Ac ?? 0;
         public int Np => Source?.Np ?? 0;
+        public bool Sitting => Source?.Sitting ?? false;
+        public GameHpState HpState => Source?.HpState ?? GameHpState.Normal;
         public int Resist(int index) => Source?.Resist(index) ?? 0;
         public void AllocateStat(int statRow) => Source?.AllocateStat(statRow);
     }
@@ -369,6 +403,12 @@ public sealed class PluginGame
         public int MaxHp => Source?.MaxHp ?? 0;
         public bool Hostile => Source?.Hostile ?? false;
         public bool IsPlayer => Source?.IsPlayer ?? false;
+        public GameEntityKind Kind => Source?.Kind ?? GameEntityKind.None;
+        public int Nation => Source?.Nation ?? 0;
+        public int ClanId => Source?.ClanId ?? 0;
+        public string ClanName => Source?.ClanName ?? "";
+        public int ClanGrade => Source?.ClanGrade ?? 0;
+        public int CapeId => Source?.CapeId ?? 0;
         public void Clear() => Source?.Clear();
     }
 
@@ -386,13 +426,26 @@ public sealed class PluginGame
     {
         public IGameChat? Source;
         public event Action<string>? LineAdded;
+        public event Action<GameChatLine>? ChatLineAdded;
+        public event Action? ChannelChanged;
         public event Action? InputRequested;
-        internal void RaiseLine(string bbcode) => LineAdded?.Invoke(bbcode);
+
+        internal void RaiseLine(GameChatLine line)
+        {
+            LineAdded?.Invoke(line.BbCode);
+            ChatLineAdded?.Invoke(line);
+        }
+
+        internal void RaiseChannel() => ChannelChanged?.Invoke();
         internal void RaiseInputRequested() => InputRequested?.Invoke();
 
         public IReadOnlyList<string> History => Source?.History ?? Array.Empty<string>();
+        public IReadOnlyList<GameChatLine> Lines => Source?.Lines ?? Array.Empty<GameChatLine>();
+        public byte Channel => Source?.Channel ?? ChatChannel.General;
+        public string WhisperTarget => Source?.WhisperTarget ?? "";
         public void Send(string text) => Source?.Send(text);
         public void SetTyping(bool typing) => Source?.SetTyping(typing);
+        public void SetChannel(byte channel) => Source?.SetChannel(channel);
     }
 
     private sealed class HotbarProxy : IGameHotbar
@@ -405,6 +458,9 @@ public sealed class PluginGame
         public int SlotsPerPage => Source?.SlotsPerPage ?? HotbarLayout.SlotsPerPage;
         public int Page => Source?.Page ?? 0;
         public bool Locked => Source?.Locked ?? false;
+        public int MaxBars => Source?.MaxBars ?? HotbarLayout.MaxBars;
+        public int ExtraBars => Source?.ExtraBars ?? 0;
+        public bool Vertical => Source?.Vertical ?? false;
         public HotSlotInfo Slot(int abs) => Source?.Slot(abs) ?? HotSlotInfo.Empty(abs);
         public void Activate(int slotInPage) => Source?.Activate(slotInPage);
         public void ActivateAbs(int abs) => Source?.ActivateAbs(abs);
@@ -413,6 +469,9 @@ public sealed class PluginGame
         public void Drop(int abs, int id, int fromAbs) => Source?.Drop(abs, id, fromAbs);
         public void Clear(int abs) => Source?.Clear(abs);
         public void SetLocked(bool locked) => Source?.SetLocked(locked);
+        public void SetLayout(bool vertical, int extraBars) => Source?.SetLayout(vertical, extraBars);
+        public int ExtraBarPage(int bar) => Source?.ExtraBarPage(bar) ?? 0;
+        public void SetExtraBarPage(int bar, int page) => Source?.SetExtraBarPage(bar, page);
         public void ShowTooltip(int abs) => Source?.ShowTooltip(abs);
         public void HideTooltip() => Source?.HideTooltip();
     }
@@ -424,13 +483,28 @@ public sealed class PluginGame
         public void GoTown() => Source?.GoTown();
         public void ToggleSit() => Source?.ToggleSit();
         public void TradeWithTarget() => Source?.TradeWithTarget();
+        public void OpenSettings() => Source?.OpenSettings();
+        public void ShowExitMenu() => Source?.ShowExitMenu();
+        public void Logout() => Source?.Logout();
+        public void ExitGame() => Source?.ExitGame();
     }
 
     private sealed class MapProxy : IGameMap
     {
         public IGameMap? Source;
         public event Action? Changed;
-        internal void Raise() => Changed?.Invoke();
+        public event Action? PositionChanged;
+        public event Action? BlipsChanged;
+        public event Action? WarChanged;
+
+        internal void Raise(bool position, bool blips)
+        {
+            if (position) PositionChanged?.Invoke();
+            if (blips) BlipsChanged?.Invoke();
+            if (position || blips) Changed?.Invoke();
+        }
+
+        internal void RaiseWar() => WarChanged?.Invoke();
 
         public int Zone => Source?.Zone ?? 0;
         public string ZoneName => Source?.ZoneName ?? "";
@@ -440,6 +514,8 @@ public sealed class PluginGame
         public float WorldExtent => Source?.WorldExtent ?? 0f;
         public Texture2D? MapTexture => Source?.MapTexture;
         public IReadOnlyList<MiniMap.Blip> Blips => Source?.Blips ?? Array.Empty<MiniMap.Blip>();
+        public IReadOnlyList<GameMapEntity> Entities => Source?.Entities ?? Array.Empty<GameMapEntity>();
+        public GameWarState War => Source?.War ?? GameWarState.None;
     }
 
     private sealed class LogProxy : IGameLog

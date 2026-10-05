@@ -19,6 +19,8 @@ public sealed class PlateStack
         PlateBatch.SetTitle(_plate, text);
     }
 
+    public string Clan => _plate?.ClanText ?? "";
+
     public void SetClan(string text)
     {
         if (_plate == null) return;

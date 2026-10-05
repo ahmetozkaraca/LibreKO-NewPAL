@@ -142,6 +142,7 @@ public partial class World
     private void AddBuffChip(SkillData.Skill s, double end)
     {
         Net.I.BuffEnds[s.Id] = end;
+        PluginNotify(GameFeed.Character);
         foreach (var b in _buffs)
         {
             if (b.SkillId != s.Id) continue;
@@ -278,6 +279,7 @@ public partial class World
         if (GodotObject.IsInstanceValid(b.Entry)) b.Entry.QueueFree();
         _buffs.RemoveAt(index);
         Net.I.BuffEnds.Remove(b.SkillId);
+        PluginNotify(GameFeed.Character);
         if (SkillData.Get(b.SkillId) is { } s && s.MoveSpeedPercent != BuffKind.NeutralPercent) ClearMoveSpeedBuff();
     }
 
@@ -339,6 +341,7 @@ public partial class World
             if (GodotObject.IsInstanceValid(b.Entry)) b.Entry.QueueFree();
         _buffs.Clear();
         Net.I.BuffEnds.Clear();
+        PluginNotify(GameFeed.Character);
         if (_buffPanel != null) ShowBuffRows();
         ClearMoveSpeedBuff();
     }

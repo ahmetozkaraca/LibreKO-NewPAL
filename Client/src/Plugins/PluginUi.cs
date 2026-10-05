@@ -13,6 +13,7 @@ public enum HudPart
     ExpBar,
     CombatLog,
     QuestTracker,
+    StatusIcons,
 }
 
 public sealed class WindowHost
