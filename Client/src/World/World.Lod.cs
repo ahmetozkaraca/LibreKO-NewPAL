@@ -62,7 +62,7 @@ public partial class World
     private void TickEntities(float dt, double now, Vector3 selfPos, Vector3 camPos, Vector3 camForward)
     {
         _entityFrame++;
-        CrowdFrame(now, selfPos);
+        using (Perf.Measure(Perf.Section.CrowdTiers)) CrowdFrame(now, selfPos);
         float nameDist2 = CrowdSettings.NameplateDistance * CrowdSettings.NameplateDistance;
         float renderDist = CrowdSettings.CharacterDistance;
         var poses = _crowd != null ? _crowd.Entities : Span<float>.Empty;
@@ -119,8 +119,8 @@ public partial class World
             AdvanceWings(e, e.AnimAccum);
             e.AnimAccum = 0;
         }
-        BlockerTick(now, selfPos);
-        SubmitCrowd(camPos);
+        using (Perf.Measure(Perf.Section.EntBlockers)) BlockerTick(now, selfPos);
+        using (Perf.Measure(Perf.Section.CrowdSubmit)) SubmitCrowd(camPos);
         CrowdStats.NearbyPlayers = players;
         CrowdStats.DetailedCharacters = detailed;
         CrowdStats.CrowdCharacters = crowd;

@@ -16,6 +16,8 @@ public partial class FrameProbe : Node
 
     internal static bool Detailed;
 
+    internal static double NodeProcessMs { get; private set; }
+
     internal static string Line() =>
         $"frame split: process {_process:0.0}   flush {_flush:0.0} (queue {_queue:0.0} xforms {_xforms:0.0} tail {_tail:0.0})   draw {_draw:0.0}   other {_other:0.0}   (frame {_frame:0.0} ms)";
 
@@ -35,6 +37,7 @@ public partial class FrameProbe : Node
         if (_last)
         {
             _processEnd = now;
+            NodeProcessMs = Ms(_processStart, now);
             _queueEnd = _timersAt = 0;
             if (!Detailed) return;
             Callable.From(() => _queueEnd = Stopwatch.GetTimestamp()).CallDeferred();

@@ -127,6 +127,32 @@ public class ResolutionGovernorTests
         Assert.Equal(0.77f, governor.Scale, 3);
     }
 
+    [Fact]
+    public void ReadsTheGpuTimeAtMostOncePerSampleInterval()
+    {
+        const int fastFrames = 240;
+        var governor = new ResolutionGovernor();
+        int reads = 0;
+
+        for (int frame = 0; frame < fastFrames; frame++)
+            if (governor.SampleDue(frame / (double)fastFrames)) reads++;
+
+        int perSecond = (int)Math.Round(1.0 / ResolutionGovernor.SampleSeconds);
+        Assert.InRange(reads, perSecond - 1, perSecond);
+    }
+
+    [Fact]
+    public void StillAdaptsWhenSampledAtTheReadInterval()
+    {
+        var governor = new ResolutionGovernor();
+        governor.Reset(1f, 0);
+        double t = ResolutionGovernor.CooldownSeconds;
+
+        while (!governor.Sample(Budget * 2, Budget, t)) t += ResolutionGovernor.SampleSeconds;
+
+        Assert.True(governor.Scale < 1f);
+    }
+
     [Theory]
     [InlineData(0, 144.0, true, 1000.0 / 144.0)]
     [InlineData(60, 144.0, true, 1000.0 / 60.0)]

@@ -137,6 +137,7 @@ public partial class PlateBatch : Node3D
 
     public override void _Process(double delta)
     {
+        using var scope = Perf.Measure(Perf.Section.PlateFrame);
         _atlas.Settle();
         if (_atlas.Version != _atlasVersion)
         {

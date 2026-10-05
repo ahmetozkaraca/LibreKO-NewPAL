@@ -82,6 +82,42 @@ public sealed class Series
     }
 }
 
+public readonly record struct SectionAverage(int Section, double MsPerFrame, double CallsPerFrame);
+
+public sealed class SectionWindow
+{
+    private readonly long[] _startTicks;
+    private readonly long[] _startCalls;
+    private ulong _startFrame;
+
+    public SectionWindow(int sections)
+    {
+        _startTicks = new long[sections];
+        _startCalls = new long[sections];
+    }
+
+    public void Begin(ReadOnlySpan<long> ticks, ReadOnlySpan<long> calls, ulong frame)
+    {
+        ticks.CopyTo(_startTicks);
+        calls.CopyTo(_startCalls);
+        _startFrame = frame;
+    }
+
+    public List<SectionAverage> End(ReadOnlySpan<long> ticks, ReadOnlySpan<long> calls, ulong frame, double ticksPerMs)
+    {
+        var averages = new List<SectionAverage>();
+        double frames = Math.Max(1UL, frame - _startFrame);
+        for (int i = 0; i < _startTicks.Length; i++)
+        {
+            long spent = ticks[i] - _startTicks[i];
+            if (spent <= 0) continue;
+            averages.Add(new SectionAverage(i, spent / ticksPerMs / frames, (calls[i] - _startCalls[i]) / frames));
+        }
+        averages.Sort((a, b) => b.MsPerFrame.CompareTo(a.MsPerFrame));
+        return averages;
+    }
+}
+
 public sealed class FrameHistory
 {
     private readonly float[] _ring;

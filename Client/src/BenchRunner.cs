@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -21,31 +22,37 @@ public partial class BenchRunner : Node
     private const double BytesPerMegabyte = 1024.0 * 1024.0;
     private const int ValueDigits = 3;
     private const int MsDigits = 2;
+    private const int SectionDigits = 3;
     private const int FpsDigits = 1;
     private const string StampFormat = "s";
     private const string FileStampFormat = "yyyyMMdd-HHmmss";
     private const string CustomPrefix = "custom/";
     private const string ThreadModelSetting = "rendering/driver/threads/thread_model";
     private const string PhysicsEngineSetting = "physics/3d/physics_engine";
+    private const int ExitLayer = 250;
 
     private enum Stage { WaitingWorld, Warmup, Recording, Done }
 
     private BenchPlan _plan = null!;
     private readonly FrameStats _frames = new();
+    private readonly SectionWindow _sectionWindow = new((int)Perf.Section.Count);
     private readonly Dictionary<string, Series> _series = new();
     private Stage _stage = Stage.WaitingWorld;
     private double _stageTime;
     private double _sampleTime;
     private bool _summoned;
     private DateTime _started;
+    private readonly int[] _gcAtStart = new int[GC.MaxGeneration + 1];
+    private TimeSpan _gcPauseAtStart;
     private StringName[] _customMonitors = Array.Empty<StringName>();
     private Series[] _customSeries = Array.Empty<Series>();
     private bool _timing;
     private Rid _viewportRid;
     private Series _drawCalls = null!, _objects = null!, _primitives = null!, _shadowDrawCalls = null!;
-    private Series _renderCpu = null!, _renderGpu = null!, _process = null!, _physics = null!;
+    private Series _renderCpu = null!, _renderGpu = null!, _process = null!, _nodeProcess = null!, _physics = null!;
     private Series _fxParts = null!, _crowdNearby = null!, _crowdDetailed = null!, _crowdGpu = null!, _crowdEffects = null!;
     private Series _players = null!, _npcs = null!, _shown = null!, _nodes = null!;
+    private Series _tierTotal = null!, _tierFull = null!, _tierThrottled = null!, _tierCrowd = null!, _tierOff = null!;
     private Series _staticMemory = null!, _videoMemory = null!, _managedMemory = null!;
 
     public static void Log(string message)
@@ -111,7 +118,10 @@ public partial class BenchRunner : Node
         _series.Clear();
         PrepareSeries();
         _started = DateTime.Now;
+        for (int g = 0; g < _gcAtStart.Length; g++) _gcAtStart[g] = GC.CollectionCount(g);
+        _gcPauseAtStart = GC.GetTotalPauseDuration();
         _sampleTime = SampleInterval;
+        _sectionWindow.Begin(Perf.TotalTicks, Perf.TotalCalls, Engine.GetProcessFrames());
         Log("recording");
         Advance(Stage.Recording);
     }
@@ -125,6 +135,7 @@ public partial class BenchRunner : Node
         _renderCpu = SeriesFor("render_cpu_ms");
         _renderGpu = SeriesFor("render_gpu_ms");
         _process = SeriesFor("process_ms");
+        _nodeProcess = SeriesFor("node_process_ms");
         _physics = SeriesFor("physics_ms");
         _fxParts = SeriesFor("fx_live_parts");
         _crowdNearby = SeriesFor("crowd_nearby_players");
@@ -135,6 +146,11 @@ public partial class BenchRunner : Node
         _npcs = SeriesFor("npcs");
         _shown = SeriesFor("shown_entities");
         _nodes = SeriesFor("nodes");
+        _tierTotal = SeriesFor("entity_tiers_total");
+        _tierFull = SeriesFor("entity_tiers_anim_full");
+        _tierThrottled = SeriesFor("entity_tiers_anim_throttled");
+        _tierCrowd = SeriesFor("entity_tiers_crowd");
+        _tierOff = SeriesFor("entity_tiers_anim_off");
         _staticMemory = SeriesFor("static_memory_mb");
         _videoMemory = SeriesFor("video_memory_mb");
         _managedMemory = SeriesFor("managed_memory_mb");
@@ -155,26 +171,32 @@ public partial class BenchRunner : Node
     private void Record(double delta)
     {
         _frames.Add(delta * TimeUnits.MsPerSecond);
-        var vp = GetViewport();
         _drawCalls.Add(RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame));
         _objects.Add(RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalObjectsInFrame));
         _primitives.Add(RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame));
-        _shadowDrawCalls.Add(vp.GetRenderInfo(Viewport.RenderInfoType.Shadow, Viewport.RenderInfo.DrawCallsInFrame));
-        _renderCpu.Add(RenderingServer.ViewportGetMeasuredRenderTimeCpu(_viewportRid));
-        _renderGpu.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(_viewportRid));
         _process.Add(Performance.GetMonitor(Performance.Monitor.TimeProcess) * TimeUnits.MsPerSecond);
+        _nodeProcess.Add(FrameProbe.NodeProcessMs);
         _physics.Add(Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * TimeUnits.MsPerSecond);
         _fxParts.Add(FxSystem.Budget.LiveParts);
         _crowdNearby.Add(CrowdStats.NearbyPlayers);
         _crowdDetailed.Add(CrowdStats.DetailedCharacters);
         _crowdGpu.Add(CrowdStats.CrowdCharacters);
         _crowdEffects.Add(CrowdStats.LiveEffects);
+        var tiers = Perf.EntityTiers;
+        _tierTotal.Add(tiers.Total);
+        _tierFull.Add(tiers.Full);
+        _tierThrottled.Add(tiers.Mid);
+        _tierCrowd.Add(tiers.Far);
+        _tierOff.Add(tiers.Off);
         for (int i = 0; i < _customMonitors.Length; i++)
             _customSeries[i].Add(Performance.GetCustomMonitor(_customMonitors[i]).AsDouble());
 
         _sampleTime += delta;
         if (_sampleTime < SampleInterval) return;
         _sampleTime = 0;
+        _shadowDrawCalls.Add(GetViewport().GetRenderInfo(Viewport.RenderInfoType.Shadow, Viewport.RenderInfo.DrawCallsInFrame));
+        _renderCpu.Add(RenderingServer.ViewportGetMeasuredRenderTimeCpu(_viewportRid));
+        _renderGpu.Add(RenderingServer.ViewportGetMeasuredRenderTimeGpu(_viewportRid));
         if (GetTree().CurrentScene is World world)
         {
             var counts = world.BenchEntityCounts();
@@ -198,7 +220,7 @@ public partial class BenchRunner : Node
         Log($"report written to {path}");
         Active = null;
         Config.EndBenchOverrides();
-        if (_plan.QuitWhenDone) GetTree().Quit();
+        if (_plan.QuitWhenDone) _ = Diag.Guard("bench-exit", () => Shutdown.Begin(this, ExitLayer));
         else QueueFree();
     }
 
@@ -209,6 +231,16 @@ public partial class BenchRunner : Node
         var series = new SortedDictionary<string, object>();
         foreach (var (key, s) in _series)
             series[key] = new { average = Math.Round(s.Average, ValueDigits), max = Math.Round(s.Max, ValueDigits) };
+        var collections = new int[_gcAtStart.Length];
+        for (int g = 0; g < collections.Length; g++) collections[g] = GC.CollectionCount(g) - _gcAtStart[g];
+        var sections = new List<object>();
+        foreach (var section in _sectionWindow.End(Perf.TotalTicks, Perf.TotalCalls, Engine.GetProcessFrames(), Stopwatch.Frequency / TimeUnits.MsPerSecond))
+            sections.Add(new
+            {
+                name = ((Perf.Section)section.Section).ToString(),
+                ms_per_frame = Math.Round(section.MsPerFrame, SectionDigits),
+                calls_per_frame = Math.Round(section.CallsPerFrame, SectionDigits),
+            });
         var report = new
         {
             started = _started.ToString(StampFormat),
@@ -249,6 +281,12 @@ public partial class BenchRunner : Node
                 one_percent_low_fps = Math.Round(frames.OnePercentLowFps, FpsDigits),
                 frames_over_33ms = frames.FramesOverBudget,
             },
+            gc = new
+            {
+                collections,
+                pause_ms = Math.Round((GC.GetTotalPauseDuration() - _gcPauseAtStart).TotalMilliseconds, MsDigits),
+            },
+            sections,
             series,
         };
         DirAccess.MakeDirRecursiveAbsolute(ProjectSettings.GlobalizePath(ReportDir));

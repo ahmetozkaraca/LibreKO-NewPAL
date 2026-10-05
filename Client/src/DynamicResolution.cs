@@ -45,7 +45,7 @@ public partial class DynamicResolution : Node
 
     public override void _Process(double delta)
     {
-        if (!_measuring) return;
+        if (!_measuring || !_governor.SampleDue(Now)) return;
         double gpuMs = RenderingServer.ViewportGetMeasuredRenderTimeGpu(_viewport);
         if (_governor.Sample(gpuMs, _budgetMs, Now))
             GetViewport().Scaling3DScale = _governor.Scale;

@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using Godot;
 
@@ -37,6 +38,7 @@ internal sealed class PlateAtlas
     private readonly ShaderMaterial _clearMaterial;
     private readonly Dictionary<(string Text, int BasePx), Entry> _entries = new();
     private readonly AtlasBatches<Entry> _batches = new();
+    private readonly Action<Entry> _hide;
     private PlateAtlasLayout _layout;
     private long _drawn;
 
@@ -56,6 +58,7 @@ internal sealed class PlateAtlas
         owner.AddChild(_viewport);
         _clearMaterial = Shaders.Material(ClearShader);
         _layout = NewLayout();
+        _hide = Hide;
         RenderingServer.FramePostDraw += CountDraw;
     }
 
@@ -100,7 +103,7 @@ internal sealed class PlateAtlas
         foreach (var entry in _entries.Values) Place(entry);
     }
 
-    public void Settle() => _batches.Settle(Interlocked.Read(ref _drawn), Hide);
+    public void Settle() => _batches.Settle(Interlocked.Read(ref _drawn), _hide);
 
     public void Flush()
     {

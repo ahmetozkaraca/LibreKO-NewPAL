@@ -69,6 +69,7 @@ public partial class SceneryBuilder : Node3D
 
     private readonly Dictionary<(KeyInfo Info, int Cx, int Cz, bool Large), List<Item>> _buckets = new();
     private readonly List<(KeyInfo Info, Transform3D Xform)> _occluding = new();
+    private readonly List<(KeyInfo Info, Item Item)> _occluderCandidates = new();
     private readonly List<Culled> _culled = new();
     private readonly List<Animated> _animated = new();
     private readonly List<BaseMaterial3D> _dithered = new();
@@ -136,6 +137,17 @@ public partial class SceneryBuilder : Node3D
             }
             watch.Restart();
         }
+
+        foreach (var (info, item) in _occluderCandidates)
+        {
+            if (OccluderFor(info) != null) _occluding.Add((info, item.Xform));
+            if (item.Standalone) AddNode(item, info, large: true);
+            if (tree == null || watch.Elapsed.TotalMilliseconds < FrameBudgetMs) continue;
+            await NextFrame(tree);
+            if (!Alive) return;
+            watch.Restart();
+        }
+        _occluderCandidates.Clear();
 
         var instances = new Node3D { Name = "Instances" };
         AddChild(instances);
@@ -248,11 +260,11 @@ public partial class SceneryBuilder : Node3D
         }
 
         item.Mesh = info.Mesh;
-        if (large && DistanceCulling && OccluderFor(info) != null)
-            _occluding.Add((info, item.Xform));
+        bool candidate = large && DistanceCulling;
+        if (candidate) _occluderCandidates.Add((info, item));
         if (item.Standalone)
         {
-            AddNode(item, info, large);
+            if (!candidate) AddNode(item, info, large);
             return;
         }
         var cell = (info, Mathf.FloorToInt(item.Xform.Origin.X / InstanceCell),

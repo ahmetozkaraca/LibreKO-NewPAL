@@ -166,6 +166,7 @@ public partial class FxLayer : Node
         _camera.HOffset = _hostCamera.HOffset;
         _camera.VOffset = _hostCamera.VOffset;
         _camera.FrustumOffset = _hostCamera.FrustumOffset;
+        _depth.Aim(_hostCamera.GetCameraProjection(), _hostCamera.GetCameraTransform());
     }
 
     private void SetRendering(bool on)
@@ -223,6 +224,21 @@ public partial class FxSceneDepth : CompositorEffect
 {
     internal Vector2I TargetWanted;
 
+    private const int PushFloats = 20;
+    private const int ProjectionFloats = 16;
+    private const int MatrixColumns = 4;
+    private const int TileSize = 8;
+
+    private static readonly StringName DepthLiveName = FxShading.SceneDepthLiveParam;
+    private static readonly StringName ViewProjectionName = FxShading.SceneViewProjectionParam;
+
+    private readonly RDUniform _depthUniform = new() { UniformType = RenderingDevice.UniformType.SamplerWithTexture, Binding = 0 };
+    private readonly RDUniform _targetUniform = new() { UniformType = RenderingDevice.UniformType.Image, Binding = 1 };
+    private readonly Godot.Collections.Array<RDUniform> _uniforms;
+    private readonly float[] _push = new float[PushFloats];
+    private readonly byte[] _pushBytes = new byte[PushFloats * sizeof(float)];
+    private Projection _projection, _view, _viewProjection, _sceneProjection, _sceneProjectionFor;
+    private RenderSceneBuffersRD? _buffers;
     private Rid _target;
     private Vector2I _targetSize;
     private Texture2Drd? _targetTexture;
@@ -233,6 +249,13 @@ public partial class FxSceneDepth : CompositorEffect
     {
         EffectCallbackType = EffectCallbackTypeEnum.PostOpaque;
         AccessResolvedDepth = true;
+        _uniforms = new Godot.Collections.Array<RDUniform> { _depthUniform, _targetUniform };
+    }
+
+    internal void Aim(Projection projection, Transform3D camera)
+    {
+        _projection = projection;
+        _view = new Projection(camera.AffineInverse());
     }
 
     internal void Resize(Vector2I size)
@@ -259,6 +282,8 @@ public partial class FxSceneDepth : CompositorEffect
 
     internal void Release()
     {
+        _buffers?.Dispose();
+        _buffers = null;
         RenderingServer.GlobalShaderParameterSet(FxShading.SceneDepthLiveParam, false);
         RenderingServer.GlobalShaderParameterSet(FxShading.SceneDepthParam, FxShading.FarDepth);
         var rd = RenderingServer.GetRenderingDevice();
@@ -276,47 +301,62 @@ public partial class FxSceneDepth : CompositorEffect
         if (effectCallbackType != (int)EffectCallbackTypeEnum.PostOpaque) return;
         var rd = RenderingServer.GetRenderingDevice();
         if (rd == null) return;
-        using var sceneBuffers = renderData.GetRenderSceneBuffers();
-        if (sceneBuffers is not RenderSceneBuffersRD buffers) return;
+        var current = renderData.GetRenderSceneBuffers();
+        if (current is not RenderSceneBuffersRD buffers)
+        {
+            current?.Dispose();
+            return;
+        }
+        if (!ReferenceEquals(buffers, _buffers))
+        {
+            _buffers?.Dispose();
+            _buffers = buffers;
+        }
         var size = buffers.GetInternalSize();
         TargetWanted = size;
         if (!_target.IsValid || _targetSize != size || size.X <= 0 || size.Y <= 0 || !Prepare(rd)) return;
 
-        var scene = renderData.GetRenderSceneData();
-        var projection = scene.GetCamProjection();
-        var view = new Projection(scene.GetCamTransform().AffineInverse());
+        _depthUniform.ClearIds();
+        _depthUniform.AddId(_sampler);
+        _depthUniform.AddId(buffers.GetDepthLayer(0, false));
+        _targetUniform.ClearIds();
+        _targetUniform.AddId(_target);
+        var set = UniformSetCacheRD.GetCache(_shader, 0, _uniforms);
 
-        var depthUniform = new RDUniform { UniformType = RenderingDevice.UniformType.SamplerWithTexture, Binding = 0 };
-        depthUniform.AddId(_sampler);
-        depthUniform.AddId(buffers.GetDepthLayer(0, false));
-        var targetUniform = new RDUniform { UniformType = RenderingDevice.UniformType.Image, Binding = 1 };
-        targetUniform.AddId(_target);
-        var set = UniformSetCacheRD.GetCache(_shader, 0, new Godot.Collections.Array<RDUniform> { depthUniform, targetUniform });
-
-        var inverse = projection.Inverse();
-        var push = new float[20];
-        for (int c = 0; c < 4; c++)
+        if (_sceneProjectionFor != _projection)
         {
-            var column = inverse[c];
-            push[c * 4] = column.X;
-            push[c * 4 + 1] = column.Y;
-            push[c * 4 + 2] = column.Z;
-            push[c * 4 + 3] = column.W;
+            using var scene = renderData.GetRenderSceneData();
+            _sceneProjection = scene.GetCamProjection();
+            _sceneProjectionFor = _projection;
+            var inverse = _sceneProjection.Inverse();
+            for (int c = 0; c < MatrixColumns; c++)
+            {
+                var column = inverse[c];
+                _push[c * MatrixColumns] = column.X;
+                _push[c * MatrixColumns + 1] = column.Y;
+                _push[c * MatrixColumns + 2] = column.Z;
+                _push[c * MatrixColumns + 3] = column.W;
+            }
         }
-        push[16] = size.X;
-        push[17] = size.Y;
-        var bytes = new byte[push.Length * sizeof(float)];
-        System.Buffer.BlockCopy(push, 0, bytes, 0, bytes.Length);
+        _push[ProjectionFloats] = size.X;
+        _push[ProjectionFloats + 1] = size.Y;
+        System.Buffer.BlockCopy(_push, 0, _pushBytes, 0, _pushBytes.Length);
 
         long list = rd.ComputeListBegin();
         rd.ComputeListBindComputePipeline(list, _pipeline);
         rd.ComputeListBindUniformSet(list, set, 0);
-        rd.ComputeListSetPushConstant(list, bytes, (uint)bytes.Length);
-        rd.ComputeListDispatch(list, (uint)((size.X + 7) / 8), (uint)((size.Y + 7) / 8), 1);
+        rd.ComputeListSetPushConstant(list, _pushBytes, (uint)_pushBytes.Length);
+        rd.ComputeListDispatch(list, (uint)((size.X + TileSize - 1) / TileSize), (uint)((size.Y + TileSize - 1) / TileSize), 1);
         rd.ComputeListEnd();
 
-        RenderingServer.GlobalShaderParameterSet(FxShading.SceneViewProjectionParam, projection * view);
-        RenderingServer.GlobalShaderParameterSet(FxShading.SceneDepthLiveParam, true);
+        var viewProjection = _sceneProjection * _view;
+        if (viewProjection != _viewProjection)
+        {
+            _viewProjection = viewProjection;
+            using Variant value = viewProjection;
+            RenderingServer.GlobalShaderParameterSet(ViewProjectionName, value);
+        }
+        RenderingServer.GlobalShaderParameterSet(DepthLiveName, true);
     }
 
     private bool Prepare(RenderingDevice rd)

@@ -163,6 +163,7 @@ public partial class FxSystem : Node
     public override void _Process(double delta)
     {
         if (Fx.ShuttingDown) return;
+        using var scope = Perf.Measure(Perf.Section.FxFrame);
         if (FxClock.Advance(delta)) Rebase();
         FxFollow.BeginFrame();
         var camera = GetViewport().GetCamera3D();

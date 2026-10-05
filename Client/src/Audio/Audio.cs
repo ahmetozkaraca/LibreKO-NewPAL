@@ -191,6 +191,7 @@ public partial class Audio : Node
 
     public override void _Process(double delta)
     {
+        using var scope = Perf.Measure(Perf.Section.AudioFrame);
         _admission.BeginFrame();
         PollOneShots();
         _hasListener = _listener != null && GodotObject.IsInstanceValid(_listener);
