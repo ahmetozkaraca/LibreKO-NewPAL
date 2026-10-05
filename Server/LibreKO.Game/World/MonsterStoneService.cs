@@ -185,7 +185,7 @@ public sealed class MonsterStoneService(
             || gameData.GetNpc(npc.NpcId, isMonster: true) is not { IsBoss: true })
             return;
 
-        if (!room.Finish(DateTime.UtcNow.AddSeconds(MonsterStoneRules.FinishGraceSeconds)))
+        if (!room.Finish(rooms.Now.AddSeconds(MonsterStoneRules.FinishGraceSeconds)))
             return;
 
         foreach (var characterId in room.Members.Keys)

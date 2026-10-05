@@ -50,7 +50,8 @@ public class LoyaltyService(
             return 0;
 
         var contribution = Math.Min(gained, ClanRules.AutoContribution(clan.Members));
-        clan.ClanPointFund = (int)Math.Min((long)clan.ClanPointFund + contribution, int.MaxValue);
+        sessionManager.Knights.WithClan(
+            clan.Id, knights => knights.ClanPointFund = (int)Math.Min((long)knights.ClanPointFund + contribution, int.MaxValue), 0);
         session.KnightsPoints += contribution;
         clanStanding.MarkDirty(clan.Id);
         return contribution;

@@ -28,7 +28,6 @@ public class MonsterStoneTests
     private const int EntranceNpcs = 3;
     private const int PlaceholderLevel = 83;
     private const int PlaceholderHp = 6000;
-    private const int NoticeSlackSeconds = 1;
     private const ushort RoomSeconds = 30 * 60;
     private const int NestScrap = 810098000;
     private const int DropSlots = 7;
@@ -241,13 +240,24 @@ public class MonsterStoneTests
         await rig.Service.OnNpcKilledAsync(new NpcInstance { NpcId = NestBoss, ZoneId = FirstNest, Room = room.Id });
 
         room.Finishing.Should().BeTrue();
-        room.ExpiresAt.Should().BeBefore(DateTime.UtcNow.AddSeconds(MonsterStoneRules.FinishGraceSeconds + NoticeSlackSeconds));
+        room.ExpiresAt.Should().Be(rig.Clock.GetUtcNow().UtcDateTime.AddSeconds(MonsterStoneRules.FinishGraceSeconds));
         var finish = rig.Sent[session].Should().ContainSingle(p => p.GetOpcode() == (byte)GameOpcodes.GS_EVENT).Subject;
         finish.ResetOffset();
         finish.ReadByte().Should().Be((byte)TempleSubOpcode.TempleEventFinish);
         finish.ReadUShort().Should().Be(EventPacketWriter.NestFinishEvent);
         finish.ReadByte().Should().Be(EventPacketWriter.NestFinishResult);
         finish.ReadUInt().Should().Be((uint)MonsterStoneRules.FinishGraceSeconds);
+    }
+
+    [Fact]
+    public void ANestRoomRunsOnTheServerClock()
+    {
+        var rig = new Rig();
+        var room = rig.Rooms.Open(FirstNest, MonsterStoneRules.FamilySetBase + 1, TimeSpan.FromMinutes(30), endsOnBossKill: true);
+
+        room.ExpiresAt.Should().Be(rig.Clock.GetUtcNow().UtcDateTime.AddMinutes(30));
+        rig.Clock.Advance(TimeSpan.FromMinutes(31));
+        room.ExpiresAt.Should().BeBefore(rig.Rooms.Now);
     }
 
     [Fact]
@@ -284,7 +294,8 @@ public class MonsterStoneTests
 
     private sealed class Rig
     {
-        public SessionManager Sessions { get; } = new();
+        public ManualClock Clock { get; } = new();
+        public SessionManager Sessions { get; }
         public IGameDataService GameData { get; } = Substitute.For<IGameDataService>();
         public IMagicItemUsageService Items { get; } = Substitute.For<IMagicItemUsageService>();
         public IInstanceEntryService Entry { get; } = Substitute.For<IInstanceEntryService>();
@@ -294,6 +305,7 @@ public class MonsterStoneTests
 
         public Rig()
         {
+            Sessions = new SessionManager(Clock);
             Rooms = new InstanceRoomRegistry(Sessions, Substitute.For<ILogger<InstanceRoomRegistry>>());
             GameData.NpcPositions.Returns(Enumerable.Range(FirstFamily, LastFamily)
                 .Select(family => new NpcPosData

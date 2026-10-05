@@ -15,6 +15,7 @@ public class RebirthAuthorityTests : GameTestBase
     private const int QualificationScroll = 900_579_000;
     private const long LevelExperience = 1_000_000;
     private const int StartingMoney = 100_000_000;
+    private const float OutOfReach = 500f;
 
     [Fact]
     public async Task RebirthSpendsTheQualificationScroll()
@@ -50,6 +51,21 @@ public class RebirthAuthorityTests : GameTestBase
         await youngClient.Received().SendPacket(
             Arg.Is<Packet>(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_CLASS_CHANGE), Arg.Any<CancellationToken>());
         await unqualifiedClient.Received().SendPacket(
+            Arg.Is<Packet>(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_CLASS_CHANGE), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RebirthIsRefusedOutOfReachOfTheFortuneTeller()
+    {
+        using var provider = CreateWorkshop();
+        var (session, client) = CreateReadyPlayer(provider, 1105);
+        session.X += OutOfReach;
+
+        await Develop(provider).HandleClassChangeAsync(client, RebirthRequest(1, 1, 0, 0, 0));
+
+        session.RebirthLevel.Should().Be(0);
+        session.Inventory.Should().Contain(slot => slot.ItemId == QualificationScroll);
+        await client.Received().SendPacket(
             Arg.Is<Packet>(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_CLASS_CHANGE), Arg.Any<CancellationToken>());
     }
 
@@ -129,6 +145,15 @@ public class RebirthAuthorityTests : GameTestBase
         scroll.Count = 1;
         scroll.Durability = 1;
         sessionManager.Regions.AddToRegion(session);
+        session.Quest.EventNpcUniqueId = sessionManager.Regions.SpawnNpc(new NpcInstance
+        {
+            NpcId = NpcData.FortuneTeller,
+            ZoneId = session.ZoneId,
+            X = session.X,
+            Z = session.Z,
+            MaxHp = 1,
+            Hp = 1,
+        }).UniqueId;
         return (session, client);
     }
 }

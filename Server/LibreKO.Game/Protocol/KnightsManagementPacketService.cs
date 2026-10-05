@@ -39,6 +39,7 @@ public class KnightsManagementPacketService(
     IServiceScopeFactory scopeFactory,
     IKnightsRuntimeService knightsRuntimeService,
     ILoyaltyService loyaltyService,
+    TimeProvider timeProvider,
     ILogger<KnightsManagementPacketService> logger) : IKnightsManagementPacketService
 {
     private const short MarkVersionOk = 1;
@@ -152,7 +153,7 @@ public class KnightsManagementPacketService(
         using var scope = scopeFactory.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IKnightsRepository>();
         var members = await repo.GetMembersAsync(clan.Id);
-        var now = DateTime.UtcNow;
+        var now = timeProvider.GetUtcNow().UtcDateTime;
 
         var entries = new List<KnightsPacketWriter.Member>(members.Count);
         short online = 0;

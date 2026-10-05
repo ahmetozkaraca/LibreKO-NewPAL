@@ -13,74 +13,52 @@ public class ItemGrantService(
     IGameDataService gameDataService,
     IUserNotificationService userNotificationService) : IItemGrantService
 {
+    private readonly record struct Placement(int SlotIndex, ItemStack Stack, bool IsNew);
+
     public async Task<int> GrantAsync(UserSession session, ItemData item, int count)
     {
         if (count <= 0)
             return 0;
 
-        if (item.Countable == 0)
-        {
-            var placed = 0;
-            for (var i = 0; i < count; i++)
-            {
-                var slotOutcome = session.WithLock(s =>
-                {
-                    var slotIndex = s.FindSlotForItem(item.Num, gameDataService, 1);
-                    if (slotIndex < 0)
-                        return (Success: false, SlotIndex: 0, ItemId: 0, Count: (ushort)0, Durability: (short)0);
-
-                    var slot = s.Inventory[slotIndex];
-                    slot.ItemId = item.Num;
-                    slot.Durability = item.Duration;
-                    slot.Count = 1;
-
-                    s.RecalculateStatsWithBuffs(gameDataService);
-                    return (Success: true, SlotIndex: slotIndex, ItemId: slot.ItemId, Count: slot.Count, Durability: slot.Durability);
-                });
-
-                if (!slotOutcome.Success)
-                    break;
-
-                placed++;
-                await userNotificationService.SendStackChangeAsync(
-                    session, (byte)slotOutcome.SlotIndex, slotOutcome.ItemId, slotOutcome.Count, slotOutcome.Durability, true);
-            }
-
-            if (placed > 0)
-                await userNotificationService.SendWeightChangeAsync(session);
-
-            return placed;
-        }
-
-        var outcome = session.WithLock(s =>
-        {
-            var slotIndex = s.FindSlotForItem(item.Num, gameDataService, (ushort)Math.Min(count, (int)InventoryConstants.MaxStackCount));
-            if (slotIndex < 0)
-                return (Placed: false, SlotIndex: 0, ItemId: 0, Count: (ushort)0, Durability: (short)0, IsNew: false, Added: 0);
-
-            var slot = s.Inventory[slotIndex];
-            var isNew = slot.IsEmpty;
-            if (isNew)
-            {
-                slot.ItemId = item.Num;
-                slot.Durability = item.Duration;
-                slot.Count = 0;
-            }
-
-            var previousCount = slot.Count;
-            slot.Count = (ushort)Math.Min((int)InventoryConstants.MaxStackCount, slot.Count + count);
-            var added = slot.Count - previousCount;
-
-            s.RecalculateStatsWithBuffs(gameDataService);
-            return (Placed: true, SlotIndex: slotIndex, ItemId: slot.ItemId, Count: slot.Count, Durability: slot.Durability, IsNew: isNew, Added: added);
-        });
-
-        if (!outcome.Placed || outcome.Added == 0)
+        var stackable = ItemTransfer.IsStackable(item);
+        var placements = session.WithLock(s => Place(s, item, count, stackable));
+        if (placements.Count == 0)
             return 0;
 
-        await userNotificationService.SendStackChangeAsync(
-            session, (byte)outcome.SlotIndex, outcome.ItemId, outcome.Count, outcome.Durability, outcome.IsNew);
+        foreach (var placement in placements)
+        {
+            await userNotificationService.SendStackChangeAsync(
+                session, (byte)placement.SlotIndex, placement.Stack.ItemId, placement.Stack.Count,
+                placement.Stack.Durability, placement.IsNew);
+        }
+
         await userNotificationService.SendWeightChangeAsync(session);
-        return outcome.Added;
+        return stackable ? Math.Min(count, InventoryConstants.MaxStackCount) : placements.Count;
+    }
+
+    private List<Placement> Place(UserSession session, ItemData item, int count, bool stackable)
+    {
+        var placements = new List<Placement>();
+        if (ItemTransfer.IsInventoryLocked(session))
+            return placements;
+
+        var perSlot = stackable ? (ushort)Math.Min(count, InventoryConstants.MaxStackCount) : ItemTransfer.SingleItem;
+        var slots = stackable ? 1 : count;
+        var incoming = ItemStack.Fresh(item.Num, item.Duration, perSlot);
+        for (var placed = 0; placed < slots; placed++)
+        {
+            var slotIndex = ItemTransfer.FindBagSlot(session.Inventory, incoming, stackable);
+            if (slotIndex == ItemTransfer.NoSlot)
+                break;
+
+            var slot = session.Inventory[slotIndex];
+            var isNew = slot.IsEmpty;
+            ItemTransfer.Put(slot, incoming);
+            placements.Add(new Placement(slotIndex, ItemStack.Of(slot), isNew));
+        }
+
+        if (placements.Count > 0)
+            session.RecalculateStatsWithBuffs(gameDataService);
+        return placements;
     }
 }

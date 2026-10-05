@@ -36,6 +36,8 @@ public sealed class InstanceRoomRegistry(SessionManager sessionManager, ILogger<
 
     public IEnumerable<InstanceRoom> Rooms => _rooms.Values;
 
+    public DateTime Now => sessionManager.Clock.GetUtcNow().UtcDateTime;
+
     public InstanceRoom Open(byte zoneId, short set, TimeSpan duration, bool endsOnBossKill = false)
     {
         ushort id;
@@ -44,7 +46,7 @@ public sealed class InstanceRoomRegistry(SessionManager sessionManager, ILogger<
             id = (ushort)(Interlocked.Increment(ref _nextRoom) & 0xFFFF);
         } while (id == 0 || _rooms.ContainsKey(id));
 
-        var room = new InstanceRoom(id, zoneId, set, DateTime.UtcNow + duration, endsOnBossKill);
+        var room = new InstanceRoom(id, zoneId, set, Now + duration, endsOnBossKill);
         _rooms[id] = room;
         return room;
     }
@@ -242,7 +244,7 @@ public sealed class InstanceRoomExpiryService(
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            var now = DateTime.UtcNow;
+            var now = rooms.Now;
             foreach (var room in rooms.Rooms.Where(r => r.ExpiresAt <= now).ToList())
             {
                 foreach (var characterId in room.Members.Keys.ToList())

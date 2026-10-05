@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using LibreKO.Common.Domain.Entities;
+using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Domain.Services;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
@@ -64,6 +65,12 @@ public class KnightsMembershipPacketService(
         if (!ZoneRules.Allows(session.ZoneId, ZoneFlags.ClanUpdate))
         {
             await session.Client.SendPacket(KnightsPacketWriter.CreateResult(KnightsCreateResult.WrongTown));
+            return;
+        }
+
+        if (!NpcDialogContext.IsTalkingTo(sessionManager, session, NpcData.TypeWarehouse))
+        {
+            await session.Client.SendPacket(KnightsPacketWriter.CreateResult(KnightsCreateResult.TryAgainLater));
             return;
         }
 
@@ -242,6 +249,8 @@ public class KnightsMembershipPacketService(
             result = KnightsResult.NoSuchUser;
         else if (!accepted)
             result = KnightsResult.UserDeclined;
+        else if (inviter.KnightsId != clanId || !ClanRules.CanInvite(inviter.KnightsFame))
+            result = KnightsResult.NoAuthority;
         else if (clan == null)
             result = KnightsResult.ClanNotValid;
         else if (clan.Members >= ClanRules.MaxMembers)

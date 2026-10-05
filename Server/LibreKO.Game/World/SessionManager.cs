@@ -21,6 +21,7 @@ public class SessionManager
         Regions = new RegionManager(time);
     }
 
+    public TimeProvider Clock => _time;
     public RegionManager Regions { get; }
     public PartyManager Parties { get; } = new();
     public KnightsManager Knights { get; } = new();

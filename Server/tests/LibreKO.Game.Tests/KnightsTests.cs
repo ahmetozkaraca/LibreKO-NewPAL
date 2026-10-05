@@ -1,5 +1,6 @@
 ﻿using FluentAssertions;
 using LibreKO.Common.Domain.Entities;
+using LibreKO.Common.Domain.Entities.GameData;
 using LibreKO.Common.Enums;
 using LibreKO.Common.Infrastructure.Network;
 using LibreKO.Common.Infrastructure.Persistence;
@@ -13,6 +14,7 @@ namespace LibreKO.Game.Tests;
 
 public class KnightsTests : GameTestBase
 {
+    private const int InnHostess = 524;
 
     [Fact]
     public async Task KnightsPacketCoordinator_HandleProcessAsync_OfficerAdmitPersistsMemberState()
@@ -393,6 +395,16 @@ public class KnightsTests : GameTestBase
         session.KnightsFame = 1;
         session.KnightsName = "GhostClan";
         session.Fame = 1;
+        session.Quest.EventNpcUniqueId = sessionManager.Regions.SpawnNpc(new NpcInstance
+        {
+            NpcId = InnHostess,
+            NpcType = NpcData.TypeWarehouse,
+            ZoneId = session.ZoneId,
+            X = session.X,
+            Z = session.Z,
+            MaxHp = 1,
+            Hp = 1,
+        }).UniqueId;
 
         var packet = new Packet(GameOpcodes.GS_KNIGHTS_PROCESS);
         packet.WriteByte(0x01);

@@ -25,6 +25,15 @@ public class RebirthTests
         var slot = session.Inventory[InventoryConstants.SlotMax];
         slot.ItemId = QualificationOfRebirth;
         slot.Count = 1;
+        session.Quest.EventNpcUniqueId = sessions.Regions.SpawnNpc(new NpcInstance
+        {
+            NpcId = NpcData.FortuneTeller,
+            ZoneId = session.ZoneId,
+            X = session.X,
+            Z = session.Z,
+            MaxHp = 1,
+            Hp = 1,
+        }).UniqueId;
         var progression = Substitute.For<IPlayerProgressionService>();
         var coordinator = new CharacterDevelopmentPacketCoordinator(
             sessions,
@@ -90,6 +99,21 @@ public class RebirthTests
         session.RebirthLevel.Should().Be(0);
         session.Inventory[InventoryConstants.SlotMax].Count.Should().Be(1);
         await progression.DidNotReceive().CompleteRebirthAsync(Arg.Any<UserSession>());
+    }
+
+    [Fact]
+    public async Task ARebirthAwayFromTheFortuneTellerIsRefusedWithAnAnswer()
+    {
+        var (coordinator, session, client, progression) = Arrange(ProgressionTable.MaxLevel);
+        session.Quest.EventNpcUniqueId = 0;
+
+        await coordinator.HandleClassChangeAsync(client, RebirthRequest(1, 0, 1, 0, 0));
+
+        session.RebirthLevel.Should().Be(0);
+        session.Inventory[InventoryConstants.SlotMax].Count.Should().Be(1);
+        await progression.DidNotReceive().CompleteRebirthAsync(Arg.Any<UserSession>());
+        await client.Received(1).SendPacket(
+            Arg.Is<Packet>(packet => packet.GetOpcode() == (byte)GameOpcodes.GS_CLASS_CHANGE), Arg.Any<CancellationToken>());
     }
 
     [Fact]

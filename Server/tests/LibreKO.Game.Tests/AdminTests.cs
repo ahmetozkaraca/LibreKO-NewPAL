@@ -553,6 +553,72 @@ public class AdminTests : GameTestBase
     }
 
     [Fact]
+    public async Task AdminPacketCoordinator_HandleGmCommandAsync_ItemCommandLeavesALockedBagAlone()
+    {
+        const int testItemId = 100110001;
+        using var provider = CreateProvider(
+            _ => { },
+            gameData => gameData.GetItem(testItemId).Returns(new ItemData
+            {
+                Num = testItemId,
+                Name = "Hero Sword(+1)",
+                Duration = 12000,
+                Countable = 0
+            }));
+
+        var client = Substitute.For<IClient>();
+        client.Id.Returns(Guid.NewGuid());
+        client.SendPacket(Arg.Any<Packet>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        var session = provider.GetRequiredService<SessionManager>().CreateSession(client, characterId: 501, accountId: 511);
+        session.Name = "GM";
+        session.IsGM = true;
+        session.Trade.ExchangeStarted = true;
+
+        await provider.GetRequiredService<IAdminPacketCoordinator>().HandleGmCommandAsync(session, $"+item {testItemId}");
+
+        session.Inventory.Should().NotContain(s => s.ItemId == testItemId);
+    }
+
+    [Fact]
+    public async Task AdminPacketCoordinator_HandleGmCommandAsync_ItemCommandNeverStacksOntoASealedStack()
+    {
+        const int arrows = 391010000;
+        const ushort sealedCount = 10;
+        const ushort granted = 5;
+        using var provider = CreateProvider(
+            _ => { },
+            gameData => gameData.GetItem(arrows).Returns(new ItemData
+            {
+                Num = arrows,
+                Name = "Arrow",
+                Duration = 1,
+                Countable = 1
+            }));
+
+        var client = Substitute.For<IClient>();
+        client.Id.Returns(Guid.NewGuid());
+        client.SendPacket(Arg.Any<Packet>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+
+        var session = provider.GetRequiredService<SessionManager>().CreateSession(client, characterId: 501, accountId: 511);
+        session.Name = "GM";
+        session.IsGM = true;
+        var sealedStack = session.Inventory[InventoryConstants.InventoryStart];
+        sealedStack.ItemId = arrows;
+        sealedStack.Count = sealedCount;
+        sealedStack.Durability = 1;
+        sealedStack.Flag = (byte)ItemFlag.Sealed;
+
+        await provider.GetRequiredService<IAdminPacketCoordinator>().HandleGmCommandAsync(session, $"+item {arrows} {granted}");
+
+        sealedStack.Count.Should().Be(sealedCount);
+        var fresh = session.Inventory[InventoryConstants.InventoryStart + 1];
+        fresh.ItemId.Should().Be(arrows);
+        fresh.Count.Should().Be(granted);
+        fresh.Flag.Should().Be((byte)ItemFlag.Unsealed);
+    }
+
+    [Fact]
     public async Task AdminPacketCoordinator_HandleGmCommandAsync_ItemCommandWithTextSearchesItems()
     {
         const int testItemId = 100110001;

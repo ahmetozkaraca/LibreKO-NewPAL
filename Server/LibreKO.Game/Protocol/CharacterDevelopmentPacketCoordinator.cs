@@ -352,7 +352,7 @@ public class CharacterDevelopmentPacketCoordinator(
 
     private async Task HandleRebStatChangeAsync(UserSession session, Packet packet)
     {
-        if (packet.RemainingBytes < RebirthStatBytes)
+        if (packet.RemainingBytes < RebirthStatBytes || !IsAtFortuneTeller(session))
         {
             await SendRebResultAsync(session, ClassChangeSubOpcode.RebirthStatChange, 0);
             return;
@@ -467,6 +467,9 @@ public class CharacterDevelopmentPacketCoordinator(
     private bool IsAtRedistributionNpc(UserSession session)
         => NpcDialogContext.ActiveNpc(sessionManager, session) is { } npc
             && (npc.NpcType == NpcData.TypeClassChange || npc.NpcId == NpcData.RedistributionMerchant);
+
+    private bool IsAtFortuneTeller(UserSession session)
+        => NpcDialogContext.ActiveNpc(sessionManager, session)?.NpcId == NpcData.FortuneTeller;
 
     private static async Task SendRebResultAsync(UserSession session, ClassChangeSubOpcode subOpcode, byte result)
     {

@@ -168,6 +168,94 @@ public class KnightsInviteTests : GameTestBase
     }
 
     [Fact]
+    public async Task AnInviteFromSomeoneWhoHasSinceLeftTheClanCannotBeAccepted()
+    {
+        using var provider = Seed();
+        var (chief, chiefSent, recruit, recruitSent) = await Sessions(provider);
+        var coordinator = provider.GetRequiredService<IKnightsPacketCoordinator>();
+
+        var invite = new Packet(GameOpcodes.GS_KNIGHTS_PROCESS);
+        invite.WriteByte((byte)KnightsSubOpcode.Join);
+        invite.WriteInt(recruit.CharacterId);
+        await coordinator.HandleProcessAsync(chief.Client, invite);
+        recruitSent.Clear();
+        chief.KnightsFame = ClanRules.FameTrainee;
+
+        var answer = new Packet(GameOpcodes.GS_KNIGHTS_PROCESS);
+        answer.WriteByte((byte)KnightsSubOpcode.Invite);
+        answer.WriteByte(1);
+        answer.WriteInt(chief.CharacterId);
+        answer.WriteShort(ClanId);
+        await coordinator.HandleProcessAsync(recruit.Client, answer);
+
+        recruit.KnightsId.Should().Be(0);
+        provider.GetRequiredService<SessionManager>().Knights.GetClan(ClanId)!.Members.Should().Be(1);
+        foreach (var sent in new[] { recruitSent.Should().ContainSingle().Subject, chiefSent.Should().ContainSingle().Subject })
+        {
+            sent.ResetOffset();
+            sent.ReadByte().Should().Be((byte)KnightsSubOpcode.Join);
+            sent.ReadByte().Should().Be((byte)KnightsResult.NoAuthority);
+        }
+    }
+
+    [Fact]
+    public async Task TheMemberListCountsOfflineHoursOnTheServerClock()
+    {
+        var clock = new ManualClock();
+        const int HoursAway = 5;
+        using var provider = CreateProvider(db =>
+        {
+            db.Set<KnightsEntity>().Add(new KnightsEntity
+            {
+                Id = ClanId, Name = "Wolves", Chief = "Aurelia", Nation = (byte)AccountNation.ElMorad,
+                Flag = (byte)ClanType.Promoted, Members = 2,
+            });
+            db.Characters.AddRange(
+                new Character { AccountId = 1, Slot = 0, Name = "Aurelia", Level = 70, Class = 201, MapId = 21, KnightsId = ClanId, Fame = 1 },
+                new Character { AccountId = 2, Slot = 0, Name = "Dorin", Level = 60, Class = 202, MapId = 21 },
+                new Character
+                {
+                    AccountId = 3, Slot = 0, Name = "Corvin", Level = 60, Class = 202, MapId = 21, KnightsId = ClanId, Fame = 5,
+                    LastOnlineTime = clock.GetUtcNow().UtcDateTime.AddHours(-HoursAway),
+                });
+        }, configureServices: services => services.AddSingleton<TimeProvider>(clock));
+        provider.GetRequiredService<SessionManager>().Knights.AddClan(ClanId, new KnightsEntity
+        {
+            Id = ClanId, Name = "Wolves", Chief = "Aurelia", Nation = (byte)AccountNation.ElMorad,
+            Flag = (byte)ClanType.Promoted, Members = 2,
+        });
+        var (chief, chiefSent, _, _) = await Sessions(provider);
+
+        var packet = new Packet(GameOpcodes.GS_KNIGHTS_PROCESS);
+        packet.WriteByte((byte)KnightsSubOpcode.MemberRequest);
+        await provider.GetRequiredService<IKnightsPacketCoordinator>().HandleProcessAsync(chief.Client, packet);
+
+        var list = chiefSent.Single(sent => sent.GetData()[0] == (byte)KnightsSubOpcode.MemberRequest);
+        list.ResetOffset();
+        list.ReadByte();
+        list.ReadByte();
+        list.ReadShort();
+        list.ReadShort();
+        list.ReadShort();
+        list.ReadString();
+        list.ReadShort().Should().Be(2);
+        var hoursByName = new Dictionary<string, int>();
+        for (var i = 0; i < 2; i++)
+        {
+            var name = list.ReadString();
+            list.ReadByte();
+            list.ReadSByteString();
+            list.ReadByte();
+            list.ReadShort();
+            list.ReadByte();
+            list.ReadString();
+            hoursByName[name] = list.ReadInt();
+        }
+
+        hoursByName["Corvin"].Should().Be(HoursAway);
+    }
+
+    [Fact]
     public async Task OnlyAChiefOrViceChiefMayInvite()
     {
         using var provider = Seed();

@@ -241,6 +241,34 @@ public class ClanAuthorityTests : GameTestBase
         clan.Members.Should().Be(1);
     }
 
+    [Fact]
+    public async Task SimultaneousAutomaticContributionsAllReachTheFund()
+    {
+        const int Contributors = 40;
+        const int Gains = 25;
+        const int Gain = 100;
+        using var provider = CreateGuildHall(out _);
+        var sessionManager = provider.GetRequiredService<SessionManager>();
+        var clan = sessionManager.Knights.GetClan(Heroes)!;
+        clan.Flag = (byte)ClanType.Accredited5;
+        clan.ClanPointMethod = ClanRules.AutomaticAccumulation;
+        clan.Members = ClanRules.MaxMembers;
+        var members = Enumerable.Range(0, Contributors)
+            .Select(index => CreatePlayer(sessionManager, 860 + index, $"Earner{index}", Heroes, TraineeFame))
+            .ToList();
+        var loyalty = provider.GetRequiredService<ILoyaltyService>();
+
+        await Task.WhenAll(members.Select(member => Task.Run(async () =>
+        {
+            for (var gain = 0; gain < Gains; gain++)
+                await loyalty.ChangeAsync(member, Gain);
+        })));
+
+        var perGain = ClanRules.AutoContribution(clan.Members);
+        clan.ClanPointFund.Should().Be(Contributors * Gains * perGain);
+        members.Sum(member => member.KnightsPoints).Should().Be(clan.ClanPointFund);
+    }
+
     [Theory]
     [InlineData("Bad Name")]
     [InlineData("Bad	Name")]
@@ -250,6 +278,7 @@ public class ClanAuthorityTests : GameTestBase
         using var provider = CreateGuildHall(out _);
         var founder = CreatePlayer(provider.GetRequiredService<SessionManager>(), 830, "Founder", 0, 0);
         founder.Money = FoundingFee;
+        TalkToNpc(provider.GetRequiredService<SessionManager>(), founder, NpcData.TypeWarehouse);
 
         await Knights(provider).HandleProcessAsync(founder.Client, Named(KnightsSubOpcode.Create, name));
 
@@ -265,12 +294,39 @@ public class ClanAuthorityTests : GameTestBase
         using var provider = CreateProvider(_ => { }, configureServices: services => services.AddScoped(_ => repository));
         var founder = CreatePlayer(provider.GetRequiredService<SessionManager>(), 831, "Founder", 0, 0);
         founder.Money = FoundingFee;
+        TalkToNpc(provider.GetRequiredService<SessionManager>(), founder, NpcData.TypeWarehouse);
 
         await Knights(provider).HandleProcessAsync(founder.Client, Named(KnightsSubOpcode.Create, "Founders"));
 
         MembershipResults(founder, KnightsSubOpcode.Create).Should().Equal((byte)KnightsCreateResult.TryAgainLater);
         founder.Money.Should().Be(FoundingFee);
         founder.KnightsId.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AClanIsFoundedOnlyBesideAnInnHostess()
+    {
+        using var provider = CreateGuildHall(out _);
+        var sessionManager = provider.GetRequiredService<SessionManager>();
+        var founder = CreatePlayer(sessionManager, 832, "Founder", 0, 0);
+        founder.Money = FoundingFee;
+
+        await Knights(provider).HandleProcessAsync(founder.Client, Named(KnightsSubOpcode.Create, "Founders"));
+
+        MembershipResults(founder, KnightsSubOpcode.Create).Should().Equal((byte)KnightsCreateResult.TryAgainLater);
+        founder.Money.Should().Be(FoundingFee);
+        founder.KnightsId.Should().Be(0);
+
+        TalkToNpc(sessionManager, founder, NpcData.TypeClanCape);
+        await Knights(provider).HandleProcessAsync(founder.Client, Named(KnightsSubOpcode.Create, "Founders"));
+
+        founder.KnightsId.Should().Be(0);
+
+        TalkToNpc(sessionManager, founder, NpcData.TypeWarehouse);
+        await Knights(provider).HandleProcessAsync(founder.Client, Named(KnightsSubOpcode.Create, "Founders"));
+
+        founder.KnightsId.Should().NotBe(0);
+        founder.Money.Should().Be(0);
     }
 
     private static List<byte> MembershipResults(UserSession session, KnightsSubOpcode sub) =>
@@ -321,11 +377,14 @@ public class ClanAuthorityTests : GameTestBase
     };
 
     private static void TalkToCapeMerchant(SessionManager sessionManager, UserSession session)
+        => TalkToNpc(sessionManager, session, NpcData.TypeClanCape);
+
+    private static void TalkToNpc(SessionManager sessionManager, UserSession session, byte npcType)
     {
         session.Quest.EventNpcUniqueId = sessionManager.Regions.SpawnNpc(new NpcInstance
         {
             NpcId = 16031,
-            NpcType = NpcData.TypeClanCape,
+            NpcType = npcType,
             ZoneId = session.ZoneId,
             X = session.X,
             Z = session.Z,
