@@ -42,7 +42,7 @@ internal sealed class FxBucket
         }
         Records.Write(slots);
         if (device == null || !_buffer.IsValid) UploadFallback();
-        else FxUpload.Send(device, _buffer, Records.Bytes, Records.Plan());
+        else FxUpload.Send(_buffer, Records.Bytes, Records.Plan());
         Records.Uploaded();
         if (_visible != Records.Count)
         {

@@ -1,25 +1,43 @@
 ﻿using System;
-using System.Collections.Generic;
+using System.Buffers;
+using System.Collections.Concurrent;
 using Godot;
 
 namespace LibreKO;
 
 internal static class FxUpload
 {
-    private static readonly Dictionary<int, byte[]> Scratch = new();
+    private readonly record struct Pending(Rid Buffer, int Offset, int Size, byte[] Bytes);
 
-    public static void Send(RenderingDevice device, Rid buffer, byte[] mirror, FxUploadPlan plan)
+    private static readonly ConcurrentQueue<Pending> Queue = new();
+    private static readonly Callable Drain = Callable.From(DrainOnRenderThread);
+    private static bool _queued;
+
+    public static void Send(Rid buffer, byte[] mirror, FxUploadPlan plan)
     {
         if (plan.Empty) return;
         int size = plan.Count * FxBucketRecords.StrideBytes;
-        if (plan.Whole)
-        {
-            device.BufferUpdate(buffer, 0, (uint)size, mirror);
-            return;
-        }
-        if (!Scratch.TryGetValue(size, out var bytes)) Scratch[size] = bytes = new byte[size];
-        int offset = plan.From * FxBucketRecords.StrideBytes;
+        int offset = plan.Whole ? 0 : plan.From * FxBucketRecords.StrideBytes;
+        var bytes = ArrayPool<byte>.Shared.Rent(size);
         Buffer.BlockCopy(mirror, offset, bytes, 0, size);
-        device.BufferUpdate(buffer, (uint)offset, (uint)size, bytes);
+        Queue.Enqueue(new Pending(buffer, offset, size, bytes));
+        _queued = true;
+    }
+
+    public static void Submit()
+    {
+        if (!_queued) return;
+        _queued = false;
+        RenderingServer.CallOnRenderThread(Drain);
+    }
+
+    private static void DrainOnRenderThread()
+    {
+        var device = RenderingServer.GetRenderingDevice();
+        while (Queue.TryDequeue(out var pending))
+        {
+            device?.BufferUpdate(pending.Buffer, (uint)pending.Offset, (uint)pending.Size, pending.Bytes.AsSpan(0, pending.Size));
+            ArrayPool<byte>.Shared.Return(pending.Bytes);
+        }
     }
 }

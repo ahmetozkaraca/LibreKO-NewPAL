@@ -86,7 +86,7 @@ void vertex() {
 	vec3 local = part_basis * (shape_basis * VERTEX) + pos + part_basis * s_pos;
 	vec3 world = (MODEL_MATRIX * vec4(local, 1.0)).xyz;
 	part_a = part_alpha(t);
-	fx_keep = inst_alpha;
+	fx_cover = inst_alpha;
 	if (uv_move) UV += texture_move * t;
 #ifdef FX_LAYERS
 	float tex_frame = texture_fps > 0.0 ? max(0.0, floor(t * texture_fps)) : 0.0;
@@ -104,6 +104,6 @@ void fragment() {
 #endif
 	vec4 fx_out = fx_shade(tex, albedo * vec4(1.0, 1.0, 1.0, part_a), fx_blend, fx_clip, CAMERA_VISIBLE_LAYERS, FX_DEPTH_TESTED);
 	if (fx_out.a < 0.0) discard;
-	ALBEDO = fx_out.rgb * fx_keep;
-	ALPHA = fx_out.a * fx_keep;
+	ALBEDO = fx_out.rgb * fx_cover;
+	ALPHA = fx_out.a * fx_cover;
 }

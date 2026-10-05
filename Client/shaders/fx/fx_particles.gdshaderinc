@@ -134,7 +134,7 @@ void vertex() {
 	alive = alive && age < particle_life;
 	VERTEX = fx_hidden_vertex();
 	particle_color = vec4(0.0);
-	fx_keep = 0.0;
+	fx_cover = 0.0;
 	if (alive) {
 		vec3 box = vec3(fx_rand(state), fx_rand(state), fx_rand(state)) * 2.0 - 1.0;
 		float tilt = (fx_rand(state) * 2.0 - 1.0) * radians(spread);
@@ -186,7 +186,7 @@ void vertex() {
 #endif
 		if (fade_in > 0.0) particle_color.a *= clamp(age / fade_in, 0.0, 1.0);
 		if (fade_out > 0.0) particle_color.a *= clamp((particle_life - age) / fade_out, 0.0, 1.0);
-		fx_keep = inst_alpha * fx_coverage_fade(centre, max(size.x, size.y) * 0.5, INV_VIEW_MATRIX[3].xyz);
+		fx_cover = inst_alpha * fx_coverage_fade(centre, max(size.x, size.y) * 0.5, INV_VIEW_MATRIX[3].xyz);
 		VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
 	}
 	fx_clip = fx_view_clip(VERTEX, INV_VIEW_MATRIX);
@@ -200,6 +200,6 @@ void fragment() {
 #endif
 	vec4 fx_out = fx_shade(tex, particle_color, fx_blend, fx_clip, CAMERA_VISIBLE_LAYERS, FX_DEPTH_TESTED);
 	if (fx_out.a < 0.0) discard;
-	ALBEDO = fx_out.rgb * fx_keep;
-	ALPHA = fx_out.a * fx_keep;
+	ALBEDO = fx_out.rgb * fx_cover;
+	ALPHA = fx_out.a * fx_cover;
 }
