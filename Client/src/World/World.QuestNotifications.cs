@@ -1,6 +1,7 @@
 ﻿using Godot;
 using LibreKO.Domain;
 using LibreKO.Network;
+using LibreKO.Plugins;
 
 namespace LibreKO;
 
@@ -29,10 +30,12 @@ public partial class World
 
     private void RefreshQuestNotification()
     {
+        PluginNotify(GameFeed.QuestNotifications);
         if (_questNotificationWindow == null) return;
         _questNotificationWindow.Visible = _questNotifications.Count > 0;
         if (_questNotifications.Count == 0) return;
         _questNotificationIndex = Mathf.Clamp(_questNotificationIndex, 0, _questNotifications.Count - 1);
+        if (_questNotificationWindow.PluginReplaced) return;
         var view = _questNotifications[_questNotificationIndex];
         string self = Net.I?.LastEnter.Name ?? "";
         bool paged = _questNotifications.Count > 1;

@@ -6,15 +6,29 @@ namespace LibreKO;
 public partial class World
 {
     private const string ClanWindowTitle = "Clan";
+    private const string TradeWaitTitle = "Trade request";
+    private const string TradeWaitCancelText = "Cancel";
 
     private HudWindow? _pluginClanWindow;
+    private PluginPrompt? _pluginTradeWait;
 
     private void PluginSeamsInit()
     {
         if (!Platform.TouchUi) PluginHudReplace(ExpBarLayerIndex, HudPart.ExpBar);
         PluginStatusIconsSeam();
         PluginClanSeam();
+        _pluginTradeWait = new PluginPrompt(request => AskDialog.Present(this, request));
     }
+
+    private bool PluginTradeWaitShow(string text)
+    {
+        if (_pluginTradeWait == null || PluginHost.Ui.DialogBuilder == null) return false;
+        _pluginTradeWait.Show(TradeWaitTitle, text, TradeWaitCancelText, null, CancelExchangeRequest,
+            CancelExchangeRequest);
+        return true;
+    }
+
+    private void PluginTradeWaitHide() => _pluginTradeWait?.Hide();
 
     private void PluginStatusIconsSeam()
     {

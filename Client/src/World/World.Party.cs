@@ -17,7 +17,7 @@ public partial class World
 
     private PanelContainer _inviteNamePanel = null!;
     private LineEdit _inviteNameInput = null!;
-    private ConfirmationDialog _inviteAskDialog = null!;
+    private AskDialog _inviteAskDialog = null!;
     private CanvasLayer _partyDialogLayer = null!;
     private bool _invitePending;
 
@@ -268,16 +268,15 @@ public partial class World
 
         _partyDialogLayer = new CanvasLayer { Layer = 72 };
         AddChild(_partyDialogLayer);
-        _inviteAskDialog = new ConfirmationDialog
+        var inviteAsk = new ConfirmationDialog
         {
             Title = "Party Invite",
             OkButtonText = "Join",
             Exclusive = false,
         };
-        _inviteAskDialog.GetCancelButton().Text = "Decline";
-        _inviteAskDialog.Confirmed += () => AnswerInvite(true);
-        _inviteAskDialog.Canceled += () => AnswerInvite(false);
-        _partyDialogLayer.AddChild(_inviteAskDialog);
+        inviteAsk.GetCancelButton().Text = "Decline";
+        _partyDialogLayer.AddChild(inviteAsk);
+        _inviteAskDialog = new AskDialog(this, inviteAsk, () => AnswerInvite(true), () => AnswerInvite(false));
     }
 
     private void OpenInvitePrompt()
@@ -313,8 +312,7 @@ public partial class World
             return;
         }
         _invitePending = true;
-        _inviteAskDialog.DialogText = $"{inviterName} invites you to a party.\nJoin?";
-        _inviteAskDialog.PopupCentered();
+        _inviteAskDialog.Popup($"{inviterName} invites you to a party.\nJoin?");
         CombatNotice($"{inviterName} invites you to a party. (P to open the party window)");
     }
 

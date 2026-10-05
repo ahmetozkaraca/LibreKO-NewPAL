@@ -98,6 +98,8 @@ public interface IGameCharacter
 
 public interface IGameInventory
 {
+    const int DefaultDurability = -1;
+
     int Length { get; }
     int GridStart { get; }
     int GridCount { get; }
@@ -108,6 +110,7 @@ public interface IGameInventory
     void Drop(int slot);
     void Arrange();
     void ShowTooltip(int slot);
+    void ShowItemTooltip(int itemId, int count = 1, int durability = DefaultDurability);
     void HideTooltip();
 
     event Action? Changed;
@@ -390,6 +393,8 @@ public sealed partial class PluginGame
         public void Drop(int slot) => Source?.Drop(slot);
         public void Arrange() => Source?.Arrange();
         public void ShowTooltip(int slot) => Source?.ShowTooltip(slot);
+        public void ShowItemTooltip(int itemId, int count = 1, int durability = IGameInventory.DefaultDurability) =>
+            Source?.ShowItemTooltip(itemId, count, durability);
         public void HideTooltip() => Source?.HideTooltip();
     }
 

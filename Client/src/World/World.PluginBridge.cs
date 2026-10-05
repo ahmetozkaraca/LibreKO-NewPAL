@@ -333,6 +333,14 @@ public partial class World
             _w.ShowItemTooltip(slot, _w.Inv[slot]);
         }
 
+        void IGameInventory.ShowItemTooltip(int itemId, int count, int durability)
+        {
+            if (ItemData.Get(itemId) == null) return;
+            var item = TooltipItem(itemId, GameRules.TooltipCount(count));
+            if (durability != IGameInventory.DefaultDurability) item.Durability = GameRules.TooltipDurability(durability);
+            _w.ShowItemTooltip(GameItem.NoSlot, item);
+        }
+
         void IGameInventory.HideTooltip() => _w.HideItemTooltip();
 
         public bool Has => _targetId >= 0;

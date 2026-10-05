@@ -16,6 +16,7 @@ public partial class World
         private readonly PluginWarehouseBridge _warehouse;
         private readonly PluginUpgradeBridge _upgrade;
         private readonly PluginNpcBridge _npc;
+        private readonly PluginClansBridge _clans;
 
         public PluginServices(World w)
         {
@@ -26,10 +27,11 @@ public partial class World
             _warehouse = new PluginWarehouseBridge(w);
             _upgrade = new PluginUpgradeBridge(w);
             _npc = new PluginNpcBridge(w);
+            _clans = new PluginClansBridge(w);
         }
 
         public void Attach() =>
-            PluginHost.Game.AttachServices(_status, _party, _trade, _shop, _warehouse, _upgrade, _npc);
+            PluginHost.Game.AttachServices(_status, _party, _trade, _shop, _warehouse, _upgrade, _npc, _clans);
 
         public void Unsubscribe()
         {
@@ -39,6 +41,7 @@ public partial class World
             _warehouse.Hooks.Clear();
             _upgrade.Hooks.Clear();
             _npc.Hooks.Clear();
+            _clans.Hooks.Clear();
         }
     }
 
@@ -92,7 +95,8 @@ public partial class World
             Hooks.On<int, byte, bool>(h => net.PartyMemberStatusEvent += h, h => net.PartyMemberStatusEvent -= h);
             Hooks.On<int, int, int>(h => net.SelfHpEvent += h, h => net.SelfHpEvent -= h);
             Hooks.On<int, int>(h => net.SelfMpEvent += h, h => net.SelfMpEvent -= h);
-            Hooks.Visibility(w._inviteAskDialog);
+            var ask = w._inviteAskDialog;
+            Hooks.On(h => ask.Changed += h, h => ask.Changed -= h);
         }
 
         event Action? IGameParty.Changed { add { } remove { } }
@@ -159,7 +163,9 @@ public partial class World
             Hooks.On(h => net.ExchangeCancelEvent += h, h => net.ExchangeCancelEvent -= h);
             Hooks.Visibility(w._exPanel);
             Hooks.Visibility(w._exWaitLayer);
-            Hooks.Visibility(w._exAskDialog);
+            var ask = w._exAskDialog;
+            Hooks.On(h => ask.Changed += h, h => ask.Changed -= h);
+            if (w._pluginTradeWait is { } wait) Hooks.On(h => wait.Changed += h, h => wait.Changed -= h);
         }
 
         event Action? IGameTrade.Changed { add { } remove { } }

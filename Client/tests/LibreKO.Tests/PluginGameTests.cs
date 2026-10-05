@@ -52,7 +52,7 @@ public class PluginGameTests
         var game = new PluginGame();
         var s = new Sources();
         game.AttachServices(s.Make<IGameStatus>(), s.Make<IGameParty>(), s.Make<IGameTrade>(), s.Make<IGameShop>(),
-            s.Make<IGameWarehouse>(), s.Make<IGameUpgrade>(), s.Make<IGameNpc>());
+            s.Make<IGameWarehouse>(), s.Make<IGameUpgrade>(), s.Make<IGameNpc>(), s.Make<IGameClans>());
         game.Attach(s.Make<IGameCharacter>(), s.Make<IGameInventory>(), s.Make<IGameTarget>(), s.Make<IGameWindows>(),
             s.Make<IGameChat>(), s.Make<IGameHotbar>(), s.Make<IGameMap>(), s.Make<IGameCommands>(), s.Make<IGameLog>(),
             s.Make<IGameQuests>(), s.Make<IGameSkills>());
@@ -250,29 +250,36 @@ public class PluginGameTests
         game.Warehouse.Changed += () => fired.Add("warehouse");
         game.Upgrade.Changed += () => fired.Add("upgrade");
         game.Npc.Changed += () => fired.Add("npc");
+        game.Npc.NotificationsChanged += () => fired.Add("notifications");
+        game.Clans.Changed += () => fired.Add("clans");
 
         foreach (var feed in Enum.GetValues<GameFeed>()) game.Raise(feed);
 
-        Assert.Equal(new[] { "character", "status", "clock", "war", "party", "trade", "shop", "warehouse", "upgrade", "npc" },
-            fired);
+        Assert.Equal(new[]
+        {
+            "character", "status", "clock", "war", "party", "trade", "shop", "warehouse", "upgrade", "npc",
+            "notifications", "clans",
+        }, fired);
     }
 
     [Fact]
     public void AttachAnnouncesTheServicesOnce()
     {
         var game = new PluginGame();
-        int clock = 0, npc = 0, channel = 0;
+        int clock = 0, npc = 0, channel = 0, notifications = 0, clans = 0;
         game.Status.ClockChanged += () => clock++;
         game.Npc.Changed += () => npc++;
         game.Chat.ChannelChanged += () => channel++;
+        game.Npc.NotificationsChanged += () => notifications++;
+        game.Clans.Changed += () => clans++;
         var s = new Sources();
         game.AttachServices(s.Make<IGameStatus>(), s.Make<IGameParty>(), s.Make<IGameTrade>(), s.Make<IGameShop>(),
-            s.Make<IGameWarehouse>(), s.Make<IGameUpgrade>(), s.Make<IGameNpc>());
+            s.Make<IGameWarehouse>(), s.Make<IGameUpgrade>(), s.Make<IGameNpc>(), s.Make<IGameClans>());
         Assert.Equal(0, npc);
         game.Attach(s.Make<IGameCharacter>(), s.Make<IGameInventory>(), s.Make<IGameTarget>(), s.Make<IGameWindows>(),
             s.Make<IGameChat>(), s.Make<IGameHotbar>(), s.Make<IGameMap>(), s.Make<IGameCommands>(), s.Make<IGameLog>(),
             s.Make<IGameQuests>(), s.Make<IGameSkills>());
-        Assert.Equal((1, 1, 1), (clock, npc, channel));
+        Assert.Equal((1, 1, 1, 1, 1), (clock, npc, channel, notifications, clans));
     }
 
     [Fact]
@@ -327,5 +334,95 @@ public class PluginGameTests
         Assert.Empty(shop);
         Assert.Equal(new[] { ("Warehouse is full.", true) }, warehouse);
         Assert.Equal(new[] { ("All material sockets are full.", true) }, upgrade);
+    }
+
+    [Fact]
+    public void SecondRoundMembersFallBackWithoutAGame()
+    {
+        var game = new PluginGame();
+        Assert.Empty(game.Npc.Notifications);
+        Assert.Equal(0, game.Npc.NotificationIndex);
+        Assert.False(game.Npc.TalkToNearest());
+        Assert.False(game.Upgrade.OpenNearestAnvil());
+        Assert.Equal(0, game.Clans.MyClanId);
+        var emblem = game.Clans.Emblem(42);
+        Assert.Equal(GameClanEmblem.None(42), emblem);
+        Assert.False(emblem.HasCape);
+
+        game.Npc.AnswerNotification(1, 0);
+        game.Npc.StepNotification(1);
+        game.Npc.DismissNotifications();
+        game.Inventory.ShowItemTooltip(110110001);
+    }
+
+    [Fact]
+    public void SecondRoundMembersForwardToTheGame()
+    {
+        var (game, sources) = Attached();
+        var notice = new GameQuestNotification(7, "Wolves", "Quest available", "Available", "Hunt [b]wolves[/b]",
+            new[] { "Accept", "Decline" });
+        sources.Of<IGameNpc>().Returns["get_Notifications"] = new[] { notice };
+        sources.Of<IGameNpc>().Returns["TalkToNearest"] = true;
+        sources.Of<IGameUpgrade>().Returns["OpenNearestAnvil"] = true;
+        var emblem = new GameClanEmblem(15, 3, null, null, Godot.Colors.Red, 2, 4);
+        sources.Of<IGameClans>().Returns["Emblem"] = emblem;
+        sources.Of<IGameClans>().Returns["get_MyClanId"] = 15;
+
+        Assert.Equal(new[] { notice }, game.Npc.Notifications);
+        Assert.True(game.Npc.TalkToNearest("Smith"));
+        Assert.True(game.Upgrade.OpenNearestAnvil());
+        Assert.Equal(emblem, game.Clans.Emblem(15));
+        Assert.Equal(15, game.Clans.MyClanId);
+
+        game.Npc.AnswerNotification(7, 1);
+        game.Npc.StepNotification(-1);
+        game.Npc.DismissNotifications();
+        game.Inventory.ShowItemTooltip(110110001, 3, 50);
+        game.Inventory.ShowItemTooltip(389010000);
+        Assert.True(sources.Of<IGameNpc>().Called("TalkToNearest", "Smith"));
+        Assert.True(sources.Of<IGameNpc>().Called("AnswerNotification", 7, 1));
+        Assert.True(sources.Of<IGameNpc>().Called("StepNotification", -1));
+        Assert.True(sources.Of<IGameNpc>().Called("DismissNotifications"));
+        Assert.True(sources.Of<IGameInventory>().Called("ShowItemTooltip", 110110001, 3, 50));
+        Assert.True(sources.Of<IGameInventory>().Called("ShowItemTooltip", 389010000, 1,
+            IGameInventory.DefaultDurability));
+        Assert.True(sources.Of<IGameClans>().Called("Emblem", 15));
+    }
+
+    [Fact]
+    public void NotificationStepsWrapAroundThePages()
+    {
+        Assert.Equal(0, GameRules.WrapStep(1, 0));
+        Assert.Equal(1, GameRules.WrapStep(1, 3));
+        Assert.Equal(2, GameRules.WrapStep(-1, 3));
+        Assert.Equal(1, GameRules.WrapStep(-5, 3));
+        Assert.Equal(0, GameRules.WrapStep(6, 3));
+    }
+
+    [Fact]
+    public void TooltipValuesStayInsideTheSlotRange()
+    {
+        Assert.Equal((short)1, GameRules.TooltipCount(0));
+        Assert.Equal((short)1, GameRules.TooltipCount(-4));
+        Assert.Equal((short)25, GameRules.TooltipCount(25));
+        Assert.Equal(short.MaxValue, GameRules.TooltipCount(int.MaxValue));
+        Assert.Equal((short)0, GameRules.TooltipDurability(-9));
+        Assert.Equal((short)800, GameRules.TooltipDurability(800));
+        Assert.Equal(short.MaxValue, GameRules.TooltipDurability(100_000));
+    }
+
+    [Fact]
+    public void TheCapeBookKeepsTheLatestCapePerClan()
+    {
+        var book = new ClanCapeBook();
+        Assert.Null(book.Find(15));
+
+        book.Record(15, new ClanCape(3, 10, 20, 30));
+        book.Record(15, new ClanCape(4, 40, 50, 60));
+        book.Record(0, new ClanCape(5, 1, 1, 1));
+
+        Assert.Equal(new ClanCape(4, 40, 50, 60), book.Find(15));
+        Assert.Null(book.Find(0));
+        Assert.Null(book.Find(16));
     }
 }
